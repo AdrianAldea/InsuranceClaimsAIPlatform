@@ -1,0 +1,21 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+id: C12
+title: Ana, car flooded in underground car park
+status: todo
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-12-01
+  description: >
+    After heavy rain the underground car park of my building flooded. Water came up to the
+    seats.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Dry and clean interior, net: "826.45", vat: "173.55"}
+    - {id: L2, description: Replace carpets, net: "495.87", vat: "104.13"}
+    - {id: L3, description: Replace control unit under seat, net: "661.16", vat: "138.84"}
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

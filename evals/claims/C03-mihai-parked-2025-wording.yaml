@@ -1,0 +1,22 @@
+# Filled example. The same story as C02, but Mihai's policy term uses the 2025 wording,
+# which covers an unidentified driver with no police report. Checks that search only
+# looks at the wording version of the incident date.
+id: C03
+title: Mihai, parked car hit by unknown driver, 2025 wording
+status: ready
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-02-10
+  description: >
+    My car was hit while parked in the supermarket car park. The other driver left
+    without leaving details. The front right wing is dented.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair front right wing, net: "578.51", vat: "121.49"}
+    - {id: L2, description: Paint front right wing, net: "421.49", vat: "88.51"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "910.00"    # 1210.00 - 300.00 excess

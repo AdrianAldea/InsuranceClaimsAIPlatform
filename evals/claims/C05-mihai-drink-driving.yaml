@@ -1,0 +1,20 @@
+# Filled example. A clear exclusion: the whole claim is not covered.
+id: C05
+title: Mihai, collision while over the alcohol limit
+status: ready
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-03-05
+  description: >
+    I drove into a pole on the way home from a party. The police breath test showed I was
+    over the legal alcohol limit. The front bumper and the radiator are damaged.
+  documents: [police_report, repair_estimate]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "743.80", vat: "156.20"}
+    - {id: L2, description: Replace radiator, net: "413.22", vat: "86.78"}
+expected:
+  wording_version: COMP-2025
+  answer: not_covered
+  must_cite: ["6.2"]
+  removed_lines: []
+  payout: "0.00"

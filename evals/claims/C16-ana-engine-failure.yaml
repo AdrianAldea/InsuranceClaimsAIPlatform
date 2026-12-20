@@ -1,0 +1,19 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+id: C16
+title: Ana, engine failure on the motorway
+status: todo
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-07-07
+  description: >
+    The engine warning light came on and the engine stopped on the motorway. The garage
+    says the timing belt broke.
+  documents: [repair_estimate]
+  estimate:
+    - {id: L1, description: Replace timing belt and valves, net: "1652.89", vat: "347.11"}
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

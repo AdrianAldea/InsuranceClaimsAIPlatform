@@ -1,0 +1,22 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+# Note: Improvement (6.4): new tyres for worn ones. Decide whether the line is removed or a betterment amount is deducted.
+id: C15
+title: Elena, collision repair with new tyres for worn ones
+status: todo
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-11-30
+  description: >
+    I slid into a tram stop barrier on ice. The front wheel and the bumper are damaged.
+    The garage also replaces both front tyres, which were nearly worn out.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "743.80", vat: "156.20"}
+    - {id: L2, description: Replace front right wheel rim, net: "247.93", vat: "52.07"}
+    - {id: L3, description: Two new front tyres, net: "198.35", vat: "41.65"}
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

@@ -1,0 +1,45 @@
+"""Worker settings, read from environment variables (or a .env file).
+
+Like ``IOptions<WorkerOptions>`` in .NET: one typed object, validated at start-up, instead
+of ``os.environ`` lookups spread through the code.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class WorkerSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # The same variable the API uses. SQLAlchemy's "postgresql+psycopg://" prefix is
+    # accepted and removed, because the worker talks to psycopg directly.
+    database_url: str = "postgresql://claims:claims@localhost:5432/claims"
+    policy_service_url: str = "http://localhost:5080/mcp"
+
+    # "fake" and "hashing" need no network: tests, CI and a first run use them.
+    llm_provider: Literal["fake", "azure", "ollama"] = "fake"
+    embedding_provider: Literal["hashing", "azure", "ollama"] = "hashing"
+
+    azure_openai_endpoint: str = ""
+    azure_openai_api_key: str = ""
+    azure_openai_api_version: str = "2024-10-21"
+    azure_openai_chat_deployment: str = "gpt-4.1-mini"
+    azure_openai_embedding_deployment: str = "text-embedding-3-small"
+
+    # Ollama serves an OpenAI-compatible API under /v1.
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_chat_model: str = "qwen3:8b"
+    ollama_embedding_model: str = "nomic-embed-text"
+
+    @property
+    def psycopg_url(self) -> str:
+        return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+@lru_cache
+def get_settings() -> WorkerSettings:
+    return WorkerSettings()

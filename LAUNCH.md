@@ -106,13 +106,45 @@ Choose transport **Streamable HTTP** and URL `http://localhost:5080/mcp`.
 docker compose exec db psql -U claims -d claims -c "select number, status, policy_number, amount_claimed from claim;"
 ```
 
-## 5. Run the tests
+## 5. Policy search and the coverage agent (week 2)
+
+With `docker compose up` running (it applies the new database migration on start; after
+pulling week 2, run `docker compose up -d --build` once):
+
+```powershell
+# Load the policy wordings into PostgreSQL. Run it again after editing data/policies.
+uv run python -m claims_worker.retrieval.loader
+
+# Search one wording version, the way the agent does.
+uv run python -m claims_worker.retrieval.search COMP-2026 "someone hit my parked car and drove off"
+
+# The search eval over the ready test claims (the CI release gate).
+uv run python -m claims_worker.evals retrieval
+```
+
+By default these use the offline hashing embedder: no account, no cost.
+
+### Optional: a real model on your PC with Ollama
+
+```powershell
+winget install Ollama.Ollama
+ollama pull qwen3:8b            # chat model, about 5 GB
+ollama pull nomic-embed-text    # embedding model
+$env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "ollama"
+uv run python -m claims_worker.retrieval.loader   # embeds every clause again with the new model
+uv run python -m claims_worker.evals full         # policy service + search + model + payout
+```
+
+For Azure OpenAI, set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
+`AZURE_OPENAI_*` lines from `.env.example` instead.
+
+## 6. Run the tests
 
 With `docker compose up` running (the API tests use its database):
 
 ```powershell
 uv sync --all-packages
-uv run pytest -v                       # Python: payout rules and API
+uv run pytest -v                       # Python: payout, API, search, coverage agent
 dotnet test --solution services/policy-service/PolicyService.slnx   # .NET: MCP tools
 ```
 
@@ -131,7 +163,7 @@ uv run ruff format --check . # formatting
 uv run mypy services         # types
 ```
 
-## 6. Work on the code without Docker
+## 7. Work on the code without Docker
 
 Keep only the database in Docker, and run the rest from your editor so you can debug:
 
@@ -151,7 +183,7 @@ or run:
 dotnet run --project services/policy-service/src/PolicyService --urls http://localhost:5080
 ```
 
-## 7. Stop and reset
+## 8. Stop and reset
 
 ```powershell
 docker compose down        # stop, keep the data

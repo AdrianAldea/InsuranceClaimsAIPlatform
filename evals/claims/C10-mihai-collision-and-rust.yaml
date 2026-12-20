@@ -1,0 +1,21 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+id: C10
+title: Mihai, collision repair that also fixes rust
+status: todo
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-04-11
+  description: >
+    I reversed into a bollard and dented the rear door. The garage also wants to treat
+    rust on the sill below it.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair rear left door, net: "495.87", vat: "104.13"}
+    - {id: L2, description: Paint rear left door, net: "330.58", vat: "69.42"}
+    - {id: L3, description: Rust treatment left sill, net: "206.61", vat: "43.39"}
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

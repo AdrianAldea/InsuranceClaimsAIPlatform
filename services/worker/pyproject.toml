@@ -5,7 +5,13 @@ name = "claims-worker"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
-    "mcp==2.4.0",  # MCP client, used to call the .NET policy service
+    "mcp==2.4.0",               # MCP client, used to call the .NET policy service
+    "langchain-core==1.9.5",    # common interface for chat and embedding models
+    "langchain-openai==1.8.11", # Azure OpenAI and OpenAI-compatible servers (Ollama)
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "psycopg[binary]==3.3.10",
+    "pyyaml==6.0.5",            # reads the front matter of policy files
 ]
 
 [build-system]

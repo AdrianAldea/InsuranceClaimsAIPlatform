@@ -51,6 +51,12 @@ jobs:
         run: uv run pytest -v
       - name: Models match migrations
         run: uv run alembic -c services/api/alembic.ini check
+      - name: Load policy wordings (offline hashing embedder)
+        run: |
+          uv run alembic -c services/api/alembic.ini upgrade head
+          uv run python -m claims_worker.retrieval.loader
+      - name: Retrieval eval (release gate)
+        run: uv run python -m claims_worker.evals retrieval
 
   dotnet:
     name: .NET - format, build, tests

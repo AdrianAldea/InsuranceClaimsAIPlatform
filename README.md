@@ -1,6 +1,6 @@
 # Insurance claims AI platform
 
-> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. [docs/walkthrough/week-1.md](docs/walkthrough/week-1.md) explains the week 1 code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
+> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. [week 1](docs/walkthrough/week-1.md) and [week 2](docs/walkthrough/week-2.md) walkthroughs explain the code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
 
 Dec 20, 2026 · Adrian ALDEA
 

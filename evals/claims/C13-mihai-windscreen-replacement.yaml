@@ -1,0 +1,20 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+# Note: 2025 wording: the excess applies to every glass claim (5.3). The schedule has a separate glass replacement excess of 150.
+id: C13
+title: Mihai, cracked windscreen replaced, 2025 wording
+status: todo
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-01-20
+  description: >
+    The windscreen cracked across the driver's side after frost. It had to be replaced.
+  documents: [repair_estimate]
+  estimate:
+    - {id: L1, description: Replace windscreen, net: "413.22", vat: "86.78"}
+    - {id: L2, description: Calibrate camera, net: "82.64", vat: "17.36"}
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

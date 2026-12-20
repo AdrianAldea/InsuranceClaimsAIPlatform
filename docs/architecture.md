@@ -73,7 +73,28 @@ sequenceDiagram
 No session is kept between calls: each request carries its protocol version, so any copy
 of the policy service can answer it.
 
-## 4. Where the project is going (first release, week 4)
+## 4. Assessing a claim's coverage (week 2)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Worker (pipeline.py)
+    participant P as Policy service (.NET, MCP)
+    participant DB as PostgreSQL
+    participant M as Chat model
+    W->>P: get_policy(POL-2026-0042, 2026-11-14)
+    P-->>W: active, wording COMP-2026
+    W->>DB: vector search + word search, only COMP-2026
+    DB-->>W: up to 8 clauses (RRF + linked clauses)
+    W->>M: claim (no amounts) + clauses
+    M-->>W: CoverageResult: answer, removed lines, quotes
+    W->>W: quote check (retry once, else "unclear")
+    W->>P: get_limits
+    P-->>W: limit 15000.00, excess 200.00
+    W->>W: calculate_payout: 1400.00
+```
+
+## 5. Where the project is going (first release, week 4)
 
 ```mermaid
 flowchart LR
@@ -95,9 +116,9 @@ flowchart LR
 | Folder | What it holds | Week |
 | --- | --- | --- |
 | `services/api` | FastAPI app, database models, migrations, API tests | 1 |
-| `services/worker` | Payout rules, MCP client; agents and workflow later | 1, 2, 3 |
+| `services/worker` | Payout rules, MCP client, policy search, coverage agent, evals; workflow in week 3 | 1, 2, 3 |
 | `services/policy-service` | .NET 10 MCP server, its tests | 1 |
-| `data/policies` | Invented policy wordings, 2025 and 2026 | 1 |
+| `data/policies` | Invented policy wordings, 2025 and 2026 (loaded by `claims_worker.retrieval.loader`) | 1, 2 |
 | `infra/local` | Files used by Docker Compose | 1 |
 | `evals` | Test claims with expected results | 2 |
 | `web` | React handler screen | 4 |
