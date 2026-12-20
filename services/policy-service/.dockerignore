@@ -1,0 +1,7 @@
+# Local build output must never enter the image: obj/ holds restore files with
+# paths from the developer's machine (for example Windows paths), which break
+# `dotnet publish --no-restore` inside the Linux build.
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
