@@ -1,0 +1,48 @@
+"""Shared test setup for the API.
+
+The tests run against a real PostgreSQL with pgvector, as in production, because a fake
+database hides real errors (types, constraints, sequences). Point TEST_DATABASE_URL at an
+empty database; the default matches the database started by compose.yaml.
+"""
+
+import os
+from collections.abc import Iterator
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://claims:claims@localhost:5432/claims_test"
+)
+# Settings are read from the environment, so set it before the app is imported.
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+
+from claims_api import config, db  # noqa: E402
+from claims_api.main import app  # noqa: E402
+
+ALEMBIC_INI = os.path.join(os.path.dirname(__file__), "..", "alembic.ini")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_database() -> Iterator[None]:
+    """Start every test run from an empty schema, then apply all migrations."""
+    config.get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    engine = create_engine(TEST_DATABASE_URL)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    engine.dispose()
+    command.upgrade(Config(ALEMBIC_INI), "head")
+    yield
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    """An HTTP client that calls the app in-process, without a real server."""
+    with TestClient(app) as test_client:
+        yield test_client
+    with db.get_engine().begin() as conn:
+        conn.execute(text("TRUNCATE claim"))

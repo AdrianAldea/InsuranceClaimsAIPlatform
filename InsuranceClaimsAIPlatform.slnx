@@ -1,0 +1,20 @@
+<Solution>
+  <!-- Open this file in Visual Studio. The Python services are plain folders;
+       open the repository folder in VS Code or Visual Studio for those. -->
+  <Folder Name="/policy-service/">
+    <Project Path="services/policy-service/src/PolicyService/PolicyService.csproj" />
+    <Project Path="services/policy-service/tests/PolicyService.Tests/PolicyService.Tests.csproj" />
+  </Folder>
+  <Folder Name="/docs/">
+    <File Path="README.md" />
+    <File Path="LAUNCH.md" />
+    <File Path="docs/walkthrough/week-1.md" />
+    <File Path="docs/architecture.md" />
+  </Folder>
+  <Folder Name="/config/">
+    <File Path="compose.yaml" />
+    <File Path="pyproject.toml" />
+    <File Path="global.json" />
+    <File Path=".github/workflows/ci.yml" />
+  </Folder>
+</Solution>

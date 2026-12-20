@@ -1,0 +1,68 @@
+{
+  "_comment": "Invented customers, policies and claims. Any resemblance to real people is accidental.",
+  "customers": [
+    { "id": "CUS-001", "name": "Ana Marin" },
+    { "id": "CUS-002", "name": "Mihai Dobre" },
+    { "id": "CUS-003", "name": "Elena Stan" },
+    { "id": "CUS-004", "name": "Radu Ilie" }
+  ],
+  "policies": [
+    {
+      "number": "POL-2026-0042",
+      "customer_id": "CUS-001",
+      "product": "comprehensive",
+      "registration": "B 123 ANA",
+      "vin": "WVWZZZ1KZAW000042",
+      "terms": [
+        { "start": "2025-03-01", "end": "2026-02-28", "wording_version": "COMP-2025",
+          "cover_limit": "15000.00", "excess": "200.00", "glass_replacement_excess": "100.00" },
+        { "start": "2026-03-01", "end": "2027-02-28", "wording_version": "COMP-2026",
+          "cover_limit": "15000.00", "excess": "200.00", "glass_replacement_excess": "100.00" }
+      ]
+    },
+    {
+      "number": "POL-2025-0117",
+      "customer_id": "CUS-002",
+      "product": "comprehensive",
+      "registration": "CJ 45 MDB",
+      "vin": "VF1RFB00X51000117",
+      "terms": [
+        { "start": "2025-06-01", "end": "2026-05-31", "wording_version": "COMP-2025",
+          "cover_limit": "20000.00", "excess": "300.00", "glass_replacement_excess": "150.00" }
+      ]
+    },
+    {
+      "number": "POL-2026-0203",
+      "customer_id": "CUS-003",
+      "product": "comprehensive",
+      "registration": "IS 07 ELS",
+      "vin": "TMBJJ7NE0J0000203",
+      "terms": [
+        { "start": "2026-01-15", "end": "2027-01-14", "wording_version": "COMP-2026",
+          "cover_limit": "10000.00", "excess": "150.00", "glass_replacement_excess": "75.00" }
+      ]
+    },
+    {
+      "number": "POL-2025-0009",
+      "customer_id": "CUS-004",
+      "product": "comprehensive",
+      "registration": "TM 99 RIL",
+      "vin": "ZFA31200000000009",
+      "cancelled_on": "2026-06-30",
+      "terms": [
+        { "start": "2025-09-01", "end": "2026-08-31", "wording_version": "COMP-2025",
+          "cover_limit": "12000.00", "excess": "250.00", "glass_replacement_excess": "100.00" }
+      ]
+    }
+  ],
+  "past_claims": [
+    { "reference": "CLM-0312", "policy_number": "POL-2026-0042", "customer_id": "CUS-001",
+      "registration": "B 123 ANA", "incident_date": "2024-05-10", "type": "glass", "amount_paid": "310.00" },
+    { "reference": "CLM-0655", "policy_number": "POL-2026-0203", "customer_id": "CUS-003",
+      "registration": "IS 07 ELS", "incident_date": "2025-08-02", "type": "parking_damage", "amount_paid": "1250.00" },
+    { "reference": "CLM-0790", "policy_number": "POL-2026-0203", "customer_id": "CUS-003",
+      "registration": "IS 07 ELS", "incident_date": "2026-02-20", "type": "collision", "amount_paid": "2400.00" },
+    { "reference": "CLM-0901", "policy_number": "POL-2026-0203", "customer_id": "CUS-003",
+      "registration": "IS 07 ELS", "incident_date": "2026-07-11", "type": "theft_of_parts", "amount_paid": "1800.00" }
+  ]
+}

@@ -1,5 +1,7 @@
 # Insurance claims AI platform
 
+> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. [docs/walkthrough/week-1.md](docs/walkthrough/week-1.md) explains the week 1 code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
+
 Dec 20, 2026 · Adrian ALDEA
 
 ## Summary
@@ -220,19 +222,16 @@ This is the routing part of the workflow. An earlier version, without the questi
 
 ```python
 g.add_edge(START, "intake")
-g.add_conditional_edges("intake", after_intake,
-                        ["ask_customer", "coverage", "fraud", "incomplete"])
+g.add_conditional_edges("intake", after_intake, ["ask_customer", "coverage", "fraud", "incomplete"])
 g.add_edge("ask_customer", "intake")
-g.add_edge(["coverage", "fraud"], "payout")   # waits for both
+g.add_edge(["coverage", "fraud"], "payout")  # waits for both
 g.add_edge("payout", "review")
-g.add_conditional_edges("review", after_review,
-                        ["coverage_recheck", "route_decision"])
-g.add_edge("coverage_recheck", "payout")      # fraud does not run again
-g.add_conditional_edges("route_decision", who_decides,
-                        ["specialist_review", "decision"])
+g.add_conditional_edges("review", after_review, ["coverage_recheck", "route_decision"])
+g.add_edge("coverage_recheck", "payout")  # fraud does not run again
+g.add_conditional_edges("route_decision", who_decides, ["specialist_review", "decision"])
 g.add_edge("specialist_review", "decision")
-g.add_edge("incomplete", "decision")          # a person decides with facts missing
-g.add_edge("decision", "finalize")            # the letter is sent here, once
+g.add_edge("incomplete", "decision")  # a person decides with facts missing
+g.add_edge("decision", "finalize")  # the letter is sent here, once
 g.add_edge("finalize", END)
 
 MAX_QUESTIONS = 2
@@ -256,8 +255,7 @@ def incomplete(state):
 
 
 def after_review(state):
-    coverage_problems = [p for p in state["review"]["problems"]
-                         if p["source"] == "coverage"]
+    coverage_problems = [p for p in state["review"]["problems"] if p["source"] == "coverage"]
     retry = coverage_problems and state.get("rechecks", 0) < 1
     return "coverage_recheck" if retry else "route_decision"
 
@@ -284,8 +282,7 @@ def specialist_review(state):
 def decision(state):
     amount = state.get("payout", {}).get("amount", Decimal("0"))
     role = "team_lead" if amount > Decimal("5000") else "handler"
-    choice = interrupt({"type": "approval", "claim_id": state["claim_id"],
-                        "role": role})
+    choice = interrupt({"type": "approval", "claim_id": state["claim_id"], "role": role})
     return {"decision": choice}
 ```
 
@@ -476,8 +473,7 @@ def payout(lines, removed_ids, limit, excess, covered):
     if not covered:
         return Decimal("0.00")
     eligible = [line for line in lines if line.id not in removed_ids]
-    total = sum((line.net - line.betterment + line.vat for line in eligible),
-                Decimal("0"))
+    total = sum((line.net - line.betterment + line.vat for line in eligible), Decimal("0"))
     capped = min(total, limit)
     return max(capped - excess, Decimal("0")).quantize(CENT, ROUND_HALF_UP)
 ```
