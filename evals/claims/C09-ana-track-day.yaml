@@ -1,0 +1,20 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+id: C09
+title: Ana, damage on a race track day
+status: todo
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-10-02
+  description: >
+    I took part in an open track day at the Motorpark circuit and spun into the gravel.
+    The side skirts and the front splitter are broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace side skirts, net: "578.51", vat: "121.49"}
+    - {id: L2, description: Replace front splitter, net: "330.58", vat: "69.42"}
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

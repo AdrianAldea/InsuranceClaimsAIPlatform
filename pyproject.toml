@@ -1,0 +1,53 @@
+# Root of the Python workspace.
+#
+# A uv workspace works like a .NET solution (.sln): one lock file (uv.lock) pins every
+# package for all Python projects, and each project under services/ has its own
+# pyproject.toml, like a .csproj.
+[project]
+name = "claims-ai"
+version = "0.1.0"
+description = "Insurance claims AI platform (workspace root, not a package)"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["services/api", "services/worker"]
+
+[dependency-groups]
+# Tools used by every project: tests, linting and type checking.
+dev = [
+    "pytest==9.2.0",
+    "httpx2==2.18.1",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
+    "types-pyyaml==6.0.12.20261220",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+# E/F: errors, I: import order, B: likely bugs, UP: modern syntax, S: security, DTZ: naive datetimes
+select = ["E", "F", "I", "B", "UP", "S", "DTZ"]
+ignore = ["S101"]  # assert is how pytest checks things
+
+[tool.ruff.lint.isort]
+known-first-party = ["claims_api", "claims_worker"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = ["services/api/src", "services/worker/src"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "conftest"]
+disallow_untyped_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["services/api/tests", "services/worker/tests"]
+addopts = "--import-mode=importlib"

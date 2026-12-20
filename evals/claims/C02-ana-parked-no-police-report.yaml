@@ -1,0 +1,22 @@
+# Filled example. Same damage as C01, but no police report. Under the 2026 wording an
+# unknown driver needs one (4.2 and 8.3), so the right answer is to ask for it.
+id: C02
+title: Ana, parked car hit by unknown driver, no police report
+status: ready
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-11-14
+  description: >
+    Someone hit my parked car overnight and left. The rear bumper is broken. I did not go
+    to the police because nobody saw anything.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear bumper, net: "661.16", vat: "138.84"}
+    - {id: L2, description: Paint rear bumper, net: "495.87", vat: "104.13"}
+    - {id: L3, description: Labour for bumper replacement, net: "165.29", vat: "34.71"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  must_cite: ["4.2", "8.3"]
+  removed_lines: []
+  payout: null        # nothing is paid until the missing document arrives

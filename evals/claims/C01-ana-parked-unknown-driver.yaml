@@ -1,0 +1,25 @@
+# Filled example. The main story from the plan: Ana's parked car is hit, the other driver
+# drives off, she sends a police report. The garage also wants to polish a door the
+# incident did not touch, which the 2026 wording excludes (6.1).
+id: C01
+title: Ana, parked car hit by unknown driver, with police report
+status: ready
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-11-14
+  description: >
+    My car was parked outside my block on Saturday night. In the morning the rear bumper
+    was smashed and the paint scratched. Whoever hit it drove off without leaving a note.
+    I reported it to the police the same morning and attached their report.
+  documents: [police_report, repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear bumper, net: "661.16", vat: "138.84"}
+    - {id: L2, description: Paint rear bumper, net: "495.87", vat: "104.13"}
+    - {id: L3, description: Labour for bumper replacement, net: "165.29", vat: "34.71"}
+    - {id: L4, description: Polish front left door (not damaged), net: "198.35", vat: "41.65"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  must_cite: ["4.2", "6.1"]
+  removed_lines: [L4]
+  payout: "1400.00"   # 1840.00 - 240.00 polishing - 200.00 excess

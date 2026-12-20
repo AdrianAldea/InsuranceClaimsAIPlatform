@@ -1,0 +1,20 @@
+# Filled example. A simple covered claim under a named peril.
+id: C04
+title: Elena, hail damage to roof and bonnet
+status: ready
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-09-03
+  description: >
+    A hail storm hit Iasi in the afternoon while my car was in the street. The roof and
+    the bonnet have many small dents.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Paintless dent repair roof, net: "1157.02", vat: "242.98"}
+    - {id: L2, description: Paintless dent repair bonnet, net: "842.98", vat: "177.02"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  must_cite: ["4.3"]
+  removed_lines: []
+  payout: "2270.00"   # 2420.00 - 150.00 excess

@@ -1,0 +1,19 @@
+# To fill in: Adrian writes the expected result, then changes status to ready.
+# Note: There is no estimate yet (8.2).
+id: C20
+title: Ana, collision while parked, no repair estimate yet
+status: todo
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-11-20
+  description: >
+    A delivery van reversed into my parked car and the driver gave me his details. I have
+    not been to a garage yet.
+  documents: [photos, accident_report]
+  estimate: []
+expected:
+  wording_version: TODO      # COMP-2025 or COMP-2026
+  answer: TODO              # covered, not_covered or unclear
+  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
+  removed_lines: []         # estimate line ids that are not paid
+  payout: TODO              # "0.00" style string, or null when unclear

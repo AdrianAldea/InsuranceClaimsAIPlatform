@@ -1,0 +1,62 @@
+# Starts the whole platform on one computer:  docker compose up --build
+#
+#   db              PostgreSQL 16 with pgvector          localhost:5432
+#   migrate         applies database migrations, then exits
+#   api             FastAPI claims API                    http://localhost:8000/docs
+#   policy-service  .NET 10 MCP server                    http://localhost:5080/mcp
+#
+# Passwords here are for local development only. Real environments use Key Vault.
+name: claims-ai
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: claims
+      POSTGRES_PASSWORD: claims
+      POSTGRES_DB: claims
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infra/local/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U claims -d claims"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    command: ["alembic", "-c", "services/api/alembic.ini", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://claims:claims@db:5432/claims
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://claims:claims@db:5432/claims
+      POLICY_SERVICE_URL: http://policy-service:8080/mcp
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      policy-service:
+        condition: service_started
+
+  policy-service:
+    build:
+      context: services/policy-service
+    ports:
+      - "5080:8080"
+
+volumes:
+  db-data:
