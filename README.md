@@ -8,6 +8,8 @@ The platform takes a car insurance claim from the first report to a payout recom
 
 AI agents read the documents and photos, check the policy wording, assess fraud risk and review the result. A model may propose which repair lines to exclude, each tied to a policy clause, but every amount is calculated by ordinary code, never by a language model.
 
+**First release in one month (17 January 2027):** text and PDF claims go through the agents with saved state, the .NET MCP policy service, date-aware RAG with exact quotes, payout in code, a handler screen and a 20-claim release gate. The stages below then expand it.
+
 - **Version 1 (week 7):** a claim entered as text goes through the agents. The handler sees the policy clauses behind the recommendation, then approves or rejects it.
 - **Full version (week 14):** adds photos, scanned documents, the fraud model, automatic quality tests and Azure hosting.
 - **Production edition (week 28):** adds the full production platform (gateway, private networking, signed releases, load and chaos tests, disaster recovery), advanced RAG types, more MCP servers and custom tools, a handler copilot, A2A and AG-UI. The production coverage map lists every part.
@@ -875,6 +877,45 @@ Tools follow three rules: each has a typed input and output, each is read-only u
 | AI system card | Purpose, models, human oversight, known limits, evaluation results | Hardening |
 | Risk register | AI and security risks with owner and status | Hardening |
 | Human oversight report | Monthly numbers: overrides, blind re-decisions, time to decide | Advanced |
+
+## First release in one month
+
+The first release ships in 4 weeks, by 17 January 2027, with Claude writing most of the code and Adrian reviewing it, writing the payout code and writing the expected results for the test claims. It is version 1 with a working handler screen and the key production patterns. Everything else in this document is the expansion that follows.
+
+### What is in and what waits
+
+| Area | In the first release | Waits for the expansion |
+| --- | --- | --- |
+| Claims | Text claims plus digital PDF estimates and police reports (text read with pypdf) | Scans, photos, Document Intelligence, vision |
+| Policy search | One product (Comprehensive) in two yearly versions; hybrid search, date filter, contextual clause headers, clause references, exact-quote check | Reranking, other products, advanced RAG types |
+| Agents | Intake, coverage and review agents in the LangGraph workflow, with saved state, customer question, one recheck and decision routing | Copilot, A2A, AG-UI |
+| Money | Line-based payout in code, with limit, excess and VAT | Betterment, sub-limits per cover type |
+| Fraud | Simple rules give a score and reasons | Machine learning model, MLflow |
+| MCP | .NET 10 policy service as an MCP server with the four read-only tools, current stateless specification | Resources, prompts, other MCP servers, OAuth |
+| People | Test users with customer, handler and team-lead roles | Entra ID, customer portal, specialist screens |
+| Web app | Handler screen: claim list, evidence, quoted clauses, approve or reject, live status | Dashboard, translations |
+| Quality | 20 test claims with expected results, 5 of them attacks, run in CI as a release gate; Langfuse tracing | 60 + 15 claims, LLM judge, red teaming |
+| Platform | Docker Compose, GitHub Actions, PostgreSQL job table | Azure, Terraform, Kubernetes, Service Bus |
+| Records | Audit log and decision letter from a template | Retention jobs, data subject requests |
+
+Azure hosting is optional in week 4: if Adrian’s Azure subscription and Azure OpenAI access are ready, the services go to Container Apps; if not, the release runs locally with Docker Compose and the demo is recorded from there.
+
+### Four weeks
+
+| Week | Dates | Claude builds | Adrian does |
+| --- | --- | --- | --- |
+| 1 Foundations | 21–27 Dec | Repository layout, Docker Compose with PostgreSQL and pgvector, FastAPI skeleton, CI pipeline, invented policy in two versions, .NET MCP policy service with four tools | Writes the payout function to the tests provided; reviews pull requests; requests Azure OpenAI access |
+| 2 Policy search | 28 Dec – 3 Jan | Clause loading with contextual headers, hybrid date-aware search, coverage agent with structured output and quote check, evaluation runner | Writes 20 test claims with expected results |
+| 3 Workflow | 4–10 Jan | LangGraph workflow with checkpointer, intake from text and PDF, fraud rules, payout, review and recheck, customer question, decision routing, audit log, API with live status | Reviews and runs the workflow tests; tries to break it |
+| 4 Release | 11–17 Jan | React handler screen, decision letter, release gate in CI, Langfuse tracing, attack claims, README; Container Apps deployment if Azure is ready | Records the three-minute demo; adds the project to the CV |
+
+Weeks 1 and 2 include Christmas and New Year, so week 2 is kept lighter on Adrian’s side.
+
+**Done when** Ana’s claim, entered as text with a PDF estimate, pauses for the police report, resumes after a worker restart, reaches the handler with €1,400 and its clauses, is approved, and produces a letter, and when the 20 test claims pass the gate in CI.
+
+### After the first release
+
+The phases below and the production coverage map become the expansion. Phase 0 to 2 work is already done by then, so the expansion starts with Phase 3 (documents and photos) and continues through Phase 10.
 
 ## Build plan
 
