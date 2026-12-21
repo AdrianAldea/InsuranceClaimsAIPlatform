@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -85,14 +86,24 @@ def prompt_version(text: str | None = None) -> str:
 
 
 def assess_coverage(
-    model: BaseChatModel, claim: ClaimFacts, clauses: list[SearchHit]
+    model: BaseChatModel,
+    claim: ClaimFacts,
+    clauses: list[SearchHit],
+    feedback: Sequence[str] = (),
 ) -> CoverageAssessment:
+    """Ask the model, check the answer, retry once, else hand over as "unclear".
+
+    ``feedback`` holds problems a reviewer found in an earlier answer (the recheck step).
+    """
     system = PROMPT_FILE.read_text(encoding="utf-8")
     structured = model.with_structured_output(CoverageResult)
     messages: list[BaseMessage] = [
         SystemMessage(system),
         HumanMessage(build_claim_message(claim, clauses)),
     ]
+    if feedback:
+        listed = "\n".join(f"- {f}" for f in feedback)
+        messages.append(HumanMessage(f"A reviewer found problems in an earlier answer:\n{listed}"))
 
     problems: list[str] = []
     result: CoverageResult | None = None

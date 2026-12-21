@@ -1,0 +1,289 @@
+"""The worker process: takes jobs from the job table and runs the workflow.
+
+    uv run python -m claims_worker.runner
+
+One loop:
+
+1. Take the oldest queued job with ``FOR UPDATE SKIP LOCKED``: two workers never take the
+   same job, and a job left "running" by a crashed worker is taken again after 10 minutes.
+2. Load the claim's saved graph state (the thread id is the claim id) and decide what to
+   run: a new claim starts, a paused claim resumes with the person's answer, and a claim
+   that stopped half-way because of a crash continues from its last finished step.
+3. After every finished step: one audit row, and the claim status for live updates.
+4. When the graph pauses: the claim status says who it waits for, and before a decision
+   a new recommendation version is saved.
+
+In .NET terms this is a ``BackgroundService`` reading from a queue, with the LangGraph
+checkpointer playing the part of a durable orchestration (like Durable Functions).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.types import Command
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
+from claims_worker.policy_service import McpPolicyService
+from claims_worker.settings import get_settings
+from claims_worker.workflow.context import WorkflowContext
+from claims_worker.workflow.graph import build_graph
+from claims_worker.workflow.state import ClaimState
+
+log = logging.getLogger("claims_worker.runner")
+MAX_ATTEMPTS = 3
+WAITING_STATUS = {
+    "question": "waiting_for_customer",
+    "fraud_review": "with_specialist",
+    "approval": "ready_for_decision",
+}
+
+
+@dataclass(frozen=True)
+class Job:
+    id: int
+    claim_id: str
+    kind: str
+    payload: dict[str, Any]
+    attempts: int
+
+
+def take_job(conn: psycopg.Connection[Any]) -> Job | None:
+    """Lock and return the next job, or None. Jobs of one claim run one at a time."""
+    row = conn.execute(
+        """
+        UPDATE claim_job SET status = 'running', locked_at = now(), attempts = attempts + 1
+        WHERE id = (
+            SELECT j.id FROM claim_job j
+            WHERE (j.status = 'queued'
+                   OR (j.status = 'running' AND j.locked_at < now() - interval '10 minutes'))
+              AND NOT EXISTS (
+                  SELECT 1 FROM claim_job r
+                  WHERE r.claim_id = j.claim_id AND r.id < j.id
+                    AND r.status IN ('queued', 'running'))
+            ORDER BY j.id
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1)
+        RETURNING id, claim_id, kind, payload, attempts
+        """
+    ).fetchone()
+    conn.commit()
+    if row is None:
+        return None
+    return Job(row[0], str(row[1]), row[2], row[3], row[4])
+
+
+def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
+    claim = conn.execute(
+        """
+        SELECT number, policy_number, incident_date, description, amount_claimed,
+               documents, created_at::date
+        FROM claim WHERE id = %s
+        """,
+        (claim_id,),
+    ).fetchone()
+    if claim is None:
+        raise LookupError(f"claim {claim_id} not found")
+    lines = conn.execute(
+        "SELECT line_id, description, net, vat, betterment FROM estimate_line "
+        "WHERE claim_id = %s ORDER BY id",
+        (claim_id,),
+    ).fetchall()
+    return {
+        "claim_id": claim_id,
+        "reference": f"CLM-{claim[0]}",
+        "policy_number": claim[1],
+        "incident_date": claim[2].isoformat(),
+        "description": claim[3],
+        "amount_claimed": str(claim[4]),
+        "documents": list(claim[5]),
+        "reported_on": claim[6].isoformat(),
+        "estimate": [
+            {
+                "id": line[0],
+                "description": line[1],
+                "net": str(line[2]),
+                "vat": str(line[3]),
+                "betterment": str(line[4]),
+            }
+            for line in lines
+        ],
+    }
+
+
+def audit(
+    conn: psycopg.Connection[Any], claim_id: str, actor: str, action: str, detail: dict[str, Any]
+) -> None:
+    conn.execute(
+        "INSERT INTO audit_event (claim_id, actor, action, detail) VALUES (%s, %s, %s, %s)",
+        (claim_id, actor, action, Jsonb(_json_safe(detail))),
+    )
+
+
+def set_status(conn: psycopg.Connection[Any], claim_id: str, status: str) -> None:
+    conn.execute(
+        "UPDATE claim SET status = %s, updated_at = now() WHERE id = %s", (status, claim_id)
+    )
+
+
+def save_recommendation(conn: psycopg.Connection[Any], claim_id: str, state: ClaimState) -> int:
+    review: dict[str, Any] = state.get("review", {"problems": []})
+    version: int = conn.execute(
+        "SELECT coalesce(max(version), 0) + 1 FROM recommendation WHERE claim_id = %s",
+        (claim_id,),
+    ).fetchone()[0]  # type: ignore[index]
+    conn.execute(
+        """
+        INSERT INTO recommendation
+            (claim_id, version, coverage, fraud, payout, problems, decided_by_role)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            claim_id,
+            version,
+            Jsonb(state.get("coverage", {})),
+            Jsonb(state.get("fraud", {})),
+            Jsonb(state.get("payout")) if state.get("payout") else None,
+            Jsonb(review["problems"]),
+            state.get("decided_by_role", "handler"),
+        ),
+    )
+    return version
+
+
+def run_job(job: Job, graph: Any, context: WorkflowContext, conn: psycopg.Connection[Any]) -> str:
+    """Run the graph for one job until it pauses or ends. Returns the new claim status."""
+    config: dict[str, Any] = {"configurable": {"thread_id": job.claim_id}}
+    snapshot = graph.get_state(config)
+
+    graph_input: Any
+    if not snapshot.values:
+        graph_input = initial_state(conn, job.claim_id)  # a new claim
+    elif snapshot.interrupts:
+        if job.kind != "resume":
+            return _status_for(snapshot)  # already waiting for a person; nothing to do
+        graph_input = Command(resume=job.payload)  # the person's answer
+    elif snapshot.next:
+        graph_input = None  # stopped half-way (crash): continue from the last finished step
+    else:
+        return str(snapshot.values.get("outcome", {}).get("status", "closed"))
+
+    set_status(conn, job.claim_id, "in_progress")
+    conn.commit()
+    for chunk in graph.stream(graph_input, config, context=context, stream_mode="updates"):
+        if chunk.get("__metadata__", {}).get("cached"):
+            # A step that finished before a crash is replayed from the saved state, not
+            # run again; it already has its audit row.
+            continue
+        for step, update in chunk.items():
+            if step.startswith("__"):  # __interrupt__: a pause, not a finished step
+                continue
+            # One row per finished step, committed at once, so the live status moves.
+            audit(conn, job.claim_id, "worker", step, update or {})
+            conn.commit()
+
+    snapshot = graph.get_state(config)
+    status = _status_for(snapshot)
+    if status == "ready_for_decision":
+        version = save_recommendation(conn, job.claim_id, snapshot.values)
+        audit(conn, job.claim_id, "worker", "recommendation", {"version": version})
+    if not snapshot.next:
+        audit(conn, job.claim_id, "worker", "finished", {"status": status})
+    set_status(conn, job.claim_id, status)
+    conn.commit()
+    return status
+
+
+def _status_for(snapshot: Any) -> str:
+    if snapshot.interrupts:
+        return WAITING_STATUS[snapshot.interrupts[0].value["type"]]
+    if snapshot.next:
+        return "in_progress"
+    return str(snapshot.values.get("outcome", {}).get("status", "closed"))
+
+
+def finish_job(conn: psycopg.Connection[Any], job: Job, error: Exception | None) -> None:
+    if error is None:
+        conn.execute("UPDATE claim_job SET status = 'done' WHERE id = %s", (job.id,))
+    elif job.attempts < MAX_ATTEMPTS:
+        conn.execute(
+            "UPDATE claim_job SET status = 'queued', last_error = %s WHERE id = %s",
+            (repr(error), job.id),
+        )
+    else:
+        # Give up: a person (an administrator) can retry it. The plan's "Needs attention".
+        conn.execute(
+            "UPDATE claim_job SET status = 'failed', last_error = %s WHERE id = %s",
+            (repr(error), job.id),
+        )
+        set_status(conn, job.claim_id, "needs_attention")
+        audit(conn, job.claim_id, "worker", "needs_attention", {"error": repr(error)})
+    conn.commit()
+
+
+def work_once(graph: Any, context: WorkflowContext, conn: psycopg.Connection[Any]) -> bool:
+    """Run one job if there is one. Returns False when the queue was empty."""
+    job = take_job(conn)
+    if job is None:
+        return False
+    log.info("job %s: %s claim %s", job.id, job.kind, job.claim_id)
+    try:
+        status = run_job(job, graph, context, conn)
+        log.info("job %s: claim %s is %s", job.id, job.claim_id, status)
+        finish_job(conn, job, None)
+    except Exception as error:
+        conn.rollback()
+        log.exception("job %s failed", job.id)
+        finish_job(conn, job, error)
+    return True
+
+
+def _json_safe(value: Any) -> Any:
+    return json.loads(json.dumps(value, default=_default))
+
+
+def _default(value: Any) -> str:
+    if isinstance(value, Decimal | date):
+        return str(value)
+    raise TypeError(f"cannot store {type(value).__name__} in the audit log")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    settings = get_settings()
+    context = WorkflowContext(
+        model=get_chat_model(settings),
+        embeddings=get_embeddings(settings),
+        embedding_model=embedding_model_id(settings),
+        policy=McpPolicyService(settings.policy_service_url),
+        database_url=settings.psycopg_url,
+        today=date.today(),  # noqa: DTZ011  a date without a time is enough here
+    )
+    # The checkpointer needs its own connection in autocommit mode (LangGraph's rule).
+    with (
+        psycopg.connect(
+            settings.psycopg_url, autocommit=True, prepare_threshold=0, row_factory=dict_row
+        ) as saver_conn,
+        psycopg.connect(settings.psycopg_url) as conn,
+    ):
+        saver = PostgresSaver(saver_conn)
+        saver.setup()  # creates or updates LangGraph's own tables
+        graph = build_graph(saver)
+        log.info("worker started, model %s", settings.llm_provider)
+        while True:
+            if not work_once(graph, context, conn):
+                time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()

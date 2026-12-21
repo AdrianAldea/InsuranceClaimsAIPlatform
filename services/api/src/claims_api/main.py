@@ -15,7 +15,7 @@ from claims_api.routes import claims
 app = FastAPI(
     title="Insurance Claims AI Platform API",
     version="0.1.0",
-    description="Claims API. Week 1: create and read draft claims.",
+    description="Claims API: claims, the workflow endpoints, audit log and live status.",
 )
 app.include_router(claims.router)
 

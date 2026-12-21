@@ -45,6 +45,8 @@ class ScriptedChatModel(BaseChatModel):
         def answer(messages: Sequence[BaseMessage]) -> Any:
             self.calls.append(list(messages))
             value = self.answers.pop(0)
+            if isinstance(value, Exception):
+                raise value  # lets a test simulate a model or network failure
             return value if isinstance(value, schema) else schema.model_validate(value)
 
         return RunnableLambda(answer)

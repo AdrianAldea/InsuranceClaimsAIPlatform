@@ -94,7 +94,23 @@ sequenceDiagram
     W->>W: calculate_payout: 1400.00
 ```
 
-## 5. Where the project is going (first release, week 4)
+## 5. The claim workflow (week 3)
+
+```mermaid
+flowchart LR
+    browser([Customer / handler]) -- "POST submit, answers, decision" --> api["Claims API"]
+    browser -. "GET /events (SSE)" .-> api
+    api -- "change + job + audit row<br/>one transaction" --> db[("PostgreSQL<br/>claim_job, audit_event,<br/>recommendation, checkpoints")]
+    worker["Worker<br/>runner.py + LangGraph"] -- "take job<br/>FOR UPDATE SKIP LOCKED" --> db
+    worker -- "state after every step" --> db
+    worker -- MCP --> policy["Policy service"]
+    worker -- "chat + embeddings" --> llm["Ollama or Azure OpenAI"]
+```
+
+The full graph and every step are explained in
+[the week 3 walkthrough](walkthrough/week-3.md).
+
+## 6. Where the project is going (first release, week 4)
 
 ```mermaid
 flowchart LR
@@ -116,7 +132,7 @@ flowchart LR
 | Folder | What it holds | Week |
 | --- | --- | --- |
 | `services/api` | FastAPI app, database models, migrations, API tests | 1 |
-| `services/worker` | Payout rules, MCP client, policy search, coverage agent, evals; workflow in week 3 | 1, 2, 3 |
+| `services/worker` | Payout and fraud rules, MCP client, policy search, agents, workflow graph, worker loop, evals | 1, 2, 3 |
 | `services/policy-service` | .NET 10 MCP server, its tests | 1 |
 | `data/policies` | Invented policy wordings, 2025 and 2026 (loaded by `claims_worker.retrieval.loader`) | 1, 2 |
 | `infra/local` | Files used by Docker Compose | 1 |

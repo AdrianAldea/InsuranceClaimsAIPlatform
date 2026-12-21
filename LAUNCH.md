@@ -138,13 +138,64 @@ uv run python -m claims_worker.evals full         # policy service + search + mo
 For Azure OpenAI, set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
 `AZURE_OPENAI_*` lines from `.env.example` instead.
 
-## 6. Run the tests
+## 6. The claim workflow (week 3)
+
+The worker needs a chat model. The easiest is Ollama on your PC (section 5): start the
+Ollama app, then:
+
+```powershell
+docker compose up -d --build     # now also starts the worker
+docker compose logs -f worker    # watch it take jobs (Ctrl+C stops watching, not the worker)
+```
+
+Walk Ana's claim through every pause, in a second PowerShell window:
+
+```powershell
+$api = "http://localhost:8000"
+$body = @{
+  policy_number = "POL-2026-0042"; incident_date = "2026-11-14"; amount_claimed = "1840.00"
+  description = "My parked car was hit overnight and the other driver drove off."
+  documents = @("repair_estimate")
+  estimate = @(
+    @{ line_id = "L1"; description = "Replace rear bumper"; net = "661.16"; vat = "138.84" },
+    @{ line_id = "L2"; description = "Paint rear bumper"; net = "495.87"; vat = "104.13" },
+    @{ line_id = "L3"; description = "Labour for bumper replacement"; net = "165.29"; vat = "34.71" },
+    @{ line_id = "L4"; description = "Polish front left door (not damaged)"; net = "198.35"; vat = "41.65" }
+  )
+} | ConvertTo-Json -Depth 5
+$claim = Invoke-RestMethod -Method Post "$api/claims" -ContentType "application/json" -Body $body
+Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/submit"
+
+# A few seconds later: waiting_for_customer (the 2026 wording needs a police report)
+Invoke-RestMethod "$api/claims/$($claim.id)" | Select-Object reference, status, customer_status
+
+$answer = @{ text = "Police report attached."; documents = @("police_report") } | ConvertTo-Json
+Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/answers" -ContentType "application/json" -Body $answer
+
+# Then: ready_for_decision. Read what the agents propose.
+$rec = Invoke-RestMethod "$api/claims/$($claim.id)/recommendation"
+$rec.payout; $rec.coverage.citations
+
+$decision = @{ recommendation_version = $rec.version; user = "adrian"; role = "handler"; action = "approve" } | ConvertTo-Json
+Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/decision" -ContentType "application/json" -Body $decision
+
+# The whole history, one row per step
+Invoke-RestMethod "$api/claims/$($claim.id)/audit" | Format-Table id, actor, action, created_at
+```
+
+Live updates: open `http://localhost:8000/claims/<id>/events` in a browser while the
+worker runs. Each finished step arrives as an event.
+
+Try a restart: `docker compose stop worker` while a claim is in progress, then
+`docker compose start worker`. The claim continues from its last finished step.
+
+## 7. Run the tests
 
 With `docker compose up` running (the API tests use its database):
 
 ```powershell
 uv sync --all-packages
-uv run pytest -v                       # Python: payout, API, search, coverage agent
+uv run pytest -v                       # Python: payout, API, search, agents, workflow
 dotnet test --solution services/policy-service/PolicyService.slnx   # .NET: MCP tools
 ```
 
@@ -163,7 +214,7 @@ uv run ruff format --check . # formatting
 uv run mypy services         # types
 ```
 
-## 7. Work on the code without Docker
+## 8. Work on the code without Docker
 
 Keep only the database in Docker, and run the rest from your editor so you can debug:
 
@@ -183,7 +234,7 @@ or run:
 dotnet run --project services/policy-service/src/PolicyService --urls http://localhost:5080
 ```
 
-## 8. Stop and reset
+## 9. Stop and reset
 
 ```powershell
 docker compose down        # stop, keep the data

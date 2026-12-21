@@ -1,7 +1,7 @@
 """Database tables.
 
-Week 1: ``claim``. Week 2: ``policy_wording`` and ``policy_clause``. Files, facts, agent
-runs, recommendations, decisions and the audit log arrive in week 3.
+Week 1: ``claim``. Week 2: ``policy_wording`` and ``policy_clause``. Week 3: estimate
+lines, the job table, recommendations, decisions and the audit log.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from decimal import Decimal
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
+    BigInteger,
     CheckConstraint,
     Computed,
     Date,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     Sequence,
     String,
@@ -29,7 +31,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR, ExcludeConstraint
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from claims_api.db import Base
@@ -73,6 +75,10 @@ class Claim(Base):
     description: Mapped[str] = mapped_column(Text)
     # Numeric(12, 2) stores exact money, like decimal(12,2) in SQL Server. Never a float.
     amount_claimed: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    # Documents the customer says they sent, e.g. "police_report". Files arrive in week 4.
+    documents: Mapped[list[str]] = mapped_column(
+        ARRAY(String(32)), default=list, server_default="{}"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -152,3 +158,117 @@ class PolicyClause(Base):
             "to_tsvector('english', coalesce(context_header, '') || ' ' || body)", persisted=True
         ),
     )
+
+
+# --- The claim workflow (week 3) -----------------------------------------------------
+
+
+class EstimateLine(Base):
+    """One line of a repair estimate. Amounts are exact; the payout code reads them."""
+
+    __tablename__ = "estimate_line"
+    __table_args__ = (
+        UniqueConstraint("claim_id", "line_id", name="uq_estimate_line_per_claim"),
+        CheckConstraint("net >= 0 AND vat >= 0 AND betterment >= 0", name="ck_line_amounts"),
+        CheckConstraint("betterment <= net", name="ck_line_betterment"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("claim.id", ondelete="CASCADE"), index=True
+    )
+    line_id: Mapped[str] = mapped_column(String(16))  # "L1", referred to by removals
+    description: Mapped[str] = mapped_column(Text)
+    net: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    vat: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    betterment: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+
+
+class ClaimJob(Base):
+    """The job table: work for the worker, a simple queue inside PostgreSQL.
+
+    The API inserts a row; the worker takes the oldest queued row with
+    ``FOR UPDATE SKIP LOCKED``, so two workers never take the same job. Azure Service Bus
+    replaces this later behind the same idea (see the plan, "job table first").
+    """
+
+    __tablename__ = "claim_job"
+    __table_args__ = (
+        CheckConstraint("kind IN ('start', 'resume')", name="ck_job_kind"),
+        CheckConstraint("status IN ('queued', 'running', 'done', 'failed')", name="ck_job_status"),
+        Index("ix_claim_job_queued", "id", postgresql_where=text("status = 'queued'")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("claim.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB, default=dict, server_default="{}")
+    status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Recommendation(Base):
+    """What the agents propose, shown to the person who decides. A new version is added
+    after every assessment; a decision must name the version it was made on."""
+
+    __tablename__ = "recommendation"
+    __table_args__ = (UniqueConstraint("claim_id", "version", name="uq_recommendation_version"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("claim.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    coverage: Mapped[dict[str, object]] = mapped_column(JSONB)
+    fraud: Mapped[dict[str, object]] = mapped_column(JSONB)
+    payout: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    problems: Mapped[list[object]] = mapped_column(JSONB)
+    decided_by_role: Mapped[str] = mapped_column(String(16))  # handler or team_lead
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Decision(Base):
+    """A decision by a person. The amount is recalculated by code, never typed."""
+
+    __tablename__ = "decision"
+    __table_args__ = (
+        CheckConstraint("action IN ('approve', 'reject', 'change')", name="ck_decision_action"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("claim.id", ondelete="CASCADE"), index=True
+    )
+    recommendation_version: Mapped[int] = mapped_column(Integer)
+    user_name: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16))
+    action: Mapped[str] = mapped_column(String(16))
+    reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    removed_line_ids: Mapped[list[str]] = mapped_column(
+        ARRAY(String(16)), default=list, server_default="{}"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditEvent(Base):
+    """Permanent history: rows are only added. A database trigger refuses UPDATE and
+    DELETE, so not even a bug in the code can rewrite history.
+
+    No foreign key to ``claim`` on purpose: claim files are deleted after 90 days, the
+    audit log is kept, with IDs only (see the plan, "Data kept").
+    """
+
+    __tablename__ = "audit_event"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    actor: Mapped[str] = mapped_column(String(64))  # "worker", "customer", "handler:ana"
+    action: Mapped[str] = mapped_column(String(64))  # a step name or an API action
+    detail: Mapped[dict[str, object]] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

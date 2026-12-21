@@ -45,4 +45,4 @@ def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
     with db.get_engine().begin() as conn:
-        conn.execute(text("TRUNCATE claim"))
+        conn.execute(text("TRUNCATE claim CASCADE"))

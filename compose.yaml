@@ -4,6 +4,7 @@
 #   migrate         applies database migrations, then exits
 #   api             FastAPI claims API                    http://localhost:8000/docs
 #   policy-service  .NET 10 MCP server                    http://localhost:5080/mcp
+#   worker          runs the claim workflow (needs a model: Ollama on your PC by default)
 #
 # Passwords here are for local development only. Real environments use Key Vault.
 name: claims-ai
@@ -57,6 +58,30 @@ services:
       context: services/policy-service
     ports:
       - "5080:8080"
+
+  worker:
+    build:
+      context: .
+      dockerfile: services/worker/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://claims:claims@db:5432/claims
+      POLICY_SERVICE_URL: http://policy-service:8080/mcp
+      # Ollama runs on your PC, outside Docker; host.docker.internal reaches it.
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen3:8b}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # needed on Linux; Docker Desktop has it already
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      policy-service:
+        condition: service_started
+    restart: unless-stopped
 
 volumes:
   db-data:
