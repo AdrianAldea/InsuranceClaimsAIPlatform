@@ -135,6 +135,13 @@ uv run python -m claims_worker.retrieval.loader   # embeds every clause again wi
 uv run python -m claims_worker.evals full         # policy service + search + model + payout
 ```
 
+Ollama gives a model only 4,096 tokens of context by default, and cuts longer prompts
+without a warning. Give it more room once, then restart the Ollama app:
+
+```powershell
+setx OLLAMA_CONTEXT_LENGTH 16384
+```
+
 For Azure OpenAI, set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
 `AZURE_OPENAI_*` lines from `.env.example` instead.
 

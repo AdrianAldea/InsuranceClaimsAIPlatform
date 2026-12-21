@@ -120,8 +120,10 @@ queue:
 3. **Stream the steps.** After each finished step: one audit row and the claim status,
    committed at once, so live updates move. Steps that finished before a crash are
    replayed from the saved state, marked `cached`, and get no second audit row.
-4. **On a pause:** the claim status says who it waits for, and before a decision a new
-   recommendation version is saved.
+4. **On a pause:** an audit row `waiting_question`, `waiting_fraud_review` or
+   `waiting_approval` records what the claim waits for, the claim status says it too, and
+   before a decision a new recommendation version is saved. The pausing step gets its own
+   row later, when it finishes after the resume.
 5. **On an error:** the job goes back to the queue, up to 3 attempts, then the claim is
    `needs_attention` for an administrator.
 

@@ -110,6 +110,8 @@ def test_claim_survives_worker_restarts(api: TestClient, wordings_loaded: str) -
     assert status(api, claim_id) == "approved"
 
     actions = [e["action"] for e in api.get(f"/claims/{claim_id}/audit").json()]
+    assert actions.index("waiting_question") < actions.index("answered")
+    assert actions.index("waiting_approval") < actions.index("decision_approve")
     counts = Counter(actions)
     assert counts["intake"] == 2  # before and after the customer's answer
     for once in ("submitted", "ask_customer", "answered", "coverage", "fraud", "payout",

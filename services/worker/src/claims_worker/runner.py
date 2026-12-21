@@ -194,6 +194,11 @@ def run_job(job: Job, graph: Any, context: WorkflowContext, conn: psycopg.Connec
 
     snapshot = graph.get_state(config)
     status = _status_for(snapshot)
+    if snapshot.interrupts:
+        # Record the pause now, so the history shows the question before the answer.
+        # (The pausing step itself gets its row when it finishes, after the resume.)
+        pause = snapshot.interrupts[0].value
+        audit(conn, job.claim_id, "worker", f"waiting_{pause['type']}", pause)
     if status == "ready_for_decision":
         version = save_recommendation(conn, job.claim_id, snapshot.values)
         audit(conn, job.claim_id, "worker", "recommendation", {"version": version})
