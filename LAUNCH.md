@@ -3,14 +3,24 @@
 These steps are written for Windows with PowerShell. They also work on macOS and Linux
 (use the same commands in a terminal).
 
+| Section | When you need it |
+| --- | --- |
+| [1](#1-install-the-tools-once) to [4](#4-start-everything-with-docker) | The first time |
+| [5](#5-the-claims-screen) | To use the app, or show it to someone |
+| [6](#6-the-same-claim-from-powershell) | To see what the API does without the screen |
+| [7](#7-look-inside-each-part) | To try the policy service, the search or the model evals alone |
+| [8](#8-run-the-tests) and [9](#9-work-on-the-code-without-docker) | To change the code |
+| [10](#10-stop-and-reset), [Troubleshooting](#troubleshooting) | To stop, start again from empty, or fix a problem |
+
 ## 1. Install the tools once
 
 | Tool | Why | How to check |
 | --- | --- | --- |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | Runs the database and all services | `docker --version` |
+| [Ollama](https://ollama.com/download) | Runs the language model on your PC, free and private | `ollama --version` |
 | [Git](https://git-scm.com/download/win) | Gets the code | `git --version` |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python package manager; also installs Python 3.13 for you | `uv --version` |
-| [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) | Builds the policy service outside Docker | `dotnet --list-sdks` |
+| [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or newer | Builds and tests the policy service outside Docker | `dotnet --list-sdks` |
 | Visual Studio 2026 or VS Code | Reading and debugging the code | |
 
 Install uv in PowerShell with:
@@ -19,8 +29,8 @@ Install uv in PowerShell with:
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-Only Docker Desktop is needed to **run** the app. uv and .NET are needed to run the tests
-and to work on the code.
+Docker Desktop, Git and Ollama are enough to **run** the app. uv and .NET are needed to run
+the tests and to work on the code. You do not need Node.js: Docker builds the screen.
 
 ## 2. Get the code
 
@@ -30,14 +40,23 @@ git clone https://github.com/AdrianAldea/InsuranceClaimsAIPlatform.git
 cd InsuranceClaimsAIPlatform
 ```
 
-Until the first pull request is merged, the week 1 code is on a branch:
+To get later changes: `git switch main`, then `git pull`, then start the app again with
+`docker compose up --build`. New database migrations are applied on start.
+
+## 3. Prepare the model
 
 ```powershell
-git fetch origin
-git switch claude/project-thread-398anl
+ollama pull qwen3:8b                 # chat model, about 5 GB
+setx OLLAMA_CONTEXT_LENGTH 16384     # then quit and start the Ollama app again
 ```
 
-## 3. Start everything with Docker
+The second line matters: Ollama gives a model only 4,096 tokens of context by default, and
+cuts longer prompts without a warning.
+
+Keep the Ollama app running while you use the claims app. Without it a claim stops at *Needs
+attention*, and *Run again* continues it once Ollama is back.
+
+## 4. Start everything with Docker
 
 Start Docker Desktop first, then:
 
@@ -46,10 +65,12 @@ docker compose up --build
 ```
 
 The first run downloads images and builds the code, so it takes a few minutes. You will see
-the logs of all services. It is ready when the `api` log shows `Uvicorn running on http://0.0.0.0:8000`.
+the logs of all services. It is ready when the `api` log shows
+`Uvicorn running on http://0.0.0.0:8000` and the `worker` log shows `worker started`.
 
 | What | Where |
 | --- | --- |
+| **The claims screen** | **http://localhost:3000** |
 | API page where you can try every request (Swagger UI) | http://localhost:8000/docs |
 | API health | http://localhost:8000/health/ready |
 | Policy service health | http://localhost:5080/health/live |
@@ -57,102 +78,11 @@ the logs of all services. It is ready when the `api` log shows `Uvicorn running 
 | Database | `localhost:5432`, user `claims`, password `claims`, database `claims` |
 
 To run in the background instead, add `-d`: `docker compose up --build -d`.
-See the logs with `docker compose logs -f api`.
+See the logs of one service with `docker compose logs -f worker` (or `api`).
 
-## 4. Try it
+## 5. The claims screen
 
-### Create Ana's claim
-
-Every request needs a test user's token (week 4). In http://localhost:8000/docs press
-**Authorize**, paste `dev-ana` and press *Authorize*. Then choose **POST /claims**, **Try it
-out**, and send the example body. Or in PowerShell:
-
-```powershell
-$body = @{
-  policy_number  = "POL-2026-0042"
-  incident_date  = "2026-11-14"
-  description    = "My parked car was hit in the supermarket car park. Rear bumper damaged."
-  amount_claimed = "1840.00"
-} | ConvertTo-Json
-
-$ana = @{ Authorization = "Bearer dev-ana" }       # Ana, the customer
-$claim = Invoke-RestMethod -Method Post -Uri http://localhost:8000/claims -Headers $ana -Body $body -ContentType "application/json"
-$claim
-Invoke-RestMethod http://localhost:8000/claims/$($claim.id) -Headers $ana
-```
-
-You get back `reference: CLM-1001` and `customer_status: Draft`. Ana is a customer, so she
-never sees the internal `status`; with `-Headers @{ Authorization = "Bearer dev-adrian" }`
-(the claims handler) you see `status: draft` as well.
-
-### Ask the policy service a question over MCP
-
-```powershell
-uv sync --all-packages
-uv run python -m claims_worker.policy_client POL-2026-0042 2026-11-14
-uv run python -m claims_worker.policy_client POL-2025-0117 2026-02-10
-```
-
-The second policy was bought in June 2025, so a February 2026 incident still uses the
-2025 wording (`COMP-2025`). This is the rule that the policy search depends on.
-
-You can also explore the tools visually with the MCP Inspector (needs Node.js):
-
-```powershell
-npx @modelcontextprotocol/inspector
-```
-
-Choose transport **Streamable HTTP** and URL `http://localhost:5080/mcp`.
-
-### Look inside the database
-
-```powershell
-docker compose exec db psql -U claims -d claims -c "select number, status, policy_number, amount_claimed from claim;"
-```
-
-## 5. Policy search and the coverage agent (week 2)
-
-With `docker compose up` running (it applies the new database migration on start; after
-pulling week 2, run `docker compose up -d --build` once):
-
-```powershell
-# Load the policy wordings into PostgreSQL. Run it again after editing data/policies.
-uv run python -m claims_worker.retrieval.loader
-
-# Search one wording version, the way the agent does.
-uv run python -m claims_worker.retrieval.search COMP-2026 "someone hit my parked car and drove off"
-
-# The search eval over the ready test claims (the CI release gate).
-uv run python -m claims_worker.evals retrieval
-```
-
-By default these use the offline hashing embedder: no account, no cost.
-
-### Optional: a real model on your PC with Ollama
-
-```powershell
-winget install Ollama.Ollama
-ollama pull qwen3:8b            # chat model, about 5 GB
-ollama pull nomic-embed-text    # embedding model
-$env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "ollama"
-uv run python -m claims_worker.retrieval.loader   # embeds every clause again with the new model
-uv run python -m claims_worker.evals full         # policy service + search + model + payout
-```
-
-Ollama gives a model only 4,096 tokens of context by default, and cuts longer prompts
-without a warning. Give it more room once, then restart the Ollama app:
-
-```powershell
-setx OLLAMA_CONTEXT_LENGTH 16384
-```
-
-For Azure OpenAI, set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
-`AZURE_OPENAI_*` lines from `.env.example` instead.
-
-## 6. The claims screen (week 4)
-
-Open **http://localhost:3000** after `docker compose up -d --build`. No Node.js is needed on
-your PC: Docker builds the React app and serves it with nginx.
+Open **http://localhost:3000**.
 
 1. Sign in as **Ana Marin (customer)**, choose *Report a claim*, press *Fill in Ana's
    example*. Optional: under *PDF documents* choose `data/samples/ana-repair-estimate.pdf`;
@@ -167,47 +97,44 @@ your PC: Docker builds the React app and serves it with nginx.
 4. The decision letter appears on the page, for Adrian and for Ana.
 
 Adrian's page also shows the uploaded files, the **Model calls** table (every model call:
-step, model, tokens, time) and the history. Ana sees none of that.
+step, model, tokens, time) and the history. Ana sees none of that except her own files.
+
+### Test users
 
 Signing in picks a test user; the browser then sends `Authorization: Bearer dev-<name>` with
-every request and the API checks the role. Tokens: `dev-ana`, `dev-mihai`, `dev-elena`,
-`dev-radu.ilie` (customers), `dev-adrian` (handler), `dev-ioana` (team lead), `dev-radu`
-(fraud specialist).
+every request and the API checks the role. Anyone can pick any of them.
 
-PDF rules: PDF only, up to 5 MB and 20 pages, with real text (a scanned PDF is refused with
-a message). An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a
-`Total` line that matches them. Make the samples again with
-`uv run python data/samples/make_samples.py`.
+| User | Token | Role |
+| --- | --- | --- |
+| Ana, Mihai, Elena | `dev-ana`, `dev-mihai`, `dev-elena` | Customers |
+| Radu Ilie | `dev-radu.ilie` | Customer with a cancelled policy; not on the sign-in page, only for the API |
+| Adrian | `dev-adrian` | Claims handler |
+| Ioana | `dev-ioana` | Team lead: also decides claims above 5,000 EUR |
+| Radu | `dev-radu` | Fraud specialist: reviews claims with a fraud score of 0.5 or more |
 
-Upload from PowerShell (`curl.exe` ships with Windows; the claim must be a draft or
-waiting for Ana):
+### PDF rules
 
-```powershell
-curl.exe -H "Authorization: Bearer dev-ana" -F kind=repair_estimate `
-  -F "file=@data/samples/ana-repair-estimate.pdf" http://localhost:8000/claims/<claim id>/files
-```
+PDF only, up to 5 MB and 20 pages, with real text (a scanned PDF is refused with a message).
+An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a `Total` line that
+matches them. Make the samples again with `uv run python data/samples/make_samples.py`.
 
-The review agent makes one more model call after the code checks. To switch it off, set
-`REVIEW_AGENT=false` for the worker. To see every call in **Langfuse**, create a free
-project at https://cloud.langfuse.com and set `LANGFUSE_PUBLIC_KEY` and
-`LANGFUSE_SECRET_KEY` (in a `.env` file next to `compose.yaml`); without them nothing is sent.
+### Settings
 
-Ioana (team lead) decides claims above 5,000 EUR; Radu (fraud specialist) reviews claims
-with a fraud score of 0.5 or more. These are test users: anyone can pick any of them.
+Put settings in a file called `.env` next to `compose.yaml`; `.env.example` lists them.
 
-The worker needs Ollama running (section 5). Watch it with `docker compose logs -f worker`.
+| Setting | Effect |
+| --- | --- |
+| `REVIEW_AGENT=false` | No review agent: one model call less per claim, only the checks in code |
+| `LLM_TIMEOUT_SECONDS=300` | More time for one model call, for a PC without a GPU |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Every model call also goes to [Langfuse](https://cloud.langfuse.com) (free project). Prompts and answers then leave your PC. Without the keys nothing is sent |
 
-## 6b. The claim workflow from PowerShell (week 3)
+After a change: `docker compose up -d worker`.
 
-The worker needs a chat model. The easiest is Ollama on your PC (section 5): start the
-Ollama app, then:
+## 6. The same claim from PowerShell
 
-```powershell
-docker compose up -d --build     # now also starts the worker
-docker compose logs -f worker    # watch it take jobs (Ctrl+C stops watching, not the worker)
-```
-
-Walk Ana's claim through every pause, in a second PowerShell window:
+This does what the screen does, request by request. The app must be running. You can also
+send each request by hand in http://localhost:8000/docs: press **Authorize**, paste
+`dev-ana` and press *Authorize*.
 
 ```powershell
 $api = "http://localhost:8000"
@@ -247,13 +174,80 @@ Invoke-RestMethod "$api/claims/$($claim.id)/audit" -Headers $adrian | Format-Tab
 Invoke-RestMethod "$api/claims/$($claim.id)/agent-runs" -Headers $adrian | Format-Table
 ```
 
-Live updates: open `http://localhost:8000/claims/<id>/events?token=dev-adrian` in a browser while the
-worker runs. Each finished step arrives as an event.
+Upload a PDF from PowerShell (`curl.exe` ships with Windows; the claim must be a draft or
+waiting for Ana):
+
+```powershell
+curl.exe -H "Authorization: Bearer dev-ana" -F kind=repair_estimate `
+  -F "file=@data/samples/ana-repair-estimate.pdf" http://localhost:8000/claims/<claim id>/files
+```
+
+Live updates: open `http://localhost:8000/claims/<id>/events?token=dev-adrian` in a browser
+while the worker runs. Each finished step arrives as an event.
 
 Try a restart: `docker compose stop worker` while a claim is in progress, then
 `docker compose start worker`. The claim continues from its last finished step.
 
-## 7. Run the tests
+## 7. Look inside each part
+
+With the app running. The `uv` commands need `uv sync --all-packages` once.
+
+### Ask the policy service a question over MCP
+
+```powershell
+uv run python -m claims_worker.policy_client POL-2026-0042 2026-11-14
+uv run python -m claims_worker.policy_client POL-2025-0117 2026-02-10
+```
+
+The second policy was bought in June 2025, so a February 2026 incident still uses the
+2025 wording (`COMP-2025`). This is the rule that the policy search depends on.
+
+You can also explore the tools visually with the MCP Inspector (needs Node.js): run
+`npx @modelcontextprotocol/inspector`, then choose transport **Streamable HTTP** and URL
+`http://localhost:5080/mcp`.
+
+### Search the policy wordings
+
+```powershell
+# Load the policy wordings into PostgreSQL. The worker does this too, each time it starts.
+uv run python -m claims_worker.retrieval.loader
+
+# Search one wording version, the way the agent does.
+uv run python -m claims_worker.retrieval.search COMP-2026 "someone hit my parked car and drove off"
+
+# The search eval over the ready test claims (the CI release gate).
+uv run python -m claims_worker.evals retrieval
+```
+
+By default these use the offline hashing embedder: no model, no account, no cost.
+
+### Measure the model
+
+The `full` eval runs the ready test claims through the policy service, search, the coverage
+agent and the payout, and compares the results. Here with a real embedding model as well:
+
+```powershell
+ollama pull nomic-embed-text    # embedding model
+$env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "ollama"
+uv run python -m claims_worker.retrieval.loader   # embeds every clause again with this model
+uv run python -m claims_worker.evals full
+Remove-Item Env:EMBEDDING_PROVIDER
+docker compose restart worker   # loads the clauses again the way the app uses them
+```
+
+The last line is needed because the app and the eval share one database, and each clause is
+stored for one embedding model at a time.
+
+For Azure OpenAI (optional), set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
+`AZURE_OPENAI_*` lines from `.env.example` instead.
+
+### Look inside the database
+
+```powershell
+docker compose exec db psql -U claims -d claims -c "select number, status, policy_number, amount_claimed from claim;"
+```
+
+## 8. Run the tests
 
 With `docker compose up` running (the API tests use its database):
 
@@ -301,7 +295,7 @@ uv run mypy services         # types
 uv run --group e2e mypy e2e  # types of the end-to-end tests
 ```
 
-## 8. Work on the code without Docker
+## 9. Work on the code without Docker
 
 Keep only the database in Docker, and run the rest from your editor so you can debug:
 
@@ -312,7 +306,13 @@ uv run alembic -c services/api/alembic.ini upgrade head
 uv run uvicorn claims_api.main:app --reload --app-dir services/api/src
 ```
 
-`--reload` restarts the API every time you save a file.
+`--reload` restarts the API every time you save a file. In a second window, the worker (it
+also needs the .NET service below and Ollama):
+
+```powershell
+uv run python -m claims_worker.retrieval.loader
+uv run python -m claims_worker.runner
+```
 
 For the .NET service, open `InsuranceClaimsAIPlatform.slnx` in Visual Studio and press F5,
 or run:
@@ -321,7 +321,11 @@ or run:
 dotnet run --project services/policy-service/src/PolicyService --urls http://localhost:5080
 ```
 
-## 9. Stop and reset
+For the screen you need Node.js 22: `npm ci` once in the `web` folder, then `npm run dev`.
+It opens on http://localhost:3000 and sends `/api` to the API on port 8000. `npm test` runs
+its tests.
+
+## 10. Stop and reset
 
 ```powershell
 docker compose down        # stop, keep the data
@@ -332,7 +336,7 @@ docker compose down -v     # stop and delete the database (start from empty)
 
 | Problem | Fix |
 | --- | --- |
-| `port is already allocated` | Another program uses 5432, 8000 or 5080. Stop it, or change the left-hand port in `compose.yaml` |
+| `port is already allocated` | Another program uses 3000, 5080, 5432 or 8000. Stop it, or change the left-hand port in `compose.yaml` |
 | `Cannot connect to the Docker daemon` | Start Docker Desktop and wait until it says it is running |
 | API tests fail with `database "claims_test" does not exist` | The database volume is older than the init script. Run `docker compose down -v`, then `up` again |
 | `uv` is not recognised | Close and reopen PowerShell after installing uv |

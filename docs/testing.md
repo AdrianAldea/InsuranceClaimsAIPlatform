@@ -9,6 +9,9 @@ Four kinds of test, from fast and narrow to slow and wide. Each answers a differ
 | Contract | `test_policy_client_integration.py` | The Python MCP client and the .NET service | Do both sides still agree? | seconds |
 | End to end | `e2e/` | Everything in Docker, and a browser. Only the model's answers are fixed | Can a person really do it? | 2 min |
 
+Test files are named after what they check. What several of them share is in `conftest.py`
+(fixtures, found by pytest on its own) and in `workflow_helpers.py` for the worker.
+
 How good the **model** is, is none of these: `claims_worker.evals` measures that. A test must
 give the same result every time; a model does not.
 
@@ -76,7 +79,7 @@ Bugs found while writing the tests, now fixed:
    (`web/src/hooks.ts`). A page that met the 502 while loading kept its error message even
    after the API was back (`ClaimPage.tsx`).
 2. **Live updates for a claim you may not see answered 200 and then broke off**, instead of
-   404, and the browser tried again every few seconds. No data was sent (`routes/claims.py`).
+   404, and the browser tried again every few seconds. No data was sent (`routes/events.py`).
 
 Still open: test claims C06 to C20 in `evals/claims` wait for their expected results, so the
 retrieval check covers 5 of 20 claims. Radu Ilie, the customer with the cancelled policy, is

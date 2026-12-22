@@ -1,6 +1,6 @@
 # 4. Hybrid search per wording version, and citations checked in code
 
-Date: 2026-12-20. Status: accepted.
+Date: 2026-12-20. Status: accepted. Updated 2026-12-22 (see the end).
 
 ## Context
 
@@ -26,3 +26,10 @@ date. Policy wordings mix plain language ("someone hit my parked car") with exac
   test plumbing, not answer quality. Quality is measured by the `full` eval with a real model.
 * A reranker, query rewriting and GraphRAG are later additions (plan, Phase 9), to be
   justified by eval results.
+
+## Update, 2026-12-22
+
+* Every cover clause is now always added to the results, above the limit of 8. Search ranked
+  the general one (4.1) too low for ordinary collisions, and without the clause that grants
+  cover the agent can only answer "unclear".
+* Reranking and query rewriting moved forward to Phase 4. GraphRAG stays in Phase 9.

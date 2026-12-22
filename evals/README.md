@@ -15,4 +15,9 @@ uv run python -m claims_worker.evals retrieval   # search only, offline; CI rele
 uv run python -m claims_worker.evals full        # policy service + search + model + payout
 ```
 
-The retrieval eval fails CI when a clause that must be cited is not in the top 8 results.
+The retrieval eval fails CI when search does not return a clause that must be cited. Cover
+clauses are always returned, so for them it proves nothing; it matters for exclusions,
+conditions and limits.
+
+Today C01 to C05 are ready and C06 to C20 are `todo`. With qwen3:8b the `full` eval passes 3 of
+the 5 (C02 and C03 fail).

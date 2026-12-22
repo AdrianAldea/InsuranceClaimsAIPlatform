@@ -1,5 +1,9 @@
 # Week 1 walkthrough: foundations
 
+> **This page describes week 1 as it was built.** Later weeks changed some of it; "Since
+> then" at the end lists what. For the platform as it runs today, read
+> [architecture.md](../architecture.md).
+
 This page explains every step of week 1: what was built, why, and how it compares with
 .NET. Read it next to the code. Each step ends with what to check when you review.
 
@@ -25,6 +29,9 @@ InsuranceClaimsAIPlatform/
 ├── infra/local/              files Docker Compose needs
 └── docs/                     architecture, walkthroughs, decisions
 ```
+
+Later weeks added `evals/` (test claims), `web/` (the claims screen) and `e2e/` (browser
+tests). The [folder map](../architecture.md#folder-map) lists everything.
 
 **Why this shape.** Each service can be built, tested and deployed alone, but they share one
 repository so one pull request can change an API and its caller together.
@@ -122,7 +129,7 @@ and its validation rules come from the type hints alone. Compare with Swashbuckl
 **What.** Alembic, the Python counterpart of EF Core migrations. Migration `0001` enables
 the `vector` extension (used from week 2 for policy search), creates the claim number
 sequence, the `claim_status` enum and the `claim` table with a check that the amount is
-positive.
+positive (since week 4: not negative, because a draft waits for its estimate PDF).
 
 **Commands:**
 
@@ -254,7 +261,7 @@ makes the API wait until the database is healthy and the migration has finished.
 
 ## Step 10. The CI pipeline (`.github/workflows/ci.yml`)
 
-Four jobs run on every push and pull request:
+Four jobs run on every pull request, and on every push to `main`:
 
 | Job | What it checks |
 | --- | --- |
@@ -272,10 +279,20 @@ Four jobs run on every push and pull request:
 * The worker is a package, not a running service, until week 3.
 * The .NET data is in memory, loaded from a JSON file.
 
+## Since then
+
+* The API has many more endpoints, in five files under `routes/` (weeks 3 and 4).
+* The worker is a running service, with a `Dockerfile` of its own (week 3).
+* Test users with roles arrived in week 4, not week 3.
+* CI also builds and tests the screen, runs the retrieval eval and the browser tests, and
+  ends in one release gate (weeks 2 and 4, then [testing.md](../testing.md)).
+* Azure is optional. The platform runs with Ollama on your PC.
+
 ## Your tasks this week
 
 1. Review the pull request, starting with `payout.py` and its tests.
 2. Run the app with `LAUNCH.md` on your PC.
 3. Optional practice: delete the body of `calculate_payout` and rewrite it yourself until
    the tests pass again.
-4. Request Azure OpenAI access, so it is ready by week 4.
+4. ~~Request Azure OpenAI access, so it is ready by week 4.~~ No longer needed: the project
+   does not use Azure.
