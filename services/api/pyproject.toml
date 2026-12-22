@@ -12,6 +12,8 @@ dependencies = [
     "alembic==1.20.1",
     "psycopg[binary]==3.3.10",
     "pgvector==0.5.1",
+    "pypdf==7.4.2",            # reads the text of uploaded digital PDFs
+    "python-multipart==0.0.37", # file uploads (multipart/form-data)
 ]
 
 [build-system]

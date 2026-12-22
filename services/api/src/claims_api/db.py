@@ -21,7 +21,7 @@ def get_engine() -> Engine:
 
 
 @lru_cache
-def _session_factory() -> sessionmaker[Session]:
+def session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_engine(), expire_on_commit=False)
 
 
@@ -31,7 +31,7 @@ def get_session() -> Iterator[Session]:
     ``yield`` hands the session to the endpoint; the code after it runs when the request
     ends, even after an error. Same idea as a scoped ``DbContext`` in ASP.NET Core.
     """
-    session = _session_factory()()
+    session = session_factory()()
     try:
         yield session
     finally:

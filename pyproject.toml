@@ -29,6 +29,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# README.md is exported from the plan doc; its code samples are not reformatted.
+extend-exclude = ["README.md"]
 
 [tool.ruff.lint]
 # E/F: errors, I: import order, B: likely bugs, UP: modern syntax, S: security, DTZ: naive datetimes
@@ -41,13 +43,15 @@ known-first-party = ["claims_api", "claims_worker"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["services/api/src", "services/worker/src"]
+mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "data/samples"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["tests.*", "conftest"]
+module = ["tests.*", "conftest", "workflow_helpers", "simple_pdf", "make_samples"]
 disallow_untyped_defs = false
 
 [tool.pytest.ini_options]
 testpaths = ["services/api/tests", "services/worker/tests"]
 addopts = "--import-mode=importlib"
+# Lets worker tests import their shared helpers (workflow_helpers.py).
+pythonpath = ["services/worker/tests", "data/samples"]

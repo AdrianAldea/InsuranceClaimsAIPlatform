@@ -6,12 +6,13 @@ list it received, so a test can check what the agent sent to the model.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, ConfigDict
@@ -36,15 +37,30 @@ class ScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         self.calls.append(list(messages))
         answer = self.answers.pop(0)
-        text = answer.model_dump_json() if isinstance(answer, BaseModel) else str(answer)
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(text))])
+        if isinstance(answer, Exception):
+            raise answer  # lets a test simulate a model or network failure
+        if isinstance(answer, BaseModel):
+            text = answer.model_dump_json()
+        elif isinstance(answer, dict | list):
+            text = json.dumps(answer)
+        else:
+            text = str(answer)
+        # Rough token counts (4 characters a token), so the "Model calls" table has numbers.
+        prompt = sum(len(str(m.content)) for m in messages)
+        usage = UsageMetadata(
+            input_tokens=prompt // 4,
+            output_tokens=len(text) // 4,
+            total_tokens=(prompt + len(text)) // 4,
+        )
+        message = AIMessage(text, usage_metadata=usage)
+        return ChatResult(generations=[ChatGeneration(message=message)])
 
     def with_structured_output(
         self, schema: Any, **kwargs: Any
     ) -> Runnable[LanguageModelInput, Any]:
-        def answer(messages: Sequence[BaseMessage]) -> Any:
-            self.calls.append(list(messages))
-            value = self.answers.pop(0)
-            return value if isinstance(value, schema) else schema.model_validate(value)
+        # Through the normal model call (so callbacks such as the recorder see it), then
+        # parsed into the schema, like a real model's structured output.
+        def parse(message: BaseMessage) -> Any:
+            return schema.model_validate_json(str(message.content))
 
-        return RunnableLambda(answer)
+        return self | RunnableLambda(parse)

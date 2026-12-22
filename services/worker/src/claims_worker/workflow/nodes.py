@@ -1,0 +1,328 @@
+"""The steps of the claim workflow. Each step reads the state and returns what it changed.
+
+Rules every step follows (from the plan, "Rules that prevent common bugs"):
+
+* A step that pauses with ``interrupt()`` starts again from its first line when the claim
+  resumes. So pausing steps do nothing before ``interrupt()`` that must not happen twice:
+  no emails, no inserts. Writing the audit log and the claim status is the runner's job,
+  after each step has finished.
+* Every loop has a limit: two customer questions, one coverage recheck.
+* Money is calculated only by ``rules.payout``.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+from langgraph.runtime import Runtime
+from langgraph.types import interrupt
+
+from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment, assess_coverage
+from claims_worker.agents.intake import extract_facts, missing_items
+from claims_worker.agents.review import review_assessment
+from claims_worker.pipeline import find_clauses
+from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
+from claims_worker.rules.payout import EstimateLine, calculate_payout
+from claims_worker.workflow.context import WorkflowContext
+from claims_worker.workflow.letters import approval_letter, rejection_letter
+from claims_worker.workflow.state import ClaimState
+
+MAX_QUESTIONS = 2
+MAX_RECHECKS = 1
+TEAM_LEAD_ABOVE = Decimal("5000.00")
+
+Update = dict[str, Any]
+Ctx = Runtime[WorkflowContext]
+
+
+# --- helpers ---------------------------------------------------------------------
+
+
+def estimate_lines(state: ClaimState) -> tuple[EstimateLine, ...]:
+    return tuple(
+        EstimateLine(
+            id=line["id"],
+            description=line["description"],
+            net=Decimal(line["net"]),
+            vat=Decimal(line["vat"]),
+            betterment=Decimal(line["betterment"]),
+        )
+        for line in state.get("estimate", [])
+    )
+
+
+def claim_facts(state: ClaimState) -> ClaimFacts:
+    answers = "".join(f"\n\nLater answer: {a}" for a in state.get("answers", []))
+    return ClaimFacts(
+        description=state["description"] + answers,
+        incident_date=date.fromisoformat(state["incident_date"]),
+        wording_version=state["policy"]["wordingVersion"],
+        lines=estimate_lines(state),
+        documents=tuple(state.get("documents", [])),
+    )
+
+
+def coverage_record(assessment: CoverageAssessment) -> dict[str, Any]:
+    return {
+        **assessment.result.model_dump(),
+        "passed_checks": assessment.passed_checks,
+        "problems": list(assessment.problems),
+        "attempts": assessment.attempts,
+        "prompt_version": assessment.prompt_version,
+        "clauses": [
+            {"clause_no": c.clause_no, "title": c.title, "kind": c.kind, "found_by": c.found_by}
+            for c in assessment.clauses
+        ],
+    }
+
+
+def run_coverage(state: ClaimState, ctx: WorkflowContext, feedback: list[str]) -> dict[str, Any]:
+    policy = state["policy"]
+    if policy.get("status") != "active":
+        # No cover on that date. Code decides this; there is nothing for a model to read.
+        return {
+            "answer": "not_covered",
+            "removed_items": [],
+            "citations": [],
+            "missing_information": [],
+            "explanation": f"The policy was {policy.get('status')} on the incident date.",
+            "passed_checks": True,
+            "problems": [],
+            "attempts": 0,
+            "prompt_version": "",
+            "clauses": [],
+        }
+    facts = claim_facts(state)
+    with psycopg.connect(ctx.database_url) as conn:
+        clauses = find_clauses(conn, ctx.embeddings, ctx.embedding_model, facts)
+    return coverage_record(assess_coverage(ctx.model, facts, clauses, feedback))
+
+
+# --- steps -----------------------------------------------------------------------
+
+
+def intake(state: ClaimState, runtime: Ctx) -> Update:
+    ctx = runtime.context
+    incident = date.fromisoformat(state["incident_date"])
+    policy = ctx.policy.get_policy(state["policy_number"], incident)
+    facts, version = extract_facts(ctx.model, state["description"], state.get("answers", []))
+    missing = missing_items(
+        facts, policy.get("wordingVersion"), state.get("documents", []), len(state["estimate"])
+    )
+    return {
+        "policy": policy,
+        "facts": facts.model_dump(),
+        "missing": missing,
+        "prompt_versions": {**state.get("prompt_versions", {}), "intake": version},
+    }
+
+
+def after_intake(state: ClaimState) -> str | list[str]:
+    if state["policy"].get("status") != "active" or not state["missing"]:
+        return ["coverage", "fraud"]  # both run at the same time
+    if state.get("questions", 0) < MAX_QUESTIONS:
+        return "ask_customer"
+    return "incomplete"
+
+
+def ask_customer(state: ClaimState) -> Update:
+    # Pauses here. The claim waits, for days if needed; the worker is free meanwhile.
+    answer: dict[str, Any] = interrupt({"type": "question", "missing": state["missing"]})
+    update: Update = {
+        "answers": [*state.get("answers", []), answer.get("text", "")],
+        "documents": sorted({*state.get("documents", []), *answer.get("documents", [])}),
+        "questions": state.get("questions", 0) + 1,
+    }
+    if answer.get("estimate"):
+        update["estimate"] = answer["estimate"]
+    return update
+
+
+def incomplete(state: ClaimState, runtime: Ctx) -> Update:
+    """Documents still missing after the questions: no coverage assessment, but the fraud
+    score is still worked out (it can send the claim to the specialist), and the note
+    reaches the person deciding through the review problems."""
+    note = f"Still missing after {MAX_QUESTIONS} questions: {', '.join(state['missing'])}"
+    return {
+        **fraud(state, runtime),
+        "status_note": note,
+        "review": {"problems": [{"source": "open_point", "text": note}]},
+    }
+
+
+def coverage(state: ClaimState, runtime: Ctx) -> Update:
+    return {"coverage": run_coverage(state, runtime.context, feedback=[])}
+
+
+def fraud(state: ClaimState, runtime: Ctx) -> Update:
+    ctx = runtime.context
+    lines = estimate_lines(state)
+    try:
+        history = ctx.policy.get_claim_history(state["policy_number"])
+        result = score_claim(
+            incident_date=date.fromisoformat(state["incident_date"]),
+            reported_on=date.fromisoformat(state["reported_on"]),
+            amount_claimed=Decimal(state["amount_claimed"]),
+            estimate_total=sum((line.payable for line in lines), Decimal(0)),
+            policy=state["policy"],
+            history=history,
+        )
+    except Exception as error:  # noqa: BLE001  the plan: continue with "no score" shown
+        return {"fraud": {"score": None, "reasons": [f"fraud check failed: {error}"]}}
+    return {"fraud": {"score": result.score, "reasons": list(result.reasons)}}
+
+
+def payout(state: ClaimState, runtime: Ctx) -> Update:
+    cover = state["coverage"]
+    if cover["answer"] != "covered" or not cover["passed_checks"]:
+        return {"payout": None}  # a person decides; no amount is proposed
+    limits = runtime.context.policy.get_limits(
+        state["policy_number"], date.fromisoformat(state["incident_date"])
+    )
+    result = calculate_payout(
+        estimate_lines(state),
+        [item["line_id"] for item in cover["removed_items"]],
+        limit=Decimal(limits["coverLimit"]),
+        excess=Decimal(limits["excess"]),
+        covered=True,
+    )
+    return {
+        "payout": {
+            "amount": str(result.amount),
+            "eligible_total": str(result.eligible_total),
+            "removed_total": str(result.removed_total),
+            "capped_at_limit": result.capped_at_limit,
+            "excess_applied": str(result.excess_applied),
+            "removed_line_ids": list(result.removed_line_ids),
+            "limit": limits["coverLimit"],
+            "excess": limits["excess"],
+        }
+    }
+
+
+def review(state: ClaimState, runtime: Ctx) -> Update:
+    """Checks before a person sees the claim: first in code, then by the review agent.
+    Each problem names its source, because only coverage problems are worth a recheck."""
+    problems: list[dict[str, str]] = []
+    cover = state["coverage"]
+    if not cover["passed_checks"]:
+        problems += [{"source": "coverage", "text": p} for p in cover["problems"]]
+    if cover["answer"] == "unclear":
+        missing = "; ".join(cover["missing_information"]) or "no reason given"
+        problems.append({"source": "open_point", "text": f"Coverage unclear: {missing}"})
+    paid = state.get("payout")
+    if paid:
+        kept = [line for line in estimate_lines(state) if line.id not in paid["removed_line_ids"]]
+        if sum((line.payable for line in kept), Decimal(0)) != Decimal(paid["eligible_total"]):
+            problems.append({"source": "payout", "text": "Kept lines do not add up"})
+        if Decimal(paid["amount"]) > Decimal(state["amount_claimed"]):
+            problems.append({"source": "payout", "text": "Payout is above the amount claimed"})
+    if state["fraud"]["score"] is None:
+        problems.append({"source": "fraud", "text": "No fraud score"})
+    if state.get("status_note"):
+        problems.append({"source": "open_point", "text": state["status_note"]})
+
+    update: Update = {}
+    reviewer = runtime.context.review_model
+    if reviewer is not None and cover.get("attempts", 0) > 0:  # a model wrote the answer
+        try:
+            found, version = review_assessment(
+                reviewer, claim_facts(state).description, state.get("estimate", []), cover
+            )
+            problems += [p.model_dump() for p in found.problems]
+            update["prompt_versions"] = {**state.get("prompt_versions", {}), "review": version}
+        except Exception as error:  # noqa: BLE001  the review is advice; never block a claim
+            problems.append({"source": "open_point", "text": f"Not reviewed by the model: {error}"})
+    return {**update, "review": {"problems": problems}}
+
+
+def after_review(state: ClaimState) -> str:
+    coverage_problems = [p for p in state["review"]["problems"] if p["source"] == "coverage"]
+    if coverage_problems and state.get("rechecks", 0) < MAX_RECHECKS:
+        return "coverage_recheck"
+    return "route_decision"
+
+
+def coverage_recheck(state: ClaimState, runtime: Ctx) -> Update:
+    feedback = [p["text"] for p in state["review"]["problems"] if p["source"] == "coverage"]
+    return {
+        "coverage": run_coverage(state, runtime.context, feedback),
+        "rechecks": state.get("rechecks", 0) + 1,
+    }
+
+
+def route_decision(state: ClaimState) -> Update:
+    paid = state.get("payout")
+    amount = Decimal(paid["amount"]) if paid else Decimal(0)
+    return {"decided_by_role": "team_lead" if amount > TEAM_LEAD_ABOVE else "handler"}
+
+
+def who_decides(state: ClaimState) -> str:
+    score = state.get("fraud", {}).get("score") or 0
+    return "specialist_review" if score >= SPECIALIST_THRESHOLD else "decision"
+
+
+def specialist_review(state: ClaimState) -> Update:
+    finding: dict[str, Any] = interrupt({"type": "fraud_review", "score": state["fraud"]["score"]})
+    return {"specialist": finding}
+
+
+def after_finalize(state: ClaimState) -> str:
+    return "decision" if state["outcome"]["status"] == "needs_team_lead" else "__end__"
+
+
+def decision(state: ClaimState) -> Update:
+    choice: dict[str, Any] = interrupt(
+        {"type": "approval", "role": state.get("decided_by_role", "handler")}
+    )
+    return {"decision": choice}
+
+
+def finalize(state: ClaimState, runtime: Ctx) -> Update:
+    """Turn the person's decision into the outcome and the letter. Runs once, after the
+    last pause, so the letter is produced exactly once."""
+    choice = state["decision"]
+    common = {
+        "reference": state.get("reference", ""),
+        "incident_date": state["incident_date"],
+        "policy_number": state["policy_number"],
+    }
+    if choice["action"] == "reject":
+        letter = rejection_letter(**common, reason=choice.get("reason", ""))
+        return {"outcome": {"status": "rejected", "amount": "0.00", "letter": letter}}
+
+    # Approve or change: code recalculates the amount from the lines the person kept.
+    if choice["action"] == "change":
+        removed = list(choice.get("removed_line_ids", []))
+    else:
+        removed = [item["line_id"] for item in state.get("coverage", {}).get("removed_items", [])]
+    limits = runtime.context.policy.get_limits(
+        state["policy_number"], date.fromisoformat(state["incident_date"])
+    )
+    result = calculate_payout(
+        estimate_lines(state),
+        removed,
+        limit=Decimal(limits["coverLimit"]),
+        excess=Decimal(limits["excess"]),
+        covered=True,
+    )
+    if result.amount > TEAM_LEAD_ABOVE and choice.get("role") != "team_lead":
+        # The person kept lines the agents removed and the payout is now above the
+        # handler's limit: a team lead decides instead. Checked on the FINAL amount.
+        note = (
+            f"{choice.get('user', 'The handler')} chose to pay {result.amount} EUR, above "
+            f"{TEAM_LEAD_ABOVE} EUR: a team lead decides."
+        )
+        problems = [*state.get("review", {}).get("problems", [])]
+        return {
+            "decided_by_role": "team_lead",
+            "review": {"problems": [*problems, {"source": "open_point", "text": note}]},
+            "outcome": {"status": "needs_team_lead"},
+        }
+    letter = approval_letter(
+        **common, amount=str(result.amount), excess=limits["excess"], removed=removed
+    )
+    return {"outcome": {"status": "approved", "amount": str(result.amount), "letter": letter}}

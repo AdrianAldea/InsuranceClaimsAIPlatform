@@ -74,6 +74,27 @@ jobs:
       - name: Build and test
         run: dotnet test --solution PolicyService.slnx
 
+  web:
+    name: Web - types, tests, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Types
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
   integration:
     name: Python calls the .NET MCP server
     needs: [python, dotnet]
@@ -108,3 +129,21 @@ jobs:
         run: docker compose config --quiet
       - name: Build images
         run: docker compose build
+
+  # The release gate (week 4): one check that passes only when every stage passed. Make
+  # it the required status check for main in GitHub's branch protection, so nothing is
+  # merged with failing tests, a failing retrieval eval, a broken screen or broken images.
+  release-gate:
+    name: Release gate
+    if: always()
+    needs: [python, dotnet, web, integration, images]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every stage passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Stage results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then echo "A stage did not pass: $result"; exit 1; fi
+          done

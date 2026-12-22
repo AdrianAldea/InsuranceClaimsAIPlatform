@@ -1,0 +1,146 @@
+// The shapes the API returns. They mirror services/api/src/claims_api/schemas.py.
+// Money is always a string ("1400.00"): it is shown, never calculated, in the browser.
+
+export type ClaimStatus =
+  | "draft"
+  | "submitted"
+  | "in_progress"
+  | "waiting_for_customer"
+  | "ready_for_decision"
+  | "with_specialist"
+  | "needs_attention"
+  | "approved"
+  | "rejected"
+  | "withdrawn"
+  | "closed";
+
+export interface Claim {
+  id: string;
+  reference: string;
+  status?: ClaimStatus; // staff only: customers never see the internal status
+  customer_status: string;
+  policy_number: string;
+  incident_date: string;
+  description: string;
+  amount_claimed: string;
+  documents: string[];
+  amount_approved: string | null;
+  decision_letter: string | null;
+  question?: string[] | null; // what the workflow asked the customer for, while waiting
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface FileInfo {
+  id: number;
+  kind: string;
+  file_name: string;
+  size_bytes: number;
+  page_count: number;
+  sha256: string;
+  created_at: string;
+}
+
+export interface AgentRun {
+  step: string;
+  model: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number;
+  ok: boolean;
+  error: string | null;
+  created_at: string;
+}
+
+export interface EstimateLine {
+  line_id: string;
+  description: string;
+  net: string;
+  vat: string;
+  betterment: string;
+}
+
+export interface Citation {
+  clause_id: string;
+  quote: string;
+}
+
+export interface RemovedItem {
+  line_id: string;
+  clause_id: string;
+  reason: string;
+}
+
+export interface Coverage {
+  answer?: "covered" | "not_covered" | "unclear";
+  explanation?: string;
+  citations?: Citation[];
+  removed_items?: RemovedItem[];
+  missing_information?: string[];
+  passed_checks?: boolean;
+  prompt_version?: string;
+  wording_version?: string | null;
+  policy_status?: string | null; // "active", "cancelled", ...
+  clauses?: { clause_no: string; title: string; kind: string; found_by: string }[];
+}
+
+export interface Payout {
+  amount: string;
+  eligible_total: string;
+  removed_total: string;
+  capped_at_limit: boolean;
+  excess_applied: string;
+  removed_line_ids: string[];
+  limit: string;
+  excess: string;
+}
+
+export interface Recommendation {
+  version: number;
+  coverage: Coverage;
+  // Empty ({}) when the claim was never assessed (documents still missing after two questions).
+  fraud: {
+    score?: number | null;
+    reasons?: string[];
+    specialist?: { user?: string; finding: "clear" | "suspicious"; notes?: string } | null;
+  };
+  payout: Payout | null;
+  problems: { source: string; text: string }[];
+  decided_by_role: "handler" | "team_lead";
+  created_at: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  actor: string;
+  action: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface Clause {
+  clause_no: string;
+  title: string;
+  kind: string;
+  section: string;
+  body: string;
+}
+
+export type Role = "customer" | "handler" | "team_lead" | "specialist";
+
+export interface User {
+  name: string;
+  role: Role;
+  label: string;
+  policies?: string[];
+}
+
+export const DOCUMENT_TYPES = [
+  "police_report",
+  "repair_estimate",
+  "photos",
+  "accident_report",
+  "invoice",
+  "other",
+] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];

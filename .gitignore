@@ -433,3 +433,6 @@ FodyWeavers.xsd
 *.egg-info/
 # Keep the example settings file
 !.env.example
+
+# Web app build output
+web/dist/

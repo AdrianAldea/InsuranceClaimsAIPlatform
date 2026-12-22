@@ -15,7 +15,7 @@ def test_create_claim_returns_a_draft_with_a_reference(client: TestClient) -> No
 
     assert response.status_code == 201
     body = response.json()
-    assert body["status"] == "draft"
+    assert body["customer_status"] == "Draft"  # a customer sees no internal status
     assert body["reference"].startswith("CLM-")
     assert body["amount_claimed"] == "1840.00"  # money travels as text, never a float
 

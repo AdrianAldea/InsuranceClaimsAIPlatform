@@ -32,3 +32,17 @@ def conn(migrated: None) -> Iterator[psycopg.Connection]:
     with psycopg.connect(url) as connection:
         yield connection
         connection.rollback()
+
+
+PSYCOPG_TEST_URL = TEST_DATABASE_URL.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+@pytest.fixture(scope="session")
+def wordings_loaded(migrated: None) -> str:
+    """Policy clauses committed in the test database, for steps that open their own
+    connections. Returns the psycopg connection URL."""
+    from claims_worker.retrieval.loader import load_directory
+    from claims_worker.settings import WorkerSettings
+
+    load_directory(WorkerSettings(database_url=PSYCOPG_TEST_URL, embedding_provider="hashing"))
+    return PSYCOPG_TEST_URL

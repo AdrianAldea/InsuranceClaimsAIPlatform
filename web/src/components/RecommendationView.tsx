@@ -1,0 +1,178 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import type { Clause, Recommendation } from "../types";
+
+const ANSWER = { covered: "Covered", not_covered: "Not covered", unclear: "Unclear" };
+const clauseCache = new Map<string, Promise<Clause[]>>();
+
+function useClauses(version: string | null | undefined): Clause[] {
+  const [clauses, setClauses] = useState<Clause[]>([]);
+  useEffect(() => {
+    if (!version) return;
+    if (!clauseCache.has(version)) clauseCache.set(version, api.getClauses(version));
+    clauseCache.get(version)!.then(setClauses, () => setClauses([]));
+  }, [version]);
+  return clauses;
+}
+
+// Shows the clause with the agent's quote highlighted, so the handler checks the quote in
+// its context rather than trusting it.
+export function Highlighted({ body, quote }: { body: string; quote: string }) {
+  const at = body.toLowerCase().indexOf(quote.toLowerCase().replace(/\.$/, ""));
+  if (at < 0) return <>{body}</>;
+  const end = at + quote.replace(/\.$/, "").length;
+  return (
+    <>
+      {body.slice(0, at)}
+      <mark>{body.slice(at, end)}</mark>
+      {body.slice(end)}
+    </>
+  );
+}
+
+interface Props {
+  recommendation: Recommendation;
+  opened: Set<string>;
+  onOpen: (clauseNo: string) => void;
+}
+
+export function RecommendationView({ recommendation, opened, onOpen }: Props) {
+  const { coverage, payout, fraud, problems } = recommendation;
+  const clauses = useClauses(coverage.wording_version);
+  const byNo = new Map(clauses.map((c) => [c.clause_no, c]));
+
+  return (
+    <section className="card">
+      <h2>
+        Recommendation <span className="muted">version {recommendation.version}</span>
+      </h2>
+      <p>
+        Coverage:{" "}
+        <strong className={`answer-${coverage.answer}`}>
+          {coverage.answer ? ANSWER[coverage.answer] : "not assessed"}
+        </strong>
+        {coverage.wording_version && (
+          <span className="muted"> · wording {coverage.wording_version}</span>
+        )}
+        {coverage.passed_checks === false && <span className="error"> · quote check failed</span>}
+      </p>
+      {coverage.explanation && <p>{coverage.explanation}</p>}
+
+      {coverage.citations && coverage.citations.length > 0 && (
+        <>
+          <h3>Quoted clauses</h3>
+          <ul className="citations">
+            {coverage.citations.map((c) => {
+              const clause = byNo.get(c.clause_id);
+              const isOpen = opened.has(c.clause_id);
+              return (
+                <li key={c.clause_id}>
+                  <button
+                    type="button"
+                    className="link"
+                    aria-expanded={isOpen}
+                    onClick={() => onOpen(c.clause_id)}
+                  >
+                    {isOpen ? "▾" : "▸"} {c.clause_id} {clause?.title ?? ""}
+                  </button>
+                  <blockquote>“{c.quote}”</blockquote>
+                  {isOpen && clause && (
+                    <p className="clause">
+                      <span className="muted">
+                        {clause.section} · {clause.kind}
+                      </span>
+                      <br />
+                      <Highlighted body={clause.body} quote={c.quote} />
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      {coverage.removed_items && coverage.removed_items.length > 0 && (
+        <>
+          <h3>Lines proposed as not covered</h3>
+          <ul>
+            {coverage.removed_items.map((i) => (
+              <li key={i.line_id}>
+                {i.line_id}: {i.reason} (clause {i.clause_id})
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {coverage.missing_information && coverage.missing_information.length > 0 && (
+        <>
+          <h3>Missing information</h3>
+          <ul>
+            {coverage.missing_information.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h3>Payout (calculated by code)</h3>
+      {payout ? (
+        <table className="sums">
+          <tbody>
+            <tr>
+              <td>Eligible lines</td>
+              <td className="num">{payout.eligible_total}</td>
+            </tr>
+            <tr>
+              <td>Not paid</td>
+              <td className="num">{payout.removed_total}</td>
+            </tr>
+            <tr>
+              <td>Cover limit {payout.capped_at_limit && "(reached)"}</td>
+              <td className="num">{payout.limit}</td>
+            </tr>
+            <tr>
+              <td>Excess</td>
+              <td className="num">−{payout.excess_applied}</td>
+            </tr>
+            <tr className="total">
+              <td>Proposed payout</td>
+              <td className="num">{payout.amount} EUR</td>
+            </tr>
+          </tbody>
+        </table>
+      ) : (
+        <p>No amount proposed: the person deciding sets the outcome.</p>
+      )}
+
+      <h3>Fraud score</h3>
+      <p>
+        {typeof fraud.score === "number" ? fraud.score.toFixed(2) : "No score"}
+        {(fraud.reasons?.length ?? 0) > 0 && (
+          <span className="muted"> · {fraud.reasons?.join("; ")}</span>
+        )}
+      </p>
+      {fraud.specialist && (
+        <p>
+          Fraud specialist ({fraud.specialist.user ?? "specialist"}):{" "}
+          <strong>{fraud.specialist.finding}</strong>
+          {fraud.specialist.notes && <span> · {fraud.specialist.notes}</span>}
+        </p>
+      )}
+
+      {problems.length > 0 && (
+        <>
+          <h3>Open points</h3>
+          <ul className="problems">
+            {problems.map((p, i) => (
+              <li key={i}>
+                <span className="muted">{p.source}:</span> {p.text}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

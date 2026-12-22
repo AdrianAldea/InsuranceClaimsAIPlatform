@@ -1,0 +1,191 @@
+# Week 4 walkthrough: the first release
+
+Week 4 goal from the plan: *a person can use it end to end, on a screen, with sign-in, PDF
+documents, a second opinion from a model, and a record of every model call.* Azure is
+left for later (Phase 5): everything runs on your PC with Docker and Ollama.
+
+| Part | Where | Proved by |
+| --- | --- | --- |
+| Decision letter and approved amount on the claim | `runner.py`, migration `0004` | `test_runner.py::test_claim_survives_worker_restarts` |
+| Claims screen (React) | `web/` | `DecisionPanel.test.tsx`, a browser click-through |
+| Test-user sign-in | `claims_api/auth.py` | `test_workflow_api.py::test_who_may_do_what` |
+| PDF upload | `claims_api/documents.py`, `routes/claims.py` | `test_pdf_estimate_replaces_the_lines`, `test_bad_files_are_refused_with_a_reason` |
+| Review agent | `agents/review.py`, `prompts/review.md`, `workflow/nodes.py` | `test_review.py` |
+| Model-call records, Langfuse | `tracing.py`, migration `0005` | `test_runner.py` (agent-runs asserts) |
+| Release gate | `.github/workflows/ci.yml` (`release-gate` job) | CI |
+
+```mermaid
+sequenceDiagram
+    actor Ana as Ana (customer)
+    participant Web as React screen
+    participant API as Claims API
+    participant DB as PostgreSQL
+    participant W as Worker (LangGraph)
+    actor Adrian as Adrian (handler)
+
+    Ana->>Web: Report a claim + estimate PDF
+    Web->>API: POST /claims (Bearer dev-ana)
+    Web->>API: POST /claims/{id}/files (multipart)
+    API->>API: pypdf reads lines, checks the total
+    API->>DB: claim_file + estimate_line
+    Web->>API: POST /claims/{id}/submit
+    API->>DB: job + audit row
+    W->>DB: take job
+    W->>W: intake, coverage + fraud, payout, review (code, then model)
+    W->>DB: audit rows, agent_run rows, recommendation
+    Adrian->>Web: open claim, open quoted clauses
+    Web->>API: POST /decision (Bearer dev-adrian)
+    W->>DB: letter + approved amount
+    Web-->>Ana: "We will pay 1400.00 EUR"
+```
+
+---
+
+## Step 1. The decision on the claim (migration `0004`)
+
+When the graph ends, the runner copies the outcome to `claim.amount_approved` and
+`claim.decision_letter`. The screen reads the claim; it does not have to dig in the
+LangGraph state. The letter is written by code (`workflow/letters.py`), not by a model:
+a letter about money must say exactly what was decided.
+
+**Review:** in `runner.py`, find the `UPDATE claim SET amount_approved` line and check it
+only runs when `snapshot.next` is empty (the graph has finished).
+
+---
+
+## Step 2. The claims screen (`web/`)
+
+React 19 + TypeScript + Vite. In Docker it is built once and served by nginx, which also
+forwards `/api` to FastAPI (`web/nginx.conf`, with `proxy_buffering off` so live updates are
+not held back). No Node.js is needed on your PC.
+
+| .NET idea | Here |
+| --- | --- |
+| Razor component | A function that returns JSX (`components/*.tsx`) |
+| `HttpClient` wrapper | `api.ts` |
+| SignalR | Server-Sent Events: `hooks.ts` (`EventSource`) and `GET /claims/{id}/events` |
+| xUnit + bUnit | vitest + Testing Library (`DecisionPanel.test.tsx`) |
+
+Rules from the plan that the screen enforces:
+
+* **Approve stays disabled until every quoted clause has been opened.** The handler must
+  read the clause, not only the model's summary (`DecisionPanel.tsx`).
+* **Reject or change needs a reason code and a reason**, which go into the audit log.
+* **Money is never calculated in the browser** except the cents sum in the new-claim form,
+  which is only shown; the API and `rules/payout.py` decide the amounts.
+* **Customers never see internal steps**: no scores, no recommendation, no history.
+
+---
+
+## Step 3. Test-user sign-in (`claims_api/auth.py`)
+
+Real sign-in (Microsoft Entra ID) is a later phase. Until then, test users with fixed
+tokens: `Authorization: Bearer dev-ana`. The point is that **the API checks the role**,
+not the screen. A screen can be bypassed with PowerShell; the API cannot.
+
+```python
+Decider = Annotated[User, Depends(require("handler", "team_lead"))]
+
+@router.post("/{claim_id}/decision")
+def decide(claim_id: uuid.UUID, body: DecisionIn, user: Decider, ...):
+```
+
+In .NET this is `[Authorize(Roles = "handler,team_lead")]` on a controller action;
+`Depends(...)` is FastAPI's dependency injection, run before the endpoint.
+
+What changed because of it:
+
+* `DecisionIn` and `SpecialistIn` no longer carry `user` and `role`. **Who decided comes
+  from the token**, never from the request body (a body can say anything).
+* A customer asking for someone else's claim gets **404, not 403**, so nobody can find out
+  which claim numbers exist.
+* Customers get `CustomerClaimRead`: no internal `status`, but the open `question`.
+* `HTTPBearer` adds an **Authorize** button to Swagger UI (`/docs`).
+* `EventSource` and links cannot send headers, so `?token=` is accepted too. Fine for test
+  users; with real tokens this becomes a short-lived ticket.
+
+**Review:** run `test_who_may_do_what` and read each line: it is the permission table.
+
+---
+
+## Step 4. PDF upload (`claims_api/documents.py`)
+
+`POST /claims/{id}/files` takes a multipart form: `kind` and `file`. The checks, in order:
+
+1. At most 5 MB (read with a limit, so a 2 GB upload is never loaded whole).
+2. Starts with `%PDF-`: the content decides, not the file name or the browser's type.
+3. Not encrypted, at most 20 pages.
+4. Has text. A scanned PDF has none and is refused with a clear message (OCR is Phase 3).
+5. For a repair estimate: lines like `L1 Replace rear bumper 661.16 138.84` and a `Total`
+   line; **the lines must add up to the total**, or the upload is refused.
+6. The same file twice (same SHA-256) is refused with 409.
+
+A good estimate replaces the claim's estimate lines, and in a draft also the amount
+claimed. That is why migration `0005` lets a draft have `0.00` until its PDF arrives;
+`submit` refuses a claim with no amount.
+
+The file itself is stored in PostgreSQL (`claim_file.content`) for now: one database to
+back up. Blob Storage replaces it with Azure in Phase 5.
+
+**Review:** open `data/samples/simple_pdf.py`: a PDF is just text objects and offsets.
+Then change one amount in `make_samples.py`, run it, and upload: the total check refuses it.
+
+---
+
+## Step 5. The review agent (`agents/review.py`)
+
+The `review` step now has two parts:
+
+1. **Code checks** (week 3): quotes found in the clause text, kept lines add up, payout not
+   above the amount claimed, a fraud score exists.
+2. **The review agent** (new): a second model call reads the description, the estimate and
+   the coverage assessment, and lists problems with a source:
+   * `coverage`: the explanation contradicts its clause, a line removed without reason...
+     These send the claim back to the coverage agent, **once** (`MAX_RECHECKS = 1`).
+   * `other`: shown to the handler, no recheck.
+
+It is advice, never a gate: if the model fails, the problem `Not reviewed by the model`
+is added and the claim continues. It only runs when a model wrote the assessment (not for
+an inactive policy). Switch it off with `REVIEW_AGENT=false`.
+
+**Why a second model at all?** Code can check that a quote exists; it cannot check that the
+quote *means* what the explanation says. This is the plan's "reviewer" pattern (an LLM
+as judge), kept small: it adds warnings, it never changes data or money.
+
+**Review:** `test_review.py` has four tests, one per behaviour. Note that the recheck test
+gives the reviewer the same doubt twice and still sees only one recheck.
+
+---
+
+## Step 6. Every model call recorded (`tracing.py`, table `agent_run`)
+
+LangChain calls *callback handlers* around each model call, like a .NET
+`DelegatingHandler` around `HttpClient`. `ModelCallRecorder` notes the step (LangGraph puts
+`langgraph_node` in the metadata), the model, the tokens (`usage_metadata`) and the time.
+The runner writes one `agent_run` row per call after each job, **failed calls too**.
+
+* Staff see them on the claim page (*Model calls*) and at `GET /claims/{id}/agent-runs`.
+* With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` set, Langfuse's own handler is added
+  next to ours and each call appears as a trace with its prompt and answer.
+
+Why both? `agent_run` is ours: it is in the database, joins with claims, and answers "what
+did this claim cost?" without another service. Langfuse is for looking inside prompts and
+comparing runs.
+
+---
+
+## Step 7. The release gate (CI)
+
+The `release-gate` job needs every other job (Python with the retrieval eval, .NET, web,
+the Python-to-.NET MCP test, Docker images) and fails if any did not pass. Make it the one
+required check for `main` in GitHub: *Settings → Branches → Add rule → Require status checks
+→ Release gate*. Then nothing merges red.
+
+---
+
+## What is left after the first release
+
+See the plan's section *AI features: built and planned*. Next in line: OCR for scanned
+PDFs, deadlines and reminders, reranking and query rewriting (Phase 4), Azure (Phase 5).
+The model evals with qwen3:8b pass 3 of 5; C02 and C03 are model mistakes to work on with
+better prompts or a bigger model.

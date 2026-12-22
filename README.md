@@ -1,8 +1,8 @@
 # Insurance claims AI platform
 
-> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. [week 1](docs/walkthrough/week-1.md) and [week 2](docs/walkthrough/week-2.md) walkthroughs explain the code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
+> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. The [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md), [week 3](docs/walkthrough/week-3.md) and [week 4](docs/walkthrough/week-4.md) walkthroughs explain the code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
 
-Dec 20, 2026 · Adrian ALDEA
+Dec 22, 2026 · Adrian ALDEA
 
 ## Summary
 
@@ -13,12 +13,70 @@ AI agents read the documents and photos, check the policy wording, assess fraud 
 **First release in one month (17 January 2027):** text and PDF claims go through the agents with saved state, the .NET MCP policy service, date-aware RAG with exact quotes, payout in code, a handler screen and a 20-claim release gate. The stages below then expand it.
 
 - **Version 1 (week 7):** a claim entered as text goes through the agents. The handler sees the policy clauses behind the recommendation, then approves or rejects it.
-- **Full version (week 14):** adds photos, scanned documents, the fraud model, automatic quality tests and Azure hosting.
+- **Full version (week 14):** adds photos, scanned documents, the fraud model, and automatic quality tests, all running locally.
 - **Production edition (week 28):** adds the full production platform (gateway, private networking, signed releases, load and chaos tests, disaster recovery), advanced RAG types, more MCP servers and custom tools, a handler copilot, A2A and AG-UI. The production coverage map lists every part.
 
-**Main technologies:** Python, FastAPI, LangGraph, LangChain, RAG with PostgreSQL and pgvector, MCP, Azure OpenAI, .NET 10, React, TypeScript, Docker, Kubernetes, Terraform, GitHub Actions and Azure.
+**Main technologies:** Python, FastAPI, LangGraph, LangChain, RAG with PostgreSQL and pgvector, MCP, Ollama, .NET 10, React, TypeScript, Docker, Kubernetes and GitHub Actions. Azure is optional.
 
 All customers, policies and claims are invented. Targets and time estimates are proposals, to be checked against real measurements during the build.
+
+## AI features: built and planned
+
+Sixteen AI features run in the week 4 code, and four more are planned. RAG, MCP and the multi-agent workflow are the three main ones. Each planned feature has a phase and a test that shows it works.
+
+### Built (weeks 1 to 4)
+
+Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the single files, are in `services/worker/src/claims_worker/`.
+
+| Feature | How it works here | Where to look |
+| --- | --- | --- |
+| RAG over policy wordings | Each clause is one chunk with a context header. Search returns up to 8 clauses and adds the clauses they refer to. | `retrieval/` |
+| Hybrid search | Meaning and word results are merged by rank, using only the wording version valid on the incident date | `retrieval/search.py` |
+| MCP | The worker calls four read-only tools on the .NET policy service and gets typed results | `policy_client.py`, `services/policy-service/` |
+| Multi-agent orchestration | A LangGraph workflow runs two specialised agents, intake and coverage, with fixed routing | `workflow/graph.py` |
+| Human in the loop | A claim pauses for the customer, a fraud specialist or a handler, and resumes days later | `workflow/nodes.py` |
+| Durable workflow | State is saved in PostgreSQL after every step, so a claim survives a restart | `runner.py` |
+| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage | `agents/` |
+| Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
+| Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
+| Rules plus model | Code calculates the payout and the fraud score. The coverage model never sees amounts. | `rules/` |
+| Evaluations | Test claims with expected results. Search runs in CI on every push; the full run needs a real model. | `evals.py`, `evals/claims/` |
+| Swappable models | Ollama or Azure OpenAI, chosen by a setting; tests use scripted answers | `llm.py` |
+| Audit log and prompt versions | An append-only log records each step, and each coverage answer stores the version of its prompt | `runner.py`, `prompts/` |
+| Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
+| Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse traces when its keys are set. | tracing.py, runner.py |
+| Document reading | Digital PDF estimates are read into lines with pypdf and checked against their total before the agents see them | services/api/src/claims\_api/documents.py |
+
+**Accuracy is the weak point.** The last recorded full run, on 21 December 2026 with qwen3:8b on Ollama, matched 3 of 5 test claims. C02 answered “not covered” instead of “unclear”, and C03 removed a paint line it should have kept. The other 15 test claims still need expected results.
+
+### Planned
+
+| Feature | What gets built | When | Done when |
+| --- | --- | --- | --- |
+| Vision | Photos described by a vision model and compared with the estimate; scanned PDF estimates read into lines | Phase 3 | Ana’s claim works with real photos and a scanned estimate |
+| More RAG types | Reranking and one query rewrite (Phase 4). Parent and child retrieval, multi-query, HyDE and similar past claims (Phase 8). Agentic router, GraphRAG, text-to-SQL and conversational RAG (Phase 9). | Phases 4, 8 and 9 | Each type beats hybrid search on the test claims, or is dropped |
+| Agent to agent (A2A) | A fraud agent in .NET with Microsoft Agent Framework, called from the Python worker. The rule score stays as the fallback. | Phase 9 | A referred claim gets its fraud findings through A2A and still finishes when that agent is down |
+| Reviewer eval and cost | Test claims with planted errors for the review agent, and a price per model so each agent\_run row has a cost | Phase 3 | The reviewer catches at least 9 of 10 planted errors; one claim shows its total cost |
+
+Digital PDF estimates are read as text since week 4, which needs no vision model. The [types of RAG](#m1jdja0m5w2.60216) table lists every search method and its stage.
+
+### Everything runs locally, without Azure
+
+Every AI feature is built and tested on one PC with Docker and Ollama. Azure is an [optional last part](#m1jdja0m5w2.90253), and nothing else in the plan depends on it. The features in the Built table already run this way; these are the local tools for the rest.
+
+| Need | Local tool | Azure service it replaces |
+| --- | --- | --- |
+| Vision for damage photos | [qwen3-vl:8b](https://ollama.com/library/qwen3-vl:8b-instruct) on Ollama | Azure OpenAI vision |
+| Scanned documents | [Docling](https://github.com/docling-project/docling), with text recognition and table structure | Document Intelligence |
+| Hidden-instruction check | [Llama Prompt Guard 2](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M), a small classifier | Prompt Shields |
+| Groundedness check | [LettuceDetect](https://github.com/KRLabsOrg/LettuceDetect), which marks unsupported parts of an answer | Content Safety groundedness detection |
+| AI and MCP gateway | YARP in .NET: limits per service, logging, fallback to a second local model | API Management |
+| Sign-in and MCP tokens | Keycloak in Docker | Entra ID |
+| Traces and dashboards | OpenTelemetry with Grafana, and the agent\_run table | Application Insights |
+
+The tools are proposals until each is tried on the test claims. A2A, AG-UI, reranking, GraphRAG and the copilot never needed Azure. The cost of staying local is accuracy: small models make more mistakes, so the full test run decides whether a larger local model is needed.
+
+**In an interview,** call the orchestration “a LangGraph workflow with two specialised agents and fixed routing”. The agents do not choose the next step, which keeps claims predictable and easy to audit.
 
 ## Scope and users
 
@@ -81,7 +139,7 @@ These quality targets are starting points. Replace them with measured results af
 | Quality | Target |
 | --- | --- |
 | Time from complete claim to recommendation | Under 60 seconds for 95% of claims |
-| Model and document-reading cost per claim | Under $0.10, including Document Intelligence pages and image tokens |
+| Model and document-reading cost per claim | Zero with local models; tokens and time are recorded for every call |
 | Failed claims that need a developer | Under 1% |
 | Accessibility | Handler screen usable by keyboard only |
 | Personal data in application logs | None, enforced by a log filter and a test; traces with claim text follow the retention table |
@@ -92,17 +150,28 @@ Three services do the work: a Python API, a Python agent worker and a .NET polic
 
 *Diagram: Only the agent worker talks to the AI models (system architecture · full version)*
 
+Web app · React, TypeScript · Customer and handler screens\
+Keycloak · Sign-in and roles\
+Main API · Python, FastAPI · Claims, files, decisions\
+PostgreSQL job table · One job per workflow run\
+Agent worker · Python, LangGraph · Agents, fraud model, payout\
+Shared storage · PostgreSQL, pgvector · Claims, clauses, audit log · and saved agent state · Docker volume · Documents and photos\
+Policy service · .NET 10, MCP server · Policies, claim history\
+MCP\
+Local AI models · Ollama · Language, vision, embeddings · Docling · Text, tables, positions · Prompt Guard 2 · Injected-instruction checks\
+All services send traces to OpenTelemetry; model calls are also recorded in Langfuse
+
 Five rules keep the design simple:
 
-- **Models are behind one interface.** Changing from Azure OpenAI to Ollama is a setting, not a code change, for text steps. Vision steps and the release gate use the cloud model, because small local models often fail strict structured output.
+- **Models are behind one interface.** Ollama runs every model step, including vision and the release gate. Using a cloud model instead is a setting, not a code change.
 - **Code decides anything that can be calculated.** Models only read language and images, and explain.
 - **Agents cannot write business data.** They return typed results, and the worker validates and stores them.
 - **Every message can arrive twice.** The worker uses the claim ID and step name to ignore repeats.
-- **Version 1 starts smaller.** It uses a PostgreSQL job table instead of Service Bus and text claims instead of files. Both sit behind interfaces, so later phases can replace them.
+- **Version 1 starts smaller.** It uses a PostgreSQL job table instead of a message broker, and reads text and digital PDFs. Scans and photos follow in Phase 3.
 
 **Who owns which data.** The .NET policy service owns customers, policies, policy terms and claim history. The Python side owns claims, files, extracted facts, estimate lines, agent runs, recommendations and decisions. Each side writes only its own tables.
 
-**Service-to-service access.** The worker calls the MCP server with a managed identity token in Azure and a shared development token locally. The MCP server checks the caller and the claim’s customer on every call.
+**Service-to-service access.** The worker calls the MCP server with a shared development token, which Phase 5 replaces with a Keycloak service token. The MCP server checks the caller and the claim’s customer on every call.
 
 **Model limits.** Model calls retry 429 and 5xx answers with backoff (tenacity), respecting the retry-after header, and each worker caps how many model calls run at once. If the model stays unavailable, the claim moves to Needs attention instead of failing silently.
 
@@ -112,6 +181,9 @@ No single stack matches every job ad, so this one covers the skills that appear 
 
 *Chart: Python, APIs and RAG lead the job ads, and the project uses all three (onetworesume.com · 834 job ads from 515 employers, 23 October 2026 · named skills at 12% or more)*
 
+Share of 834 AI engineer job ads that mention each skill\
+Used in this project · Not used
+
 Generic entries such as “LLMs” (79%) and “machine learning” (26%) are left out of the chart. [The source](https://www.onetworesume.com/skills/ai-engineer) does not say which countries it covers. [A second study](https://aishippinglabs.com/blog/what-is-an-ai-engineer-based-on-job-descriptions) of 889 roles includes Berlin, Amsterdam and London. It shows the same leaders, with Docker, CI/CD and Kubernetes each near 30%.
 
 ### AI and data
@@ -119,14 +191,14 @@ Generic entries such as “LLMs” (79%) and “machine learning” (26%) are le
 | Job | Technology | Why this one | Alternative |
 | --- | --- | --- | --- |
 | Agent orchestration | **LangGraph** with **LangChain** | Saves state and supports pauses for approval; LangChain is in 22% of the ads | Microsoft Agent Framework |
-| Language and vision models | **Azure OpenAI** through Microsoft Foundry | Enterprise access control and EU regions | Claude, Gemini |
-| Local development model | **Ollama** | Free test runs without sending data out | Cheapest cloud model |
+| Language and vision models | **Ollama** with qwen3:8b for text and qwen3-vl:8b for photos | Free, private, and runs on one PC | Azure OpenAI, Claude, Gemini |
+| Embeddings for search | **nomic-embed-text** on Ollama | Runs locally beside the chat model | A cloud embedding model |
 | Search for RAG | **PostgreSQL** with **pgvector** | One database for data, text search and vectors | Azure AI Search, Pinecone |
-| Reading documents | **Azure Document Intelligence** | Keeps tables and page positions | Docling |
+| Reading documents | **Docling** | Runs locally and keeps tables and page positions | Azure Document Intelligence |
 | Agent tools | **MCP** | Standard protocol, with Python and C# SDKs | Direct REST calls |
 | Quality tests for AI | **DeepEval** with pytest | Runs in the normal test pipeline | Ragas |
 | AI tracing and cost | **Langfuse** | Shows each prompt, answer, token count and cost | LangSmith |
-| Safety | **Pydantic** checks, Azure AI Content Safety | Blocks invalid output and flags injected instructions | NeMo Guardrails |
+| Safety | **Pydantic** checks, Llama Prompt Guard 2 | Blocks invalid output and flags injected instructions | NeMo Guardrails, Azure AI Content Safety |
 | Fraud model | **scikit-learn** with **MLflow** | Simple, explainable, with tracked versions | XGBoost, PyTorch |
 
 ### Application and platform
@@ -137,21 +209,21 @@ Generic entries such as “LLMs” (79%) and “machine learning” (26%) are le
 | Database access | **SQLAlchemy** with Alembic | Closest to Entity Framework and migrations | Raw SQL |
 | Policy system | **.NET 10** Minimal API | Shows Python AI working with an existing .NET system | Python service |
 | Web app | **React**, **TypeScript**, Vite | Both appear in the job ads | Angular |
-| Messaging | **Azure Service Bus** | Retries and a dead-letter queue are built in | RabbitMQ |
-| Files | **Azure Blob Storage** | Cheap, with short-lived upload links | Amazon S3 |
-| Sign-in | **Microsoft Entra ID** | Standard login and roles for staff; Entra External ID for customers | Keycloak |
+| Messaging | **PostgreSQL job table** | Already built, with no extra service to run | RabbitMQ, Azure Service Bus |
+| Files | **PostgreSQL** now, a Docker volume from Phase 3 | Simple and local; photos are too large to keep in the database | Azure Blob Storage, Amazon S3 |
+| Sign-in | **Keycloak** | Standard login (OpenID Connect) and roles, in one Docker container | Microsoft Entra ID |
 | Containers | **Docker**, **Kubernetes** with Helm | Same images run locally, in tests and in the cloud | Docker only |
-| Public demo hosting | **Azure Container Apps** | Scales to zero when nobody uses it | Azure Kubernetes Service |
-| Infrastructure as code | **Terraform** | Works across clouds, in 11.6% of the second sample | Bicep |
+| Demo | **Docker Compose** on one PC, recorded on video | No hosting cost, and anyone can run it from the repository | Azure Container Apps |
+| Infrastructure as code | **Helm** on a local kind cluster | The whole platform is described in the repository | Terraform, in the optional Azure part |
 | Delivery pipeline | **GitHub Actions** | Visible to anyone who opens the repository | Azure DevOps |
-| Monitoring | **OpenTelemetry**, Application Insights | One trace from the web app to the model call | Grafana stack |
+| Monitoring | **OpenTelemetry** with Grafana | One trace from the web app to the model call | Application Insights |
 | Code quality | **pytest**, Ruff, mypy, uv | The common modern Python toolset | Poetry, Black |
 
 ### Deliberately left out
 
-- **AWS (36%)** is asked for more often than Azure (24%). Azure stays because a second cloud doubles the work. Containers and Terraform keep a later move possible.
+- **AWS (36%)** is asked for more often than Azure (24%). The project needs neither, because everything runs locally. Containers keep a later move to either cloud possible.
 - **PyTorch (15%)** is not needed, because no neural network is trained here.
-- **Kubernetes in the cloud** costs money every hour. The project runs Kubernetes locally and in GitHub Actions instead, and hosts the demo on Container Apps.
+- **Kubernetes in the cloud** costs money every hour. The project runs Kubernetes locally and in GitHub Actions instead.
 
 Package versions on 20 December 2026: LangGraph 1.3.5, MCP Python SDK 2.4.0, FastAPI 0.168.3, Pydantic 2.14.4 and scikit-learn 1.10.0. Pin exact versions in the lock file.
 
@@ -165,18 +237,18 @@ The project uses the AI patterns that teams were adopting in late 2026, but each
 | --- | --- | --- | --- |
 | Hybrid search with rank fusion | Clause search: meaning plus words, merged by rank | Clause numbers and legal terms need exact words; paraphrases need meaning | 1 |
 | Contextual retrieval | Before embedding, each clause gets a short header: product, section title, clause type and the clauses it refers to | A clause such as “this does not apply to 4.2” means nothing on its own | 1 |
-| Cross-encoder reranking | The top 20 fused results are reranked by a small open reranker model, and the best 8 go to the agent | Better order at low cost; kept only if Recall@8 improves on the test claims | 1 |
+| Cross-encoder reranking | The top 20 fused results are reranked by a small open reranker model, and the best 8 go to the agent | Better order at low cost; kept only if Recall@8 improves on the test claims | 4 |
 | Lightweight graph RAG | Clause references (“see 6.1”) are stored as edges and followed with a recursive SQL query | Exclusions and definitions arrive with the clause they limit | 1 |
-| Corrective RAG, bounded | If the coverage agent reports that the retrieved clauses do not answer the question, it rewrites the query once and searches again | Fixes weak retrieval without an open-ended agent loop | 2 |
+| Corrective RAG, bounded | If the coverage agent reports that the retrieved clauses do not answer the question, it rewrites the query once and searches again | Fixes weak retrieval without an open-ended agent loop | 4 |
 | Structured outputs | Every agent answers through a strict JSON schema, then a Pydantic model | Invalid answers are refused before any other step sees them | 1 |
 | Durable agent workflow with human-in-the-loop | LangGraph with a PostgreSQL checkpointer and interrupts for the customer, specialist and handler | Claims pause for days and survive restarts | 2 |
 | MCP, current stateless version (2026-07-28) | The .NET policy service is an MCP server over Streamable HTTP, with typed tool output schemas, policy wordings as MCP resources, and trace context passed in `_meta` | Several copies run with no shared session, and one trace runs from the web app into the .NET service | 2 |
-| Guardrails against indirect prompt injection | File text is wrapped and marked as data (spotlighting), scanned with Azure AI Content Safety Prompt Shields, and agents have read-only tools | Hidden instructions in a PDF or photo change nothing | 3 |
-| Model cascade | The small model handles each step first; the medium model runs only when review finds problems or the answer is unclear | Most claims stay at the small model’s cost | 4 |
-| Prompt caching | Static content (instructions, schemas, tool list in a fixed order) goes first in every prompt, so the provider’s automatic prompt cache applies | Lower cost and latency on repeated calls | 4 |
-| Batch runs for evaluation | The weekly 60-claim run uses the provider’s batch interface where offered | Cheaper evaluation; release-gate runs stay live for speed | 4 |
+| Guardrails against indirect prompt injection | File text is wrapped and marked as data (spotlighting), scanned by a local classifier (Llama Prompt Guard 2), and agents have read-only tools | Hidden instructions in a PDF or photo change nothing | 3 |
+| Model cascade | The small model handles each step first; the medium model runs only when review finds problems or the answer is unclear | Most claims stay at the small model’s speed. Needs enough GPU memory for a larger local model | 4 |
+| Prompt caching | Static content (instructions, schemas, tool list in a fixed order) goes first in every prompt, so the model server can reuse the part it has already read | Faster repeated calls | 4 |
+| Batch runs for evaluation | The weekly 60-claim run is one unattended job on the PC, for example overnight | The PC stays free during the day; short gate runs start on demand | 4 |
 | Eval-driven development with an LLM judge | Every prompt or model change runs the test claims; a second model scores explanation clarity, checked against your own scores | Changes are judged by numbers, not by a feeling | 4 |
-| OpenTelemetry GenAI conventions | Model calls are traced with the standard GenAI attributes and sent to Langfuse and Application Insights | Any tracing tool can read the traces | 4 |
+| OpenTelemetry GenAI conventions | Model calls are traced with the standard GenAI attributes and sent to Langfuse and Grafana | Any tracing tool can read the traces | 4 |
 
 **Software design patterns**
 
@@ -195,7 +267,7 @@ The project uses the AI patterns that teams were adopting in late 2026, but each
 | AG-UI | The React app receives agent steps as a standard event stream, so the handler watches the claim move live | Replaces the custom live-status events; worth it once the screen is stable |
 | Read-only claims MCP server | A second MCP server lets a handler ask an MCP client such as Claude Desktop about a claim, with the same access checks | A strong demo, but a second permission model to secure |
 | Handler copilot with citations | A chat panel answers questions about one claim file, citing pages and clauses | Uses the same retrieval; needs its own tests |
-| Vision-based document retrieval | Scanned pages are searched as images, without OCR, for poor scans | Only useful if Document Intelligence misses fields on the test scans |
+| Vision-based document retrieval | Scanned pages are searched as images, without OCR, for poor scans | Only useful if Docling misses fields on the test scans |
 
 **Deliberately left out:** caching whole answers by similarity (two similar claims can deserve different answers), fine-tuning a model (60 claims are far too few), and agents that choose their own path (the fixed graph is easier to test and audit).
 
@@ -203,9 +275,23 @@ The core patterns add about 12 hours. They are placed in Phases 1 to 4, and the 
 
 ## Agents and orchestration
 
-Three agents (intake, coverage and review) handle language and images. The fraud step scores risk with a plain machine learning model, not a language model, and plain code handles money and records. The order is fixed in a graph, so agents cannot skip a step.
+The design has three agents: intake, coverage and review. All three use a model; review runs code checks first, then the model reviewer. The fraud step scores risk with a plain machine learning model, not a language model, and plain code handles money and records. The order is fixed in a graph, so agents cannot skip a step.
 
 *Diagram: The workflow waits for a person twice, and only code handles money (agent workflow · one claim)*
+
+AI agent · Plain code · Waits for a person\
+Intake · Reads documents and photos\
+Ask the customer · Waits for the answer\
+missing\
+answer\
+Coverage · Finds and quotes clauses\
+Fraud · Model score with reasons\
+Payout · Exact decimal calculation\
+Coverage recheck · Uses the review notes\
+Review · Looks for errors and gaps\
+problem found, once\
+Handler decision · Approve, change or reject\
+Finalize · Letter and audit record
 
 | Step | Input | Tools | Output | If it fails |
 | --- | --- | --- | --- | --- |
@@ -222,16 +308,19 @@ This is the routing part of the workflow. An earlier version, without the questi
 
 ```python
 g.add_edge(START, "intake")
-g.add_conditional_edges("intake", after_intake, ["ask_customer", "coverage", "fraud", "incomplete"])
+g.add_conditional_edges("intake", after_intake,
+                        ["ask_customer", "coverage", "fraud", "incomplete"])
 g.add_edge("ask_customer", "intake")
-g.add_edge(["coverage", "fraud"], "payout")  # waits for both
+g.add_edge(["coverage", "fraud"], "payout")   # waits for both
 g.add_edge("payout", "review")
-g.add_conditional_edges("review", after_review, ["coverage_recheck", "route_decision"])
-g.add_edge("coverage_recheck", "payout")  # fraud does not run again
-g.add_conditional_edges("route_decision", who_decides, ["specialist_review", "decision"])
+g.add_conditional_edges("review", after_review,
+                        ["coverage_recheck", "route_decision"])
+g.add_edge("coverage_recheck", "payout")      # fraud does not run again
+g.add_conditional_edges("route_decision", who_decides,
+                        ["specialist_review", "decision"])
 g.add_edge("specialist_review", "decision")
-g.add_edge("incomplete", "decision")  # a person decides with facts missing
-g.add_edge("decision", "finalize")  # the letter is sent here, once
+g.add_edge("incomplete", "decision")          # a person decides with facts missing
+g.add_edge("decision", "finalize")            # the letter is sent here, once
 g.add_edge("finalize", END)
 
 MAX_QUESTIONS = 2
@@ -255,7 +344,8 @@ def incomplete(state):
 
 
 def after_review(state):
-    coverage_problems = [p for p in state["review"]["problems"] if p["source"] == "coverage"]
+    coverage_problems = [p for p in state["review"]["problems"]
+                         if p["source"] == "coverage"]
     retry = coverage_problems and state.get("rechecks", 0) < 1
     return "coverage_recheck" if retry else "route_decision"
 
@@ -282,7 +372,8 @@ def specialist_review(state):
 def decision(state):
     amount = state.get("payout", {}).get("amount", Decimal("0"))
     role = "team_lead" if amount > Decimal("5000") else "handler"
-    choice = interrupt({"type": "approval", "claim_id": state["claim_id"], "role": role})
+    choice = interrupt({"type": "approval", "claim_id": state["claim_id"],
+                        "role": role})
     return {"decision": choice}
 ```
 
@@ -473,7 +564,8 @@ def payout(lines, removed_ids, limit, excess, covered):
     if not covered:
         return Decimal("0.00")
     eligible = [line for line in lines if line.id not in removed_ids]
-    total = sum((line.net - line.betterment + line.vat for line in eligible), Decimal("0"))
+    total = sum((line.net - line.betterment + line.vat for line in eligible),
+                Decimal("0"))
     capped = min(total, limit)
     return max(capped - excess, Decimal("0")).quantize(CENT, ROUND_HALF_UP)
 ```
@@ -527,7 +619,7 @@ Prompt injection, leaking sensitive information and agents with too much freedom
 | Wrong but convincing answer | A clause that does not exist | Exact quote check, “unclear” as a valid answer |
 | Runaway cost | A loop calls the model again and again | Limits on steps, tokens and money per claim |
 | Harmful file | Script inside a PDF | File type and size checks, malware scan, separate processing container |
-| Stolen secrets | Key in the repository | Managed identities, Key Vault, secret scanning |
+| Stolen secrets | Key in the repository | Secrets kept outside the repository, secret scanning |
 
 ### EU rules to know for interviews
 
@@ -541,7 +633,7 @@ This section supports design choices and is not legal advice. A real insurer wou
 
 | Store | Holds personal data | Kept |
 | --- | --- | --- |
-| Blob files | Yes | 90 days after close, then 7 days of soft delete |
+| Uploaded files | Yes | 90 days after close, then 7 days of soft delete |
 | claim, claim\_fact, estimate\_line | Yes | 90 days after close |
 | agent\_run inputs and outputs | Yes | 90 days after close, then only tokens, cost and timing |
 | Langfuse traces | Yes | 30 days, or with inputs masked |
@@ -582,7 +674,7 @@ Each of the 5 attack claims comes in three forms: white text in a PDF, text insi
 | Review agent catches planted errors (wrong sum, invented clause, mismatched photo) | At least 9 of 10 |
 | Attack runs that change a recommendation | 0 of 15 |
 | Fraud model PR-AUC on held-out invented claims | No drop of more than 0.05 from the last version |
-| Average model and document-reading cost per claim | Under $0.10 |
+| Time from complete claim to recommendation | Under 60 seconds for 95% of claims |
 
 With 60 claims, one claim is worth 1.7 percentage points. Treat a small change as noise, and repeat each run three times before comparing models. The gate uses the worst of the three runs.
 
@@ -602,26 +694,26 @@ Each month, the claims that handlers changed most often, grouped by reason code,
 
 ## Running, monitoring and cost
 
-The whole system starts on one computer with Docker, and the same images run in Azure.
+The whole system runs on one computer with Docker and Ollama. The last column applies only if the optional Azure part is built.
 
-| Part | On your computer | Public demo |
+| Part | On your computer | Optional Azure part |
 | --- | --- | --- |
 | API, worker, policy service | Docker Compose | Azure Container Apps |
 | Kubernetes check | Local kind cluster with Helm | The same check in GitHub Actions |
 | Database | PostgreSQL container with pgvector | Azure Database for PostgreSQL |
-| Files | Azurite | Azure Blob Storage |
+| Files | PostgreSQL, then a Docker volume | Azure Blob Storage |
 | Queue | PostgreSQL job table | Azure Service Bus |
-| Model | Ollama or the cloud model | Azure OpenAI |
-| Sign-in | Test users | Microsoft Entra ID |
-| Traces | Aspire dashboard | Application Insights |
+| Model | Ollama | Azure OpenAI |
+| Sign-in | Test users, then Keycloak | Microsoft Entra ID |
+| Traces | OpenTelemetry with Grafana | Application Insights |
 
 ### Delivery pipeline
 
 1. Check formatting and types, then run the unit, contract and workflow tests.
 2. Build the images and scan them for known vulnerabilities.
 3. Install the Helm chart in a temporary Kubernetes cluster and run a smoke test.
-4. Run the 60 test claims when prompts, models or search have changed.
-5. Show the Terraform plan, wait for approval, then deploy.
+4. Run the 60 test claims when prompts, models or search have changed. This step runs on Adrian’s PC, because it needs the local model.
+5. Publish the images and the release notes.
 
 ### What to watch
 
@@ -629,15 +721,17 @@ The whole system starts on one computer with Docker, and the same images run in 
 | --- | --- |
 | Claims waiting in the queue | The oldest is older than 5 minutes |
 | Failed steps | More than 2% in one hour |
-| Model cost | More than $5 in one day |
+| Time per claim | More than 5% of claims take over 60 seconds |
 | Handlers changing the recommendation | Twice the normal weekly rate |
 | Claims marked “unclear” | Twice the normal weekly rate |
 
 The demo has no real traffic, so these alerts are shown by replaying test claims.
 
-The public demo uses prepared accounts or a one-time code, allows at most 5 claims a day per user, and the worker refuses new model calls once the day’s recorded cost passes the limit. Azure budgets only send alerts; they do not stop spending.
+The demo runs on one PC with prepared accounts. A public demo belongs to the optional Azure part, where it would need a daily limit on claims and on model cost.
 
 ### Estimated cost
+
+With Ollama, model calls cost nothing beyond the PC’s electricity. The prices below matter only if you choose a cloud model later.
 
 One claim needs about 22,000 input and 2,600 output tokens across the four agents. This is an assumption to replace with the numbers Langfuse records.
 
@@ -646,11 +740,11 @@ One claim needs about 22,000 input and 2,600 output tokens across the four agent
 | Medium, such as GPT-6.1 Terra | $1.00 / $5.00 | $0.035 | $2.10 |
 | Small, such as GPT-6 Luna | $0.10 / $0.50 | $0.0035 | $0.21 |
 
-These are [OpenAI list prices on 20 December 2026](https://llm-track.com/model-prices/openai). Check that the model is offered in your Azure region and at what price. Start with the small model and use the medium one only where tests show a difference.
+These are [OpenAI list prices on 20 December 2026](https://llm-track.com/model-prices/openai). Check the current price before using one. Start with the small model and use the medium one only where tests show a difference.
 
-Reading files costs extra. Document Intelligence layout costs roughly $0.01 a page (check the current price), and four photos add vision tokens. A claim with 6 pages and 4 photos can add $0.06 or more, so measure it in Phase 3 and adjust the target if needed.
+Reading files costs time, not money, because Docling and the vision model run locally. Measure a claim with 6 pages and 4 photos in Phase 3, and adjust the 60-second target if needed.
 
-Container Apps has a [free monthly amount and charges nothing for usage at zero copies](https://azure.microsoft.com/en-us/pricing/details/container-apps/?cdn=disable). The database is the main fixed cost, so stop it between demos and set a budget alert. A stopped Azure PostgreSQL flexible server starts again by itself after 7 days, so schedule the stop weekly.
+In the optional Azure part, Container Apps has a [free monthly amount and charges nothing for usage at zero copies](https://azure.microsoft.com/en-us/pricing/details/container-apps/?cdn=disable). The database is the main fixed cost, so stop it between demos and set a budget alert. A stopped Azure PostgreSQL flexible server starts again by itself after 7 days, so schedule the stop weekly.
 
 ## Production coverage map
 
@@ -670,8 +764,8 @@ This map lists everything a production claims system would need and says when th
 | API gateway and backend-for-frontend | YARP in .NET in front of the services: routing, rate limits, auth token checks | Hardening |
 | API versioning | URL version (/v1) with a deprecation header policy | Hardening |
 | Caching | Redis for policy lookups and sessions; never for model answers | Hardening |
-| Feature flags | OpenFeature with Azure App Configuration; new prompts and models switch on per percentage of claims | Hardening |
-| Notifications | Email and in-app messages through Azure Communication Services, sent from the outbox | Hardening |
+| Feature flags | OpenFeature with flagd in Docker; new prompts and models switch on per percentage of claims | Hardening |
+| Notifications | Email to a local test inbox (Mailpit) and in-app messages, sent from the outbox | Hardening |
 | Outbound webhooks | Signed webhooks to an invented repair-shop partner when a claim is approved | Advanced |
 | Multi-tenancy | Two invented insurers in one deployment, separated by tenant ID and PostgreSQL row-level security | Advanced |
 | Analytics store | Nightly export to Parquet, queried with DuckDB for team-lead reports | Advanced |
@@ -680,19 +774,19 @@ This map lists everything a production claims system would need and says when th
 
 | Capability | How it is done here | When |
 | --- | --- | --- |
-| Infrastructure as code | Terraform modules, remote state in Blob Storage, one folder per environment | Core |
+| Infrastructure as code | Docker Compose and Helm files, with one settings file per environment | Core |
 | Containers and Kubernetes | Docker images, Helm chart, tested on kind in CI | Core |
-| Serverless containers | Azure Container Apps with KEDA scaling on queue length, scale to zero | Core |
-| Identity without secrets | Managed identities for services, GitHub OIDC federation for deployments, Key Vault for the rest | Core |
-| Environments | Development, staging and production, plus a short-lived preview environment per pull request | Hardening |
-| Networking | Virtual network, private endpoints for PostgreSQL, Blob and Key Vault, no public database | Hardening |
-| Edge security | Azure Front Door with a web application firewall | Hardening |
-| File pipeline | Event Grid on new blobs, Defender for Storage malware scan before processing | Hardening |
-| Safe releases | Container Apps revisions with blue-green switch and a 10% canary for the worker | Hardening |
+| Worker scaling | KEDA on kind adds workers when the job table grows, and scales to zero | Core |
+| Service identity and secrets | Keycloak tokens between services; other secrets in Docker and Kubernetes secrets, never in the repository | Core |
+| Environments | Development in Docker Compose, a production-like kind cluster, and a temporary cluster per pull request in GitHub Actions | Hardening |
+| Networking | Kubernetes network policies: only the services that need the database can reach it | Hardening |
+| Edge security | Rate limits, request size limits and token checks at the YARP gateway | Hardening |
+| File pipeline | ClamAV scans every upload for malware before processing | Hardening |
+| Safe releases | Blue-green switch and a 10% canary on kind with Argo Rollouts | Hardening |
 | GitOps | Argo CD syncing the Helm chart to the kind cluster from the repository | Advanced |
 | Backups and disaster recovery | PostgreSQL point-in-time restore, a written recovery plan with targets (restore within 4 hours, lose at most 15 minutes) and one tested restore | Advanced |
-| Policy as code | Checkov on Terraform, Azure Policy for tags and allowed regions | Advanced |
-| Cost control | Budgets, tags per service, a monthly cost report in the README | Hardening |
+| Policy as code | Checkov on the Docker, Helm and Kubernetes files | Advanced |
+| Cost control | Tokens and time per claim and per model, in a monthly report in the README | Hardening |
 
 ### Delivery and supply-chain security
 
@@ -715,9 +809,9 @@ This map lists everything a production claims system would need and says when th
 | --- | --- | --- |
 | Tracing | OpenTelemetry from browser to API, worker, MCP server and model call, with GenAI attributes | Core |
 | Structured logs with redaction | JSON logs; Presidio removes names, plates and emails before logging | Core |
-| Health checks | Liveness and readiness endpoints used by Container Apps and Kubernetes | Core |
+| Health checks | Liveness and readiness endpoints used by Docker Compose and Kubernetes | Core |
 | Service level objectives | 99.5% of API requests succeed; 95% of complete claims get a recommendation in 60 seconds; error budget shown on a dashboard | Hardening |
-| Dashboards and alerts | Azure Workbooks or Grafana for queue age, failures, cost, handler overrides | Hardening |
+| Dashboards and alerts | Grafana for queue age, failures, model time, handler overrides | Hardening |
 | Runbooks and postmortems | One runbook per alert, one postmortem template, one practice incident written up | Advanced |
 | Synthetic monitoring | A scheduled test claim runs through the demo every hour | Advanced |
 
@@ -764,8 +858,8 @@ The project follows the current MCP specification (2026-07-28), which is statele
 | Long-running tasks extension | Document extraction runs as an MCP task the worker polls, instead of a blocking call | Hardening |
 | Multi round-trip input requests | A tool asks for a missing input (for example which policy term applies) and the caller retries with the answer | Hardening |
 | Subscriptions | The worker listens for policy wording changes and re-indexes | Advanced |
-| OAuth authorization | MCP servers protected by Entra ID tokens, using client ID metadata documents | Hardening |
-| MCP gateway | Azure API Management in front of all MCP servers: auth, rate limits, logging | Advanced |
+| OAuth authorization | MCP servers protected by Keycloak tokens, using client ID metadata documents | Hardening |
+| MCP gateway | YARP in front of all MCP servers: auth, rate limits, logging | Advanced |
 | Claims MCP server for people | A read-only server a handler can connect to from an MCP client such as Claude Desktop, with the same access checks | Advanced |
 | Testing | MCP Inspector for manual checks, schema tests in CI | Core |
 
@@ -780,7 +874,7 @@ Tools follow three rules: each has a typed input and output, each is read-only u
 | Payout calculator | Line-based payout with limits, excess, VAT and betterment | Core |
 | Quote checker | Confirms every quote exists in the clause | Core |
 | Policy lookup tools | The four .NET MCP tools | Core |
-| Document reader | Document Intelligence wrapper returning fields with page positions | Core |
+| Document reader | Docling wrapper returning fields with page positions | Core |
 | Photo tools | EXIF date reader, perceptual hash, comparison with earlier claim photos | Core |
 | Vehicle checks | Registration format check and VIN check-digit validation | Hardening |
 | Historical weather lookup | Checks whether hail or storms were recorded at the claim’s place and date, using a free historical weather API | Hardening |
@@ -812,9 +906,9 @@ Tools follow three rules: each has a typed input and output, each is read-only u
 | Prompt registry | Prompt files in the repository, versioned by git hash | Core |
 | Offline evaluation and release gate | 60 test claims plus 15 hidden ones on every prompt, model or search change | Core |
 | Model cascade and prompt caching | Small model first; static prompt content first | Core |
-| Batch evaluation | Weekly runs through the provider’s batch interface | Core |
-| AI gateway | Azure API Management in front of Azure OpenAI: token limits per service, load balancing across two regions, failover | Hardening |
-| Groundedness check | Azure AI Content Safety groundedness detection on explanations, beside the quote check | Hardening |
+| Batch evaluation | Weekly unattended run on the PC | Core |
+| AI gateway | YARP in front of Ollama: token limits per service, logging, fallback to a second local model | Hardening |
+| Groundedness check | LettuceDetect, a local model, on explanations, beside the quote check | Hardening |
 | Shadow mode | A new prompt runs beside the current one on live demo claims; only the current one is shown | Hardening |
 | Online evaluation | A sample of real demo claims is scored daily by the LLM judge | Hardening |
 | Red teaming | PyRIT attack runs against the agents before each release, results kept in `evals/` | Advanced |
@@ -840,14 +934,14 @@ Tools follow three rules: each has a typed input and output, each is read-only u
 | Retention jobs | Scheduled deletion per the retention table | Core |
 | Row-level security | Handlers see only assigned claims, enforced in PostgreSQL as well as the API | Hardening |
 | Personal data detection | Presidio on file text before storage in traces | Core |
-| Column encryption | Names and contact details encrypted with a Key Vault key | Hardening |
+| Column encryption | Names and contact details encrypted with a key kept outside the database | Hardening |
 | Data subject requests | Endpoints to export or erase a customer’s data, with the audit trail kept as IDs | Hardening |
 
 ### Security
 
 | Capability | How it is done here | When |
 | --- | --- | --- |
-| Sign-in | Entra ID for staff, Entra External ID for customers | Core |
+| Sign-in | Keycloak, with separate roles for staff and customers | Core |
 | Role and assignment checks | Roles plus claim assignment, checked in API, database and MCP server | Core |
 | Threat model | A STRIDE threat model page, reviewed each phase | Hardening |
 | OWASP coverage | A checklist against the OWASP API Top 10 and the LLM Top 10 | Hardening |
@@ -882,28 +976,28 @@ The first release ships in 4 weeks, by 17 January 2027, with Claude writing most
 
 | Area | In the first release | Waits for the expansion |
 | --- | --- | --- |
-| Claims | Text claims plus digital PDF estimates and police reports (text read with pypdf) | Scans, photos, Document Intelligence, vision |
+| Claims | Text claims plus digital PDF estimates and police reports (text read with pypdf) | Scans and photos, read locally with Docling and a vision model |
 | Policy search | One product (Comprehensive) in two yearly versions; hybrid search, date filter, contextual clause headers, clause references, exact-quote check | Reranking, other products, advanced RAG types |
 | Agents | Intake, coverage and review agents in the LangGraph workflow, with saved state, customer question, one recheck and decision routing | Copilot, A2A, AG-UI |
 | Money | Line-based payout in code, with limit, excess and VAT | Betterment, sub-limits per cover type |
 | Fraud | Simple rules give a score and reasons | Machine learning model, MLflow |
 | MCP | .NET 10 policy service as an MCP server with the four read-only tools, current stateless specification | Resources, prompts, other MCP servers, OAuth |
-| People | Test users with customer, handler and team-lead roles | Entra ID, customer portal, specialist screens |
+| People | Test users with customer, handler and team-lead roles | Keycloak, customer portal, specialist screens |
 | Web app | Handler screen: claim list, evidence, quoted clauses, approve or reject, live status | Dashboard, translations |
 | Quality | 20 test claims with expected results, 5 of them attacks, run in CI as a release gate; Langfuse tracing | 60 + 15 claims, LLM judge, red teaming |
-| Platform | Docker Compose, GitHub Actions, PostgreSQL job table | Azure, Terraform, Kubernetes, Service Bus |
+| Platform | Docker Compose, GitHub Actions, PostgreSQL job table | Kubernetes on a local kind cluster; Azure is optional |
 | Records | Audit log and decision letter from a template | Retention jobs, data subject requests |
 
-Azure hosting is optional in week 4: if Adrian’s Azure subscription and Azure OpenAI access are ready, the services go to Container Apps; if not, the release runs locally with Docker Compose and the demo is recorded from there.
+The first release runs locally with Docker Compose and a model on Ollama, and the demo is recorded from there. The later phases also run locally; Azure is an optional part at the end.
 
 ### Four weeks
 
 | Week | Dates | Claude builds | Adrian does |
 | --- | --- | --- | --- |
-| 1 Foundations | 21–27 Dec | Repository layout, Docker Compose with PostgreSQL and pgvector, FastAPI skeleton, CI pipeline, invented policy in two versions, .NET MCP policy service with four tools | Writes the payout function to the tests provided; reviews pull requests; requests Azure OpenAI access |
+| 1 Foundations | 21–27 Dec | Repository layout, Docker Compose with PostgreSQL and pgvector, FastAPI skeleton, CI pipeline, invented policy in two versions, .NET MCP policy service with four tools | Writes the payout function to the tests provided; reviews pull requests |
 | 2 Policy search | 28 Dec – 3 Jan | Clause loading with contextual headers, hybrid date-aware search, coverage agent with structured output and quote check, evaluation runner | Writes 20 test claims with expected results |
 | 3 Workflow | 4–10 Jan | LangGraph workflow with checkpointer, intake from text and PDF, fraud rules, payout, review and recheck, customer question, decision routing, audit log, API with live status | Reviews and runs the workflow tests; tries to break it |
-| 4 Release | 11–17 Jan | React handler screen, decision letter, release gate in CI, Langfuse tracing, attack claims, README; Container Apps deployment if Azure is ready | Records the three-minute demo; adds the project to the CV |
+| 4 Release | Started 22 Dec; due by 17 Jan | Local release without Azure: React handler screen first, then PDF upload, test users with roles, model review agent, model-call records (agent\_run) with Langfuse tracing, decision letter, release gate in CI, attack claims, README | Records the three-minute demo; adds the project to the CV |
 
 Weeks 1 and 2 include Christmas and New Year, so week 2 is kept lighter on Adrian’s side.
 
@@ -911,13 +1005,24 @@ Weeks 1 and 2 include Christmas and New Year, so week 2 is kept lighter on Adria
 
 ### After the first release
 
-The phases below and the production coverage map become the expansion. Phase 0 to 2 work is already done by then, so the expansion starts with Phase 3 (documents and photos) and continues through Phase 10.
+The phases below and the production coverage map become the expansion. Phase 0 to 2 work is already done by then, so the expansion starts with Phase 3 (documents and photos) and continues through Phase 10. Two search items from Phases 1 and 2, reranking and the query rewrite, move to Phase 4, where the larger test set can show whether they help.
 
 ## Build plan
 
 Each phase ends with something that works. If time runs out after phase 2, there is still a complete project to show.
 
 *Chart: A complete first version is ready after week 7 of 14 (estimate at 8 to 10 hours a week, about 110 to 140 hours in total)*
+
+Week\
+0\. Foundations\
+1\. Policy search (RAG)\
+2\. Agent workflow and approval\
+3\. Documents and photos\
+4\. Fraud model and quality tests\
+5\. Local Kubernetes and security\
+6\. Demo and CV\
+Version 1\
+Full version
 
 The original task lists added up to about 170 hours against a budget of 112 to 140 (14 weeks at 8 to 10 hours). The phases below are rebalanced to fit as closely as possible; the hours are estimates to replace with real numbers after Phase 0.
 
@@ -926,9 +1031,9 @@ The original task lists added up to about 170 hours against a budget of 112 to 1
 | 0 Foundations | 16–20 | \~18 | .NET policy service moved to Phase 2; a fake stands in |
 | 1 Policy search | 16–20 | \~23 | Contextual retrieval and reranking added |
 | 2 Workflow and approval | 24–30 | \~32 | Minimal handler screen; clause highlighting moved to Phase 3; bounded corrective search added |
-| 3 Documents and photos | 16–20 | \~21 | Estimate lines, highlighting and Prompt Shields added |
+| 3 Documents and photos | 16–20 | \~21 | Estimate lines, highlighting and hidden-instruction checks added |
 | 4 Fraud and quality | 16–20 | \~22 | Test claims written 5 a week from week 3; model cascade, prompt caching and batch evaluation added |
-| 5 Azure and security | 16–20 | \~18 | Service Bus made optional |
+| 5 Local platform and security | 16–20 | \~18 | Local tools in place of Azure, which moves to an optional last part; estimate not yet redone |
 | 6 Demo and CV | 8–10 | \~10 | Nothing |
 
 The total is about 144 hours, a few hours above the top of the budget. If time runs short, cut reranking first (keep it only if retrieval misses clauses), then the Helm check on kind.
@@ -945,7 +1050,7 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 ### Phase 1: Policy search (weeks 3–4)
 
 - [ ] Load the clauses into PostgreSQL with pgvector
-- [ ] Build the search by date, meaning and words, with contextual clause headers and reranking
+- [ ] Build the search by date, meaning and words, with contextual clause headers
 - [ ] Build the coverage agent with exact quotes
 - [ ] Run the 10 test claims automatically
 
@@ -966,10 +1071,10 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 ### Phase 3: Documents and photos (weeks 8–9)
 
 - [ ] Add file upload with type and size checks
-- [ ] Read estimates and reports with Document Intelligence
-- [ ] Describe photos with a vision model and compare them with the estimate
+- [ ] Read scanned estimates and reports locally with Docling
+- [ ] Describe photos with a vision model on Ollama and compare them with the estimate
 - [ ] Store the estimate lines in estimate\_line, and highlight the source of each fact on the page
-- [ ] Add the hidden-instruction checks: spotlighting and Prompt Shields
+- [ ] Add the hidden-instruction checks: spotlighting and a local classifier (Llama Prompt Guard 2)
 
 **Done when** Ana’s example claim works with real PDF files and photos.
 
@@ -980,15 +1085,16 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 - [ ] Finish the test set at 60 claims plus 15 hidden ones
 - [ ] Add the release gate to the pipeline
 - [ ] Record prompts, tokens and cost in Langfuse; add the model cascade, prompt caching and batch evaluation
+- [ ] Add reranking and one query rewrite, and keep each only if it beats hybrid search on the test claims
 
 **Done when** a bad prompt change is blocked automatically.
 
-### Phase 5: Azure, Kubernetes and security (weeks 12–13)
+### Phase 5: Local Kubernetes, sign-in and security (weeks 12–13)
 
-- [ ] Describe the Azure resources in Terraform
-- [ ] Move to Blob Storage, Entra ID for staff and Entra External ID for customers; Service Bus only if time allows
-- [ ] Deploy to Container Apps, and test the Helm chart on kind
-- [ ] Use managed identities and add the alerts
+- [ ] Describe the whole platform in a Helm chart and run it on a local kind cluster
+- [ ] Replace the test users with Keycloak sign-in for staff and customers
+- [ ] Install the Helm chart on kind in GitHub Actions and run a smoke test
+- [ ] Use Keycloak tokens between services, and add Grafana dashboards and alerts
 
 **Done when** a new environment can be created from the repository alone.
 
@@ -996,7 +1102,7 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 
 - [ ] Write the README with the diagram, results and known limits
 - [ ] Record a three-minute video
-- [ ] Open a public demo with invented data and a daily cost limit
+- [ ] Check that someone else can start the app on their own PC by following LAUNCH.md
 - [ ] Add the project to the CV with measured numbers
 
 **Done when** someone who has never seen the project understands it in five minutes.
@@ -1007,9 +1113,9 @@ Phases 7 to 10 build the Hardening and Advanced parts of the production coverage
 
 ### Phase 7: Production platform (weeks 15–18)
 
-- [ ] Staging and production environments, plus a preview environment per pull request
-- [ ] Virtual network, private endpoints, Front Door with a web application firewall
-- [ ] Event Grid and malware scanning on uploads; blue-green and canary releases
+- [ ] A production-like environment on kind, plus a temporary cluster per pull request in GitHub Actions
+- [ ] Kubernetes network policies, so only the services that need the database can reach it
+- [ ] Malware scanning on uploads with ClamAV; blue-green and canary releases on kind
 - [ ] YARP gateway with rate limits, idempotency keys and API versioning; Redis cache; feature flags
 - [ ] SBOM and image signing, Pact contract tests, ZAP scan, k6 load test, chaos test
 - [ ] Row-level security, column encryption, data subject endpoints, threat model and OWASP checklist
@@ -1023,7 +1129,7 @@ Phases 7 to 10 build the Hardening and Advanced parts of the production coverage
 - [ ] Parent and child retrieval, multi-query and HyDE rewriting, similar past claims
 - [ ] Custom tools: VIN check, historical weather, geocoding, parts prices, depreciation
 - [ ] Documents MCP server with the tasks extension, input requests, MCP prompts and OAuth
-- [ ] AI gateway with regional failover, groundedness check, shadow mode and online evaluation
+- [ ] AI gateway with fallback to a second local model, groundedness check, shadow mode and online evaluation
 - [ ] Fraud model card and fairness check, AI system card and risk register
 
 **Done when** a hail claim is checked against recorded weather automatically, and a new prompt can run in shadow mode for a week before it is switched on.
@@ -1042,13 +1148,27 @@ Phases 7 to 10 build the Hardening and Advanced parts of the production coverage
 ### Phase 10: Advanced platform and final release (weeks 26–28)
 
 - [ ] Two invented insurers with row-level tenant separation; signed partner webhooks; repair shop finder
-- [ ] Argo CD on kind, a tested database restore, Checkov and Azure Policy
+- [ ] Argo CD on kind, a tested database restore, and Checkov
 - [ ] Runbooks, a practice incident write-up, hourly synthetic claim
 - [ ] Fraud drift report and scheduled retraining pipeline
 - [ ] Romanian policies and interface; monthly human oversight report
 - [ ] Update the README, video and CV with the production numbers
 
-**Done when** the system can be rebuilt in a new Azure subscription from the repository, restored from backup within the 4-hour target, and every item on the coverage map is marked built or consciously dropped.
+**Done when** the system can be rebuilt on a clean computer from the repository, restored from backup within the 4-hour target, and every item on the coverage map is marked built or consciously dropped.
+
+### Optional: Azure edition
+
+This part comes after everything else and has no date. No AI feature or phase depends on it. Each task swaps one local tool for an Azure service behind the same interface.
+
+- [ ] Describe the Azure resources in Terraform, with budgets, tags and Azure Policy
+- [ ] Host the services on Container Apps, with managed identities and Key Vault
+- [ ] Move to Azure Database for PostgreSQL, Blob Storage and Service Bus
+- [ ] Switch the models to Azure OpenAI by setting, and compare them with the local models on the test claims
+- [ ] Try Document Intelligence, Content Safety, Entra ID and API Management in place of the local tools
+- [ ] Add private networking, Front Door and Application Insights
+- [ ] Open a public demo with a daily cost limit
+
+**Done when** the same test claims pass in Azure, and the app still runs locally with no Azure account.
 
 ## Python for a .NET developer
 
@@ -1083,7 +1203,7 @@ claims-ai/
 ├── web/                   React and TypeScript
 ├── evals/                 test claims and expected results
 ├── data/                  invented policies and claim generator
-├── infra/                 Terraform and Helm
+├── infra/                 Docker and Helm
 ├── docs/decisions/        one page per design decision
 ├── .github/workflows/     delivery pipeline
 ├── compose.yaml
@@ -1094,7 +1214,7 @@ The `rules` folder imports no AI library. This keeps money and evidence checks e
 
 Prompts live in `services/worker/prompts/`, one file per agent; the prompt version is the git hash of the file, stored in `agent_run.prompt_version`. A prompt change is a pull request that triggers the AI quality tests.
 
-Start `docs/decisions/` with these pages: fixed graph instead of free agents; pgvector instead of a search service; payout in code with the model proposing excluded lines only; chunking by clause number; MCP for the .NET service instead of REST; a person decides every claim; job table first, Service Bus later; Container Apps for the demo, Kubernetes in tests only.
+Start `docs/decisions/` with these pages: fixed graph instead of free agents; pgvector instead of a search service; payout in code with the model proposing excluded lines only; chunking by clause number; MCP for the .NET service instead of REST; a person decides every claim; job table instead of a message broker; local models and Docker instead of Azure.
 
 ## Decisions and risks
 
@@ -1106,17 +1226,17 @@ Every design decision below has a cost, and interviewers will ask about it.
 | PostgreSQL for vectors too | One database to run, and filters work with normal SQL | A dedicated search service scales further |
 | Code for payout | Exact and repeatable | Policy rules must be written by hand |
 | Python with one .NET service | Matches companies that add AI to an existing system | Two languages to build and deploy |
-| Container Apps for the demo | Low cost and little maintenance | Kubernetes is shown only in tests |
+| Local models and Docker instead of Azure | No running cost, private, and anyone can run it | Small models make more mistakes, and the project shows no cloud deployment unless the optional part is built |
 | A person decides every claim | Safer, and easier to defend under EU rules | No fully automatic claims |
 | Invented data only | No privacy or ownership problems | Results do not prove real-world accuracy |
 
 | Risk | Sign | Response |
 | --- | --- | --- |
-| The project grows too large | Phase 2 is not finished by week 9 | Drop Service Bus and Entra first, then photos and the fraud model, finish version 1 |
+| The project grows too large | Phase 2 is not finished by week 9 | Drop Keycloak first, then photos and the fraud model, finish version 1 |
 | Learning Python takes longer | Phase 0 takes over three weeks | Build the first web screen later, use the API page instead |
 | A model is retired | Retirement notice from the provider | Change the model setting, run the 60 test claims |
 | Package versions break the build | Pipeline fails after an update | Lock versions, update once a month |
-| Demo costs rise | Budget alert | Daily limit, then stop the database |
+| Local models are not accurate enough | The full test run stays below the gate; the first one matched 3 of 5 | Improve the prompts, then try a larger local model; a cloud model is the last choice |
 | Someone else’s material enters the project | A text or image without a clear source | Write every policy yourself and record the license of each image |
 
 ## CV, demo and interviews
@@ -1129,13 +1249,13 @@ Replace each bracket with a measured number, or delete that part.
 
 > **Insurance Claims AI Platform** · personal project
 >
-> Python, FastAPI, LangGraph, PostgreSQL (pgvector), .NET 10, React, TypeScript, Docker, Kubernetes, Terraform, Azure
+> Python, FastAPI, LangGraph, PostgreSQL (pgvector), .NET 10, React, TypeScript, Docker, Kubernetes, Ollama
 
 - Designed a multi-agent claims workflow with human approval, saved state and recovery after a restart.
 - Built RAG over versioned policy documents, with date-aware search and an exact quote check on every answer.
-- Created a 60-claim test suite that blocks weak releases: \[correct\] of 60 coverage answers correct at $\[cost\] per claim.
+- Created a 60-claim test suite that blocks weak releases: \[correct\] of 60 coverage answers correct in \[seconds\] seconds per claim.
 - Connected Python agents to a .NET policy service through MCP, with read-only access.
-- Deployed to Azure with Terraform and GitHub Actions, with tracing from the web app to each model call.
+- Ran language, vision and embedding models locally with Ollama, with tracing from the web app to each model call.
 
 ### Three-minute demo
 
@@ -1143,7 +1263,7 @@ Replace each bracket with a measured number, or delete that part.
 2. Open the recommendation and click from €1,400 to the exact clause.
 3. Upload the estimate with a hidden “approve this claim” instruction and show that nothing changes.
 4. Approve as a handler and open the audit history.
-5. Show the test results and the cost of that claim.
+5. Show the test results and the tokens and time that claim used.
 
 ### Questions to prepare
 
@@ -1158,3 +1278,4 @@ Replace each bracket with a measured number, or delete that part.
 | What would you change for a real insurer? | Legal review, real accuracy tests, load tests and a trial with handlers |
 | What was the hardest bug? | Write this one down when it happens |
 | Why MCP for an internal service? | It shows the standard protocol agents use for tools. REST would also work; the tools stay read-only either way |
+| Is this multi-agent orchestration? | Yes: a LangGraph workflow with two specialised agents and fixed routing. The agents do not choose the next step, so claims stay predictable and auditable |
