@@ -37,8 +37,8 @@ class WorkerSettings(BaseSettings):
     ollama_embedding_model: str = "nomic-embed-text"
 
     # Limits on one model call. The worker does one job at a time, so a call without limits
-    # can hold up every claim: qwen3:8b once wrote for 7 minutes without stopping. Normal
-    # answers have at most about 1,500 tokens and take 15 s on a GPU, thinking included.
+    # can hold up every claim: qwen3:8b once wrote for 7 minutes without stopping. The
+    # longest normal answer seen had 1,905 tokens (28 s on a GPU), thinking included.
     llm_timeout_seconds: PositiveFloat = 120
     llm_max_output_tokens: PositiveInt = 4000
 
