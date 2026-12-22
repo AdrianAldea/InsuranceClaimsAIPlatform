@@ -59,15 +59,38 @@ def test_1_a_failed_claim_waits_between_attempts_and_staff_can_run_it_again(
     assert status(api, claim_id) == "waiting_for_customer"
 
 
-def test_2_approve_needs_a_covered_answer(api: TestClient, wordings_loaded: str) -> None:
+def test_2_not_covered_can_be_corrected_but_not_approved(
+    api: TestClient, wordings_loaded: str
+) -> None:
     claim_id = to_decision(api, wordings_loaded, NOT_COVERED)
     url = f"/claims/{claim_id}/decision"
     approve = {"recommendation_version": 1, "action": "approve"}
-    change = {**approve, "action": "change", "reason_code": "other", "reason": "Pay it."}
     assert api.post(url, json=approve, headers=STAFF).status_code == 409
-    assert api.post(url, json=change, headers=STAFF).status_code == 409
-    reject = {**change, "action": "reject"}
-    assert api.post(url, json=reject, headers=STAFF).status_code == 202
+    # The policy was in force: a person may correct a wrong "not covered", with a reason.
+    change = {**approve, "action": "change", "reason_code": "wrong_clause", "reason": "4.2."}
+    assert api.post(url, json=change, headers=STAFF).status_code == 202
+
+
+def test_2_a_cancelled_policy_can_only_be_rejected(api: TestClient, wordings_loaded: str) -> None:
+    radu = {"Authorization": "Bearer dev-radu.ilie"}
+    body = {
+        "policy_number": "POL-2025-0009",
+        "incident_date": "2026-07-15",
+        "description": "Someone hit my car at a junction.",
+        "amount_claimed": "900.00",
+        "documents": ["repair_estimate"],
+        "estimate": [{"line_id": "L1", "description": "Front bumper", "net": "900.00"}],
+    }
+    claim_id = api.post("/claims", json=body, headers=radu).json()["id"]
+    api.post(f"/claims/{claim_id}/submit", headers=radu)
+    with worker_process(wordings_loaded, [intake_answer("collision", True)]) as work:
+        work()
+    assert status(api, claim_id) == "ready_for_decision"
+    url = f"/claims/{claim_id}/decision"
+    for action in ("approve", "change"):
+        body2 = {"recommendation_version": 1, "action": action, "reason_code": "other",
+                 "reason": "Pay it."}  # fmt: skip
+        assert api.post(url, json=body2, headers=STAFF).status_code == 409
 
 
 def test_2_unclear_can_be_changed_but_not_approved(api: TestClient, wordings_loaded: str) -> None:
@@ -102,13 +125,42 @@ def test_9_an_answer_is_only_given_to_its_own_pause(api: TestClient, wordings_lo
         # A decision job left over from a failed attempt: it must not answer the question.
         conn.execute(
             "INSERT INTO claim_job (claim_id, kind, payload) VALUES (%s, 'resume', %s)",
-            (claim_id, '{"pause": "approval", "action": "approve"}'),
+            (claim_id, '{"interrupt_id": "an-earlier-pause", "action": "approve"}'),
         )
         conn.commit()
     with worker_process(wordings_loaded, []) as work:
         work()
     assert status(api, claim_id) == "waiting_for_customer"
     assert api.get(f"/claims/{claim_id}").json()["question"] == ["police_report"]
+
+
+def test_9_a_retried_answer_does_not_answer_the_second_question(
+    api: TestClient, wordings_loaded: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Re-check finding C: same kind of pause (a second question), so the pause type alone
+    # is not enough; the pause's id is.
+    claim_id = new_claim(api)
+    with worker_process(wordings_loaded, [intake_answer()]) as work:
+        work()  # first question
+    api.post(f"/claims/{claim_id}/answers", json={"text": "I'll look for it."})
+
+    real = runner.record_result
+    calls = {"n": 0}
+
+    def fail_once(*args: Any) -> str:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("database went away")
+        return real(*args)
+
+    monkeypatch.setattr(runner, "record_result", fail_once)
+    with worker_process(wordings_loaded, [intake_answer(), intake_answer()]) as work:
+        work()  # second question asked, saving failed
+        work()  # retry: records the second question, does not answer it
+    assert status(api, claim_id) == "waiting_for_customer"
+    actions = [e["action"] for e in api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()]
+    assert "incomplete" not in actions  # the customer still has their second chance
+    assert actions.count("answered") == 1
 
 
 def test_9_a_failure_while_saving_the_result_does_not_repeat_steps(

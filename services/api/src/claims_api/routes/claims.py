@@ -77,10 +77,18 @@ AnyClaimRead = ClaimRead | CustomerClaimRead
 
 FINAL = {ClaimStatus.APPROVED, ClaimStatus.REJECTED, ClaimStatus.WITHDRAWN, ClaimStatus.CLOSED}
 UPLOAD_ALLOWED = {ClaimStatus.DRAFT, ClaimStatus.WAITING_FOR_CUSTOMER}
-ALLOWED_ACTIONS: dict[str, set[str]] = {
-    "covered": {"approve", "change", "reject"},
-    "unclear": {"change", "reject"},
-}
+
+
+def allowed_actions(coverage: dict[str, Any]) -> set[str]:
+    """Approve pays the agents' proposal, so it needs "covered". When the policy was in
+    force, a person may correct any other answer with "change" (with a reason; the
+    team-lead limit is checked on the final amount). A cancelled, lapsed or unknown
+    policy can only be rejected."""
+    if coverage.get("policy_status") != "active":
+        return {"reject"}
+    if coverage.get("answer") == "covered":
+        return {"approve", "change", "reject"}
+    return {"change", "reject"}
 
 
 @router.post("", response_model=AnyClaimRead, status_code=status.HTTP_201_CREATED)
@@ -263,7 +271,6 @@ def answer_question(
     claim.documents = sorted({*claim.documents, *body.documents})
     claim.status = ClaimStatus.IN_PROGRESS
     payload = {
-        "pause": "question",  # the runner gives this answer only to the question pause
         "text": body.text,
         "documents": list(claim.documents),
         # The workflow gets the current estimate, typed in or read from an uploaded PDF.
@@ -292,7 +299,7 @@ def specialist_finding(
     claim = _claim(session, claim_id, user, lock=True)
     _expect(claim, {ClaimStatus.WITH_SPECIALIST})
     claim.status = ClaimStatus.IN_PROGRESS
-    payload = {**body.model_dump(), "user": user.name, "pause": "fraud_review"}
+    payload = {**body.model_dump(), "user": user.name}
     _queue(session, claim, "resume", payload, actor=_actor(user), action="specialist_finding")
     return _present(session, claim, user)
 
@@ -310,13 +317,13 @@ def decide(
         raise HTTPException(status.HTTP_409_CONFLICT, "the recommendation has changed")
     if latest.decided_by_role == "team_lead" and user.role != "team_lead":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "a team lead must decide this claim")
-    answer = str((latest.coverage or {}).get("answer", ""))
-    if body.action not in ALLOWED_ACTIONS.get(answer, {"reject"}):
-        # Approving pays the lines; that needs a "covered" answer. "unclear" can be changed
-        # by a person (with a reason); "not covered" or no assessment can only be rejected.
+    coverage = latest.coverage or {}
+    if body.action not in allowed_actions(coverage):
+        answer = coverage.get("answer") or "not assessed"
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"cannot {body.action} when coverage is {answer or 'not assessed'}",
+            f"cannot {body.action}: coverage is {answer}, "
+            f"policy is {coverage.get('policy_status') or 'unknown'}",
         )
     if body.action == "change":
         known = {line.line_id for line in _estimate(session, claim_id)}
@@ -338,7 +345,7 @@ def decide(
         )
     )
     claim.status = ClaimStatus.IN_PROGRESS
-    payload = {**body.model_dump(), "user": user.name, "role": user.role, "pause": "approval"}
+    payload = {**body.model_dump(), "user": user.name, "role": user.role}
     _queue(session, claim, "resume", payload, actor=_actor(user), action=f"decision_{body.action}")
     return _present(session, claim, user)
 
@@ -455,6 +462,9 @@ def _queue(
     session: Session, claim: Claim, kind: str, payload: dict[str, Any], actor: str, action: str
 ) -> None:
     """Job and audit row in the same transaction as the change: all three or none."""
+    if kind == "resume":
+        # Ties the answer to the pause it answers (see the worker's run_job).
+        payload = {**payload, "interrupt_id": _open_pause_id(session, claim)}
     detail: dict[str, Any] = jsonable_encoder(payload)
     session.add(ClaimJob(claim_id=claim.id, kind=kind, payload=detail))
     session.add(AuditEvent(claim_id=claim.id, actor=actor, action=action, detail=detail))
@@ -494,6 +504,18 @@ def _open_question(session: Session, claim: Claim) -> list[str] | None:
     detail = session.scalar(query) or {}
     missing = detail.get("missing", [])
     return [str(m) for m in missing] if isinstance(missing, list) else []
+
+
+def _open_pause_id(session: Session, claim: Claim) -> str | None:
+    query = (
+        select(AuditEvent.detail)
+        .where(AuditEvent.claim_id == claim.id, AuditEvent.action.like("waiting_%"))
+        .order_by(AuditEvent.id.desc())
+        .limit(1)
+    )
+    detail = session.scalar(query) or {}
+    value = detail.get("interrupt_id")
+    return str(value) if value else None
 
 
 def _estimate(session: Session, claim_id: uuid.UUID) -> list[EstimateLine]:

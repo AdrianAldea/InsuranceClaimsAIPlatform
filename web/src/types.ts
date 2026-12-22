@@ -80,6 +80,7 @@ export interface Coverage {
   passed_checks?: boolean;
   prompt_version?: string;
   wording_version?: string | null;
+  policy_status?: string | null; // "active", "cancelled", ...
   clauses?: { clause_no: string; title: string; kind: string; found_by: string }[];
 }
 

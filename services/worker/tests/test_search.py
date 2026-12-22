@@ -63,7 +63,8 @@ def test_finds_the_parked_car_clause_and_its_links(loaded: psycopg.Connection) -
     numbers = [h.clause_no for h in hits]
     assert numbers[0] == "4.2"
     assert {"8.3", "6.1"} <= set(numbers)  # linked from 4.2
-    assert len(hits) <= 8
+    # At most 8 found by search, plus any cover clause search did not find.
+    assert len([h for h in hits if not h.found_by.startswith("always")]) <= 8
     assert all(h.found_by for h in hits)
 
 
@@ -83,3 +84,22 @@ def test_odd_input_is_safe(loaded: psycopg.Connection) -> None:
     assert search(loaded, "COMP-2026", "!(hail) & | :* <->") != {}
     assert search(loaded, "COMP-2026", "the and of") != {}  # only stop words
     assert search(loaded, "UNKNOWN", "hail") == {}
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "I drove into a pole and the front bumper broke.",
+        "The road was icy, I slid and hit a fence.",
+        "A deer ran out of the forest and I hit it.",
+        "I scraped the side of the car on my garage wall while parking.",
+        "I misjudged a turn and hit the kerb, the wheel and suspension are damaged.",
+    ],
+)
+def test_ordinary_collisions_always_find_the_accidental_damage_clause(
+    loaded: psycopg.Connection, query: str
+) -> None:
+    # Review finding: with the hashing embedder 4.1 was missing for 4 of 5 collisions.
+    hits = hybrid_search(loaded, EMBEDDER, MODEL, "COMP-2026", query)
+    found = {h.clause_no: h.found_by for h in hits}
+    assert {"4.1", "4.2", "4.3", "4.4"} <= found.keys()

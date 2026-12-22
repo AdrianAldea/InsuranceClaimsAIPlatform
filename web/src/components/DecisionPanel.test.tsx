@@ -14,6 +14,7 @@ const recommendation: Recommendation = {
   version: 1,
   coverage: {
     answer: "covered",
+    policy_status: "active",
     citations: [
       { clause_id: "4.2", quote: "caused by another vehicle" },
       { clause_id: "6.1", quote: "cosmetic work" },
@@ -58,14 +59,25 @@ describe("DecisionPanel", () => {
     expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
   });
 
-  it("offers only Reject when the claim is not covered", () => {
-    panel([], handler, { ...recommendation, coverage: { answer: "not_covered" } });
+  it("offers Change and Reject, not Approve, when the claim is not covered", () => {
+    const notCovered = { answer: "not_covered" as const, policy_status: "active" };
+    panel([], handler, { ...recommendation, coverage: notCovered });
     expect(screen.queryByLabelText("Approve as proposed")).toBeNull();
+    expect(screen.getByLabelText("Change lines")).toBeChecked();
+  });
+
+  it("offers only Reject when the policy was cancelled", () => {
+    const cancelled = { answer: "not_covered" as const, policy_status: "cancelled" };
+    panel([], handler, { ...recommendation, coverage: cancelled });
+    expect(screen.queryByLabelText("Change lines")).toBeNull();
     expect(screen.getByLabelText("Reject")).toBeChecked();
   });
 
   it("offers Change and Reject, not Approve, when coverage is unclear", () => {
-    panel([], handler, { ...recommendation, coverage: { answer: "unclear" } });
+    panel([], handler, {
+      ...recommendation,
+      coverage: { answer: "unclear", policy_status: "active" },
+    });
     expect(screen.queryByLabelText("Approve as proposed")).toBeNull();
     expect(screen.getByLabelText("Change lines")).toBeChecked();
   });

@@ -173,6 +173,9 @@ def save_recommendation(conn: psycopg.Connection[Any], claim_id: str, state: Cla
                 {
                     **state.get("coverage", {}),
                     "wording_version": state.get("policy", {}).get("wordingVersion"),
+                    # "active", "cancelled", ...: a person may only correct the outcome
+                    # (change) when the policy was in force.
+                    "policy_status": state.get("policy", {}).get("status"),
                 }
             ),
             # The specialist's finding goes with the fraud score, for the person deciding.
@@ -231,11 +234,12 @@ def run_job(
     if not snapshot.values:
         graph_input = initial_state(conn, job.claim_id)  # a new claim
     elif snapshot.interrupts:
-        pause = snapshot.interrupts[0].value
-        # A person's answer belongs to one kind of pause. If the claim is waiting at a
-        # different one, this answer was already used (the job is a retry): don't give it
-        # to the next question by mistake.
-        if job.kind == "resume" and job.payload.get("pause", pause["type"]) == pause["type"]:
+        waiting = snapshot.interrupts[0]
+        # A person's answer belongs to one pause: the API copies that pause's id into the
+        # job. If the claim now waits at another pause (even a second question of the same
+        # kind), this answer was already used and the job is a retry: don't use it twice.
+        expected = job.payload.get("interrupt_id") or waiting.id
+        if job.kind == "resume" and expected == waiting.id:
             graph_input = Command(resume=job.payload)
         else:
             run = False
@@ -269,7 +273,9 @@ def record_result(conn: psycopg.Connection[Any], claim_id: str, snapshot: Any) -
         # Record the pause now, so the history shows the question before the answer.
         # (The pausing step itself gets its row when it finishes, after the resume.)
         pause = snapshot.interrupts[0].value
-        audit(conn, claim_id, "worker", f"waiting_{pause['type']}", pause)
+        # The id lets the API tie the person's answer to this exact pause.
+        detail = {**pause, "interrupt_id": snapshot.interrupts[0].id}
+        audit(conn, claim_id, "worker", f"waiting_{pause['type']}", detail)
         if pause["type"] in ("approval", "fraud_review"):
             # The fraud specialist and the person deciding both read the recommendation.
             version = save_recommendation(conn, claim_id, snapshot.values)

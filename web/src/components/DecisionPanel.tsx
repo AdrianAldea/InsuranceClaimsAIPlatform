@@ -5,12 +5,16 @@ import type { Claim, EstimateLine, Recommendation, User } from "../types";
 const REASONS = ["wrong_clause", "missed_exclusion", "wrong_amount", "missing_fact", "other"];
 
 type Action = "approve" | "change" | "reject";
-// The same rule as the API: approving pays the lines, so it needs a "covered" answer.
-// "unclear" can be changed by a person with a reason; anything else can only be rejected.
-export function allowedActions(answer: string | undefined): Action[] {
-  if (answer === "covered") return ["approve", "change", "reject"];
-  if (answer === "unclear") return ["change", "reject"];
-  return ["reject"];
+// The same rule as the API: approving pays the agents' proposal, so it needs "covered".
+// While the policy was in force a person may correct any other answer with a change (and
+// a reason); a cancelled or unknown policy can only be rejected.
+export function allowedActions(coverage: {
+  answer?: string;
+  policy_status?: string | null;
+}): Action[] {
+  if (coverage.policy_status !== "active") return ["reject"];
+  if (coverage.answer === "covered") return ["approve", "change", "reject"];
+  return ["change", "reject"];
 }
 
 interface Props {
@@ -23,7 +27,7 @@ interface Props {
 }
 
 export function DecisionPanel({ claim, user, recommendation, estimate, opened, onDone }: Props) {
-  const allowed = allowedActions(recommendation.coverage.answer);
+  const allowed = allowedActions(recommendation.coverage);
   const [action, setAction] = useState<Action>(allowed[0]);
   const [reasonCode, setReasonCode] = useState("");
   const [reason, setReason] = useState("");

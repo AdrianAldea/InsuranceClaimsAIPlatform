@@ -12,6 +12,12 @@ which are on different scales: each clause gets ``sum(1 / (60 + rank))`` over th
 it appears in. 60 is the constant from the original RRF paper; it stops the first place
 of one list from outweighing everything else.
 
+Every cover clause (Part 4: what the policy pays for) is always added to the results,
+above the limit: a wording has only four, and without the right one the coverage agent can
+only answer "unclear". The review found that the offline hashing embedder ranked 4.1
+"Accidental damage" low for ordinary collisions; ranking cannot be trusted with the one
+clause that grants cover.
+
 Every query is filtered to one wording version, the one the policy service names for the
 incident date, so a 2026 claim can never be answered from the 2025 wording.
 """
@@ -113,6 +119,10 @@ def hybrid_search(
         if clause_no not in found_by:
             chosen.append(clause_no)
             found_by[clause_no] = ", ".join(reasons[clause_no])
+    for clause_no in sorted(clauses):
+        if clauses[clause_no][1] == "cover" and clause_no not in found_by:
+            chosen.append(clause_no)
+            found_by[clause_no] = "always included (cover clause)"
 
     return [
         SearchHit(
