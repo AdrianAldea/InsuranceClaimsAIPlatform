@@ -32,10 +32,20 @@ interface Props {
   recommendation: Recommendation;
   estimate: EstimateLine[];
   opened: Set<string>;
+  // Opens a quoted clause in the recommendation above (the same as clicking its title).
+  onOpen?: (clauseNo: string) => void;
   onDone: () => void;
 }
 
-export function DecisionPanel({ claim, user, recommendation, estimate, opened, onDone }: Props) {
+export function DecisionPanel({
+  claim,
+  user,
+  recommendation,
+  estimate,
+  opened,
+  onOpen,
+  onDone,
+}: Props) {
   const allowed = allowedActions(recommendation.coverage);
   const [action, setAction] = useState<Action>(defaultAction(recommendation.coverage));
   const [reasonCode, setReasonCode] = useState("");
@@ -144,15 +154,32 @@ export function DecisionPanel({ claim, user, recommendation, estimate, opened, o
         </>
       )}
 
-      {action === "approve" && unread.length > 0 && (
-        <p className="hint" role="status">
-          Open the quoted clauses first: {unread.join(", ")}.
-        </p>
-      )}
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={blocked}>
-        {busy ? "Sending..." : "Confirm decision"}
-      </button>
+      <div className="confirm-row">
+        <button type="submit" disabled={blocked}>
+          {busy ? "Sending..." : "Confirm decision"}
+        </button>
+        {/* The rule stays (every quoted clause must be read before approving), but the
+            reason the button is grey sits right beside it, with one click per clause. */}
+        {action === "approve" && unread.length > 0 && (
+          <span className="hint" role="status">
+            To approve, open the quoted clauses first:{" "}
+            {unread.map((no) => (
+              <button
+                key={no}
+                type="button"
+                className="link"
+                onClick={() => {
+                  onOpen?.(no);
+                  document.getElementById(`clause-${no}`)?.scrollIntoView({ block: "center" });
+                }}
+              >
+                Open {no}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
     </form>
   );
 }

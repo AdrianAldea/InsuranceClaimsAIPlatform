@@ -162,7 +162,8 @@ your PC: Docker builds the React app and serves it with nginx.
    write a message and press *Send*.
 3. *Switch user* to **Adrian (claims handler)** and open the claim. When it shows
    *Ready for decision*, open both quoted clauses (approval stays disabled until you
-   do), then *Confirm decision*.
+   do; the *Open 4.2* links next to the grey button open them for you), then
+   *Confirm decision*.
 4. The decision letter appears on the page, for Adrian and for Ana.
 
 Adrian's page also shows the uploaded files, the **Model calls** table (every model call:
