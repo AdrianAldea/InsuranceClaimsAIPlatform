@@ -6,8 +6,7 @@ export function SignIn({ onSignIn }: { onSignIn: (user: User) => void }) {
     <main className="signin">
       <h1>Insurance claims</h1>
       <p>
-        Choose a test user. Customers report claims and answer questions; staff assess and
-        decide.
+        Choose a test user. Customers report claims and answer questions; staff assess and decide.
       </p>
       <ul className="users">
         {USERS.map((user) => (

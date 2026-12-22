@@ -45,6 +45,7 @@ from claims_worker.workflow.state import ClaimState
 
 log = logging.getLogger("claims_worker.runner")
 MAX_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 30
 WAITING_STATUS = {
     "question": "waiting_for_customer",
     "fraud_review": "with_specialist",
@@ -68,7 +69,7 @@ def take_job(conn: psycopg.Connection[Any]) -> Job | None:
         UPDATE claim_job SET status = 'running', locked_at = now(), attempts = attempts + 1
         WHERE id = (
             SELECT j.id FROM claim_job j
-            WHERE (j.status = 'queued'
+            WHERE ((j.status = 'queued' AND j.run_after <= now())
                    OR (j.status = 'running' AND j.locked_at < now() - interval '10 minutes'))
               AND NOT EXISTS (
                   SELECT 1 FROM claim_job r
@@ -84,6 +85,19 @@ def take_job(conn: psycopg.Connection[Any]) -> Job | None:
     if row is None:
         return None
     return Job(row[0], str(row[1]), row[2], row[3], row[4])
+
+
+def requeue_interrupted_jobs(conn: psycopg.Connection[Any]) -> None:
+    """At start-up: jobs left 'running' by a stopped worker are queued again at once,
+    instead of after the 10-minute lease. Compose runs one worker; with several, each
+    would need a heartbeat so one worker's start does not take another's running job."""
+    count = conn.execute(
+        "UPDATE claim_job SET status = 'queued', run_after = now(), attempts = attempts - 1"
+        " WHERE status = 'running'"
+    ).rowcount
+    conn.commit()
+    if count:
+        log.info("queued %s job(s) again that a stopped worker left running", count)
 
 
 def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
@@ -161,7 +175,8 @@ def save_recommendation(conn: psycopg.Connection[Any], claim_id: str, state: Cla
                     "wording_version": state.get("policy", {}).get("wordingVersion"),
                 }
             ),
-            Jsonb(state.get("fraud", {})),
+            # The specialist's finding goes with the fraud score, for the person deciding.
+            Jsonb({**state.get("fraud", {}), "specialist": state.get("specialist")}),
             Jsonb(state.get("payout")) if state.get("payout") else None,
             Jsonb(review["problems"]),
             state.get("decided_by_role", "handler"),
@@ -196,60 +211,77 @@ def run_job(
     conn: psycopg.Connection[Any],
     callbacks: Sequence[BaseCallbackHandler] = (),
 ) -> str:
-    """Run the graph for one job until it pauses or ends. Returns the new claim status."""
+    """Run the graph for one job until it pauses or ends, then record the result.
+
+    Returns the new claim status. The result (pause row, recommendation, letter, status) is
+    written but NOT committed: ``work_once`` commits it together with "job done", so either
+    both are saved or neither, and a retried job never runs the graph a second time.
+    """
+    configurable = {"thread_id": job.claim_id}
     config: dict[str, Any] = {
-        "configurable": {"thread_id": job.claim_id},
+        "configurable": configurable,
         # Model-call recorders (agent_run, Langfuse). LangGraph hands them to every step.
         "callbacks": list(callbacks),
         "metadata": {"claim_id": job.claim_id},
     }
-    snapshot = graph.get_state(config)
+    snapshot = graph.get_state({"configurable": configurable})
 
-    graph_input: Any
+    graph_input: Any = None
+    run = True
     if not snapshot.values:
         graph_input = initial_state(conn, job.claim_id)  # a new claim
     elif snapshot.interrupts:
-        if job.kind != "resume":
-            return _status_for(snapshot)  # already waiting for a person; nothing to do
-        graph_input = Command(resume=job.payload)  # the person's answer
+        pause = snapshot.interrupts[0].value
+        # A person's answer belongs to one kind of pause. If the claim is waiting at a
+        # different one, this answer was already used (the job is a retry): don't give it
+        # to the next question by mistake.
+        if job.kind == "resume" and job.payload.get("pause", pause["type"]) == pause["type"]:
+            graph_input = Command(resume=job.payload)
+        else:
+            run = False
     elif snapshot.next:
         graph_input = None  # stopped half-way (crash): continue from the last finished step
     else:
-        return str(snapshot.values.get("outcome", {}).get("status", "closed"))
+        run = False  # already finished
 
-    set_status(conn, job.claim_id, "in_progress")
-    conn.commit()
-    for chunk in graph.stream(graph_input, config, context=context, stream_mode="updates"):
-        if chunk.get("__metadata__", {}).get("cached"):
-            # A step that finished before a crash is replayed from the saved state, not
-            # run again; it already has its audit row.
-            continue
-        for step, update in chunk.items():
-            if step.startswith("__"):  # __interrupt__: a pause, not a finished step
+    if run:
+        set_status(conn, job.claim_id, "in_progress")
+        conn.commit()
+        for chunk in graph.stream(graph_input, config, context=context, stream_mode="updates"):
+            if chunk.get("__metadata__", {}).get("cached"):
+                # A step that finished before a crash is replayed from the saved state, not
+                # run again; it already has its audit row.
                 continue
-            # One row per finished step, committed at once, so the live status moves.
-            audit(conn, job.claim_id, "worker", step, update or {})
-            conn.commit()
+            for step, update in chunk.items():
+                if step.startswith("__"):  # __interrupt__: a pause, not a finished step
+                    continue
+                # One row per finished step, committed at once, so the live status moves.
+                audit(conn, job.claim_id, "worker", step, update or {})
+                conn.commit()
+        snapshot = graph.get_state({"configurable": configurable})
+    return record_result(conn, job.claim_id, snapshot)
 
-    snapshot = graph.get_state({"configurable": config["configurable"]})
+
+def record_result(conn: psycopg.Connection[Any], claim_id: str, snapshot: Any) -> str:
+    """Write what the graph's state means for the claim. Not committed here (see run_job)."""
     status = _status_for(snapshot)
     if snapshot.interrupts:
         # Record the pause now, so the history shows the question before the answer.
         # (The pausing step itself gets its row when it finishes, after the resume.)
         pause = snapshot.interrupts[0].value
-        audit(conn, job.claim_id, "worker", f"waiting_{pause['type']}", pause)
-    if status == "ready_for_decision":
-        version = save_recommendation(conn, job.claim_id, snapshot.values)
-        audit(conn, job.claim_id, "worker", "recommendation", {"version": version})
+        audit(conn, claim_id, "worker", f"waiting_{pause['type']}", pause)
+        if pause["type"] in ("approval", "fraud_review"):
+            # The fraud specialist and the person deciding both read the recommendation.
+            version = save_recommendation(conn, claim_id, snapshot.values)
+            audit(conn, claim_id, "worker", "recommendation", {"version": version})
     if not snapshot.next:
         outcome = snapshot.values.get("outcome", {})
         conn.execute(
             "UPDATE claim SET amount_approved = %s, decision_letter = %s WHERE id = %s",
-            (outcome.get("amount"), outcome.get("letter"), job.claim_id),
+            (outcome.get("amount"), outcome.get("letter"), claim_id),
         )
-        audit(conn, job.claim_id, "worker", "finished", {"status": status})
-    set_status(conn, job.claim_id, status)
-    conn.commit()
+        audit(conn, claim_id, "worker", "finished", {"status": status})
+    set_status(conn, claim_id, status)
     return status
 
 
@@ -265,9 +297,11 @@ def finish_job(conn: psycopg.Connection[Any], job: Job, error: Exception | None)
     if error is None:
         conn.execute("UPDATE claim_job SET status = 'done' WHERE id = %s", (job.id,))
     elif job.attempts < MAX_ATTEMPTS:
+        # Wait 30 s, then 60 s: a model that is starting (or Ollama loading) gets time.
         conn.execute(
-            "UPDATE claim_job SET status = 'queued', last_error = %s WHERE id = %s",
-            (repr(error), job.id),
+            "UPDATE claim_job SET status = 'queued', last_error = %s,"
+            " run_after = now() + make_interval(secs => %s) WHERE id = %s",
+            (repr(error), RETRY_DELAY_SECONDS * job.attempts, job.id),
         )
     else:
         # Give up: a person (an administrator) can retry it. The plan's "Needs attention".
@@ -337,6 +371,7 @@ def main() -> None:
     ):
         saver = PostgresSaver(saver_conn)
         saver.setup()  # creates or updates LangGraph's own tables
+        requeue_interrupted_jobs(conn)
         graph = build_graph(saver)
         tracer = langfuse_handler(settings)
         tracers = [tracer] if tracer else []

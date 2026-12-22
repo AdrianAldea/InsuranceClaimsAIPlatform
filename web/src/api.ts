@@ -79,6 +79,14 @@ export const api = {
   specialist: (id: string, finding: "clear" | "suspicious", notes: string) =>
     post<Claim>(`/claims/${id}/specialist`, { finding, notes }),
   decide: (id: string, body: DecisionBody) => post<Claim>(`/claims/${id}/decision`, body),
+  retry: (id: string) => post<Claim>(`/claims/${id}/retry`),
+  deleteDraft: async (id: string) => {
+    const response = await fetch(`/api/claims/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new ApiError(response.status, response.statusText);
+  },
   uploadFile: (id: string, kind: DocumentType, file: File) => {
     const form = new FormData();
     form.append("kind", kind);

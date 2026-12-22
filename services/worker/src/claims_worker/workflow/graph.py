@@ -2,11 +2,13 @@
 
 ```
 intake ─┬─ ask_customer ─► intake          (at most 2 questions, then incomplete)
-        ├─ incomplete ───────────────────────────────────────────► decision
+        ├─ incomplete (+ fraud score) ──────────────────► route_decision
         └─ coverage ┐
            fraud ───┴─► payout ─► review ─┬─ coverage_recheck ─► payout   (at most once)
                                           └─ route_decision ─┬─ specialist_review ─► decision
                                                              └─ decision ─► finalize ─► END
+                     finalize ─► decision again, for a team lead, when a person's change
+                                 puts the payout above 5,000 EUR
 ```
 
 The order is fixed in code, so an agent cannot skip a step; models only work *inside*
@@ -37,7 +39,7 @@ def build_graph(
 
     g.add_node("intake", nodes.intake, retry_policy=NETWORK_RETRY)
     g.add_node("ask_customer", nodes.ask_customer)
-    g.add_node("incomplete", nodes.incomplete)
+    g.add_node("incomplete", nodes.incomplete, retry_policy=NETWORK_RETRY)
     g.add_node("coverage", nodes.coverage, retry_policy=NETWORK_RETRY)
     g.add_node("fraud", nodes.fraud)
     g.add_node("payout", nodes.payout, retry_policy=NETWORK_RETRY)
@@ -59,8 +61,9 @@ def build_graph(
     g.add_edge("coverage_recheck", "payout")  # fraud does not run again
     g.add_conditional_edges("route_decision", nodes.who_decides, ["specialist_review", "decision"])
     g.add_edge("specialist_review", "decision")
-    g.add_edge("incomplete", "decision")  # a person decides with facts missing
+    g.add_edge("incomplete", "route_decision")  # a person decides with facts missing
     g.add_edge("decision", "finalize")
-    g.add_edge("finalize", END)
+    # Back to a decision when a change pushed the payout above the handler's limit.
+    g.add_conditional_edges("finalize", nodes.after_finalize, ["decision", END])
 
     return g.compile(checkpointer=checkpointer)

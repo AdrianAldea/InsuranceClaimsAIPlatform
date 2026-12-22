@@ -45,8 +45,18 @@ export function NewClaimForm({ user }: { user: User }) {
   const [estimatePdf, setEstimatePdf] = useState<File | null>(null);
   const [policePdf, setPolicePdf] = useState<File | null>(null);
 
-  const valid = lines.filter((l) => l.description && /^\d+(\.\d{1,2})?$/.test(l.net));
-  const total = valid.reduce((sum, l) => sum + cents(l.net) + (l.vat ? cents(l.vat) : 0), 0);
+  // "661,16" is read as 661.16. A line with text but an amount we can't read is shown as
+  // an error and blocks the claim: it is never dropped without a word.
+  const amount = (v: string) => v.trim().replace(",", ".");
+  const isAmount = (v: string) => /^\d+(\.\d{1,2})?$/.test(amount(v));
+  const started = lines.filter((l) => l.description || l.net || l.vat);
+  const bad = started.filter(
+    (l) => !l.description || !isAmount(l.net) || (l.vat !== "" && !isAmount(l.vat)),
+  );
+  const valid = started
+    .filter((l) => !bad.includes(l))
+    .map((l) => ({ ...l, net: amount(l.net), vat: l.vat ? amount(l.vat) : "0" }));
+  const total = valid.reduce((sum, l) => sum + cents(l.net) + cents(l.vat), 0);
 
   const fillExample = () => {
     setDate(ANA_EXAMPLE.incident_date);
@@ -76,10 +86,17 @@ export function NewClaimForm({ user }: { user: User }) {
         description,
         amount_claimed: estimatePdf ? "0.00" : euros(total),
         documents,
-        estimate: estimatePdf ? [] : valid.map((l) => ({ ...l, vat: l.vat || "0" })),
+        estimate: estimatePdf ? [] : valid,
       });
-      if (estimatePdf) await api.uploadFile(claim.id, "repair_estimate", estimatePdf);
-      if (policePdf) await api.uploadFile(claim.id, "police_report", policePdf);
+      try {
+        if (estimatePdf) await api.uploadFile(claim.id, "repair_estimate", estimatePdf);
+        if (policePdf) await api.uploadFile(claim.id, "police_report", policePdf);
+      } catch (e) {
+        // The draft exists: its page lets the customer upload another PDF, or delete it.
+        sessionStorage.setItem("uploadError", (e as Error).message);
+        window.location.hash = `#/claims/${claim.id}`;
+        return;
+      }
       await api.submit(claim.id);
       window.location.hash = `#/claims/${claim.id}`;
     } catch (e) {
@@ -194,13 +211,19 @@ export function NewClaimForm({ user }: { user: User }) {
           <button type="button" className="secondary" onClick={addLine}>
             Add a line
           </button>
+          {bad.length > 0 && (
+            <p className="error" role="alert">
+              Check line {bad.map((l) => l.line_id).join(", ")}: it needs a description and amounts
+              like 661.16.
+            </p>
+          )}
           <p>
             Amount claimed: <strong>{euros(total)} EUR</strong>
           </p>
         </fieldset>
       )}
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy || (total === 0 && !estimatePdf)}>
+      <button type="submit" disabled={busy || (!estimatePdf && (total === 0 || bad.length > 0))}>
         {busy ? "Sending..." : "Submit the claim"}
       </button>
     </form>

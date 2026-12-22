@@ -58,6 +58,18 @@ describe("DecisionPanel", () => {
     expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
   });
 
+  it("offers only Reject when the claim is not covered", () => {
+    panel([], handler, { ...recommendation, coverage: { answer: "not_covered" } });
+    expect(screen.queryByLabelText("Approve as proposed")).toBeNull();
+    expect(screen.getByLabelText("Reject")).toBeChecked();
+  });
+
+  it("offers Change and Reject, not Approve, when coverage is unclear", () => {
+    panel([], handler, { ...recommendation, coverage: { answer: "unclear" } });
+    expect(screen.queryByLabelText("Approve as proposed")).toBeNull();
+    expect(screen.getByLabelText("Change lines")).toBeChecked();
+  });
+
   it("sends claims above 5,000 EUR to a team lead", () => {
     panel(["4.2", "6.1"], handler, { ...recommendation, decided_by_role: "team_lead" });
     expect(screen.getByText(/a team lead decides it/)).toBeInTheDocument();
@@ -66,7 +78,9 @@ describe("DecisionPanel", () => {
 
 describe("Highlighted", () => {
   it("marks the quote inside the clause, ignoring case", () => {
-    const { container } = render(<Highlighted body="We pay for Damage caused." quote="damage caused" />);
+    const { container } = render(
+      <Highlighted body="We pay for Damage caused." quote="damage caused" />,
+    );
     expect(container.querySelector("mark")?.textContent).toBe("Damage caused");
   });
 });

@@ -16,12 +16,14 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from decimal import Decimal
 from typing import Annotated, Any
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Query,
     Response,
@@ -75,6 +77,10 @@ AnyClaimRead = ClaimRead | CustomerClaimRead
 
 FINAL = {ClaimStatus.APPROVED, ClaimStatus.REJECTED, ClaimStatus.WITHDRAWN, ClaimStatus.CLOSED}
 UPLOAD_ALLOWED = {ClaimStatus.DRAFT, ClaimStatus.WAITING_FOR_CUSTOMER}
+ALLOWED_ACTIONS: dict[str, set[str]] = {
+    "covered": {"approve", "change", "reject"},
+    "unclear": {"change", "reject"},
+}
 
 
 @router.post("", response_model=AnyClaimRead, status_code=status.HTTP_201_CREATED)
@@ -109,6 +115,21 @@ def list_claims(
     return [_present(session, claim, user) for claim in session.scalars(query)]
 
 
+@router.delete("/{claim_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_draft(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
+    """The customer deletes a draft they no longer want, for example after a refused PDF.
+    Only drafts: a submitted claim is kept. Its audit rows stay (they have no foreign key)."""
+    claim = _claim(session, claim_id, user, lock=True)
+    _owner_only(claim, user)
+    _expect(claim, {ClaimStatus.DRAFT})
+    session.add(
+        AuditEvent(claim_id=claim_id, actor=_actor(user), action="draft_deleted", detail={})
+    )
+    session.delete(claim)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/{claim_id}/estimate", response_model=list[EstimateLineIn])
 def get_estimate(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> list[EstimateLine]:
     _claim(session, claim_id, user)
@@ -119,7 +140,7 @@ def get_estimate(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
 
 
 @router.post("/{claim_id}/files", response_model=FileRead, status_code=status.HTTP_201_CREATED)
-async def upload_file(
+def upload_file(
     claim_id: uuid.UUID,
     user: CurrentUser,
     session: SessionDep,
@@ -127,11 +148,14 @@ async def upload_file(
     file: Annotated[UploadFile, File()],
 ) -> ClaimFile:
     """Upload a PDF. A repair estimate replaces the claim's estimate lines with the ones
-    read from the file, after checking them against the estimate's total."""
+    read from the file, after checking them against the estimate's total.
+
+    A plain ``def``, not ``async def``: FastAPI runs it in its thread pool, so waiting for
+    the claim's row lock or reading a big file never blocks other requests."""
     claim = _claim(session, claim_id, user, lock=True)
     _owner_only(claim, user)
     _expect(claim, UPLOAD_ALLOWED)
-    content = await file.read(5 * 1024 * 1024 + 1)
+    content = file.file.read(5 * 1024 * 1024 + 1)
     try:
         pdf = read_pdf(content)
         parsed = parse_estimate(pdf.text) if kind == "repair_estimate" else []
@@ -145,7 +169,7 @@ async def upload_file(
     stored = ClaimFile(
         claim_id=claim_id,
         kind=kind,
-        file_name=(file.filename or "document.pdf")[:255],
+        file_name=(file.filename or "document.pdf").replace("\x00", "")[:255] or "document.pdf",
         content_type="application/pdf",
         size_bytes=len(content),
         page_count=pdf.pages,
@@ -194,10 +218,12 @@ def download_file(
     stored = session.get(ClaimFile, file_id)
     if stored is None or stored.claim_id != claim_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    # HTTP headers are Latin-1: a name like "declarație.pdf" goes in filename* (RFC 6266),
+    # with a plain ASCII fallback for old clients.
+    ascii_name = stored.file_name.encode("ascii", "replace").decode().replace('"', "_")
+    disposition = f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(stored.file_name)}"
     return Response(
-        stored.content,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{stored.file_name}"'},
+        stored.content, media_type="application/pdf", headers={"Content-Disposition": disposition}
     )
 
 
@@ -237,6 +263,7 @@ def answer_question(
     claim.documents = sorted({*claim.documents, *body.documents})
     claim.status = ClaimStatus.IN_PROGRESS
     payload = {
+        "pause": "question",  # the runner gives this answer only to the question pause
         "text": body.text,
         "documents": list(claim.documents),
         # The workflow gets the current estimate, typed in or read from an uploaded PDF.
@@ -265,7 +292,7 @@ def specialist_finding(
     claim = _claim(session, claim_id, user, lock=True)
     _expect(claim, {ClaimStatus.WITH_SPECIALIST})
     claim.status = ClaimStatus.IN_PROGRESS
-    payload = {**body.model_dump(), "user": user.name}
+    payload = {**body.model_dump(), "user": user.name, "pause": "fraud_review"}
     _queue(session, claim, "resume", payload, actor=_actor(user), action="specialist_finding")
     return _present(session, claim, user)
 
@@ -283,6 +310,14 @@ def decide(
         raise HTTPException(status.HTTP_409_CONFLICT, "the recommendation has changed")
     if latest.decided_by_role == "team_lead" and user.role != "team_lead":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "a team lead must decide this claim")
+    answer = str((latest.coverage or {}).get("answer", ""))
+    if body.action not in ALLOWED_ACTIONS.get(answer, {"reject"}):
+        # Approving pays the lines; that needs a "covered" answer. "unclear" can be changed
+        # by a person (with a reason); "not covered" or no assessment can only be rejected.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"cannot {body.action} when coverage is {answer or 'not assessed'}",
+        )
     if body.action == "change":
         known = {line.line_id for line in _estimate(session, claim_id)}
         if unknown := set(body.removed_line_ids) - known:
@@ -303,8 +338,19 @@ def decide(
         )
     )
     claim.status = ClaimStatus.IN_PROGRESS
-    payload = {**body.model_dump(), "user": user.name, "role": user.role}
+    payload = {**body.model_dump(), "user": user.name, "role": user.role, "pause": "approval"}
     _queue(session, claim, "resume", payload, actor=_actor(user), action=f"decision_{body.action}")
+    return _present(session, claim, user)
+
+
+@router.post("/{claim_id}/retry", response_model=ClaimRead, status_code=status.HTTP_202_ACCEPTED)
+def retry_claim(claim_id: uuid.UUID, user: Decider, session: SessionDep) -> AnyClaimRead:
+    """Run a claim again after the worker gave up on it (needs_attention), for example
+    when the model was not running. It continues from the last finished step."""
+    claim = _claim(session, claim_id, user, lock=True)
+    _expect(claim, {ClaimStatus.NEEDS_ATTENTION})
+    claim.status = ClaimStatus.IN_PROGRESS
+    _queue(session, claim, "continue", {}, actor=_actor(user), action="retried")
     return _present(session, claim, user)
 
 
@@ -338,6 +384,7 @@ async def claim_events(
     claim_id: uuid.UUID,
     user: CurrentUser,
     timeout_seconds: Annotated[int, Query(ge=1, le=3600)] = 300,
+    last_event_id: Annotated[int, Header(ge=0)] = 0,
 ) -> AsyncIterator[ServerSentEvent]:
     """Live updates (Server-Sent Events). Staff get one event per finished step and per
     status change; customers only their customer-facing status.
@@ -347,7 +394,8 @@ async def claim_events(
     """
     await asyncio.to_thread(_check_access, claim_id, user)
     last_status: str | None = None
-    last_event = 0
+    # On a reconnect the browser sends Last-Event-ID: send only the steps after it.
+    last_event = last_event_id
     for _ in range(timeout_seconds):
         current, events = await asyncio.to_thread(_read_progress, claim_id, last_event)
         if current is None:
@@ -362,6 +410,8 @@ async def claim_events(
             last_status = shown
             yield ServerSentEvent(event="status", data={"status": shown})
         if ClaimStatus(current) in FINAL:
+            # Tells the browser to close the stream; otherwise EventSource reconnects.
+            yield ServerSentEvent(event="end", data={"status": shown})
             return
         await asyncio.sleep(1)
 

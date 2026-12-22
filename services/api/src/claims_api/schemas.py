@@ -11,9 +11,28 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from claims_api.models import ClaimStatus
+
+
+def _no_nul(value: str) -> str:
+    """PostgreSQL text cannot hold the NUL character; refuse it with a 422, not a 500."""
+    if "\x00" in value:
+        raise ValueError("text must not contain NUL characters")
+    return value
+
+
+# A str that PostgreSQL can store. Used for every free-text field a person types.
+Text = Annotated[str, AfterValidator(_no_nul)]
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 Amount = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
@@ -44,10 +63,31 @@ class EstimateLineIn(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     line_id: str = Field(pattern=r"^L[0-9]{1,3}$", examples=["L1"])
-    description: str = Field(min_length=2, max_length=500)
+    description: Text = Field(min_length=2, max_length=500)
     net: Amount
     vat: Amount = Decimal("0")
     betterment: Amount = Decimal("0")
+
+    @model_validator(mode="after")
+    def betterment_within_net(self) -> EstimateLineIn:
+        # Betterment is the part of the net amount the customer pays; it cannot exceed it.
+        if self.betterment > self.net:
+            raise ValueError("betterment cannot be more than the net amount")
+        return self
+
+
+def _unique_line_ids(value: list[EstimateLineIn]) -> list[EstimateLineIn]:
+    ids = [line.line_id for line in value]
+    if len(ids) != len(set(ids)):
+        raise ValueError("estimate line ids must be unique")
+    return value
+
+
+EstimateIn = Annotated[
+    list[EstimateLineIn],
+    Field(default_factory=list, max_length=200),
+    AfterValidator(_unique_line_ids),
+]
 
 
 class ClaimCreate(BaseModel):
@@ -55,7 +95,7 @@ class ClaimCreate(BaseModel):
 
     policy_number: str = Field(min_length=3, max_length=32, examples=["POL-2026-0042"])
     incident_date: date = Field(examples=["2026-11-14"])
-    description: str = Field(min_length=10, max_length=5000)
+    description: Text = Field(min_length=10, max_length=5000)
     # 0.00 is allowed for a draft whose estimate comes as a PDF: the upload sets the amount
     # from the PDF's total, and a claim with no amount cannot be submitted.
     amount_claimed: Amount = Field(examples=["1840.00"])
@@ -152,14 +192,14 @@ class AgentRunRead(BaseModel):
 class AnswersIn(BaseModel):
     """The customer's reply to a question from the workflow."""
 
-    text: str = Field(min_length=1, max_length=5000)
+    text: Text = Field(min_length=1, max_length=5000)
     documents: list[DocumentType] = Field(default_factory=list)
-    estimate: list[EstimateLineIn] = Field(default_factory=list, max_length=200)
+    estimate: EstimateIn
 
 
 class SpecialistIn(BaseModel):
     finding: Literal["clear", "suspicious"]
-    notes: str = Field(default="", max_length=5000)
+    notes: Text = Field(default="", max_length=5000)
 
 
 ReasonCode = Literal["wrong_clause", "missed_exclusion", "wrong_amount", "missing_fact", "other"]
@@ -173,7 +213,7 @@ class DecisionIn(BaseModel):
     recommendation_version: int = Field(ge=1)
     action: Literal["approve", "reject", "change"]
     reason_code: ReasonCode | None = None
-    reason: str = Field(default="", max_length=5000)
+    reason: Text = Field(default="", max_length=5000)
     removed_line_ids: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")

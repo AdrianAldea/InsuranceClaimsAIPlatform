@@ -33,7 +33,8 @@ export function ClaimList({ user }: { user: User }) {
 
   const staff = isStaff(user);
   let shown = staff ? claims : claims.filter((c) => user.policies?.includes(c.policy_number));
-  if (staff && onlyMine) shown = shown.filter((c) => c.status !== undefined && MINE[user.role]?.includes(c.status));
+  if (staff && onlyMine)
+    shown = shown.filter((c) => c.status !== undefined && MINE[user.role]?.includes(c.status));
 
   return (
     <section>

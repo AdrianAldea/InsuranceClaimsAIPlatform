@@ -4,6 +4,15 @@ import type { Claim, EstimateLine, Recommendation, User } from "../types";
 
 const REASONS = ["wrong_clause", "missed_exclusion", "wrong_amount", "missing_fact", "other"];
 
+type Action = "approve" | "change" | "reject";
+// The same rule as the API: approving pays the lines, so it needs a "covered" answer.
+// "unclear" can be changed by a person with a reason; anything else can only be rejected.
+export function allowedActions(answer: string | undefined): Action[] {
+  if (answer === "covered") return ["approve", "change", "reject"];
+  if (answer === "unclear") return ["change", "reject"];
+  return ["reject"];
+}
+
 interface Props {
   claim: Claim;
   user: User;
@@ -14,7 +23,8 @@ interface Props {
 }
 
 export function DecisionPanel({ claim, user, recommendation, estimate, opened, onDone }: Props) {
-  const [action, setAction] = useState<"approve" | "change" | "reject">("approve");
+  const allowed = allowedActions(recommendation.coverage.answer);
+  const [action, setAction] = useState<Action>(allowed[0]);
   const [reasonCode, setReasonCode] = useState("");
   const [reason, setReason] = useState("");
   const proposed = recommendation.coverage.removed_items?.map((i) => i.line_id) ?? [];
@@ -23,7 +33,9 @@ export function DecisionPanel({ claim, user, recommendation, estimate, opened, o
   const [busy, setBusy] = useState(false);
 
   if (user.role !== "handler" && user.role !== "team_lead") {
-    return <p className="card">Waiting for a {recommendation.decided_by_role.replace("_", " ")}.</p>;
+    return (
+      <p className="card">Waiting for a {recommendation.decided_by_role.replace("_", " ")}.</p>
+    );
   }
   if (recommendation.decided_by_role === "team_lead" && user.role !== "team_lead") {
     return <p className="card">This claim is above 5,000 EUR: a team lead decides it.</p>;
@@ -33,7 +45,9 @@ export function DecisionPanel({ claim, user, recommendation, estimate, opened, o
   const unread = cited.filter((c) => !opened.has(c));
   const needsReason = action !== "approve";
   const blocked =
-    busy || (action === "approve" && unread.length > 0) || (needsReason && (!reasonCode || !reason));
+    busy ||
+    (action === "approve" && unread.length > 0) ||
+    (needsReason && (!reasonCode || !reason));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -62,7 +76,7 @@ export function DecisionPanel({ claim, user, recommendation, estimate, opened, o
       <h2>Your decision</h2>
       <fieldset>
         <legend>Action</legend>
-        {(["approve", "change", "reject"] as const).map((a) => (
+        {allowed.map((a) => (
           <label key={a} className="inline">
             <input
               type="radio"
@@ -107,7 +121,12 @@ export function DecisionPanel({ claim, user, recommendation, estimate, opened, o
           </label>
           <label>
             Reason (shown in the letter for a rejection)
-            <textarea required rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <textarea
+              required
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
           </label>
         </>
       )}

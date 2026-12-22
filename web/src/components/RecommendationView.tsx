@@ -51,7 +51,9 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
         <strong className={`answer-${coverage.answer}`}>
           {coverage.answer ? ANSWER[coverage.answer] : "not assessed"}
         </strong>
-        {coverage.wording_version && <span className="muted"> · wording {coverage.wording_version}</span>}
+        {coverage.wording_version && (
+          <span className="muted"> · wording {coverage.wording_version}</span>
+        )}
         {coverage.passed_checks === false && <span className="error"> · quote check failed</span>}
       </p>
       {coverage.explanation && <p>{coverage.explanation}</p>}
@@ -76,7 +78,9 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
                   <blockquote>“{c.quote}”</blockquote>
                   {isOpen && clause && (
                     <p className="clause">
-                      <span className="muted">{clause.section} · {clause.kind}</span>
+                      <span className="muted">
+                        {clause.section} · {clause.kind}
+                      </span>
                       <br />
                       <Highlighted body={clause.body} quote={c.quote} />
                     </p>
@@ -144,9 +148,18 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
 
       <h3>Fraud score</h3>
       <p>
-        {fraud.score === null ? "No score" : fraud.score.toFixed(2)}
-        {fraud.reasons.length > 0 && <span className="muted"> · {fraud.reasons.join("; ")}</span>}
+        {typeof fraud.score === "number" ? fraud.score.toFixed(2) : "No score"}
+        {(fraud.reasons?.length ?? 0) > 0 && (
+          <span className="muted"> · {fraud.reasons?.join("; ")}</span>
+        )}
       </p>
+      {fraud.specialist && (
+        <p>
+          Fraud specialist ({fraud.specialist.user ?? "specialist"}):{" "}
+          <strong>{fraud.specialist.finding}</strong>
+          {fraud.specialist.notes && <span> · {fraud.specialist.notes}</span>}
+        </p>
+      )}
 
       {problems.length > 0 && (
         <>

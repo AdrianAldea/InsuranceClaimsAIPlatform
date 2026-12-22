@@ -97,7 +97,12 @@ export interface Payout {
 export interface Recommendation {
   version: number;
   coverage: Coverage;
-  fraud: { score: number | null; reasons: string[] };
+  // Empty ({}) when the claim was never assessed (documents still missing after two questions).
+  fraud: {
+    score?: number | null;
+    reasons?: string[];
+    specialist?: { user?: string; finding: "clear" | "suspicious"; notes?: string } | null;
+  };
   payout: Payout | null;
   problems: { source: string; text: string }[];
   decided_by_role: "handler" | "team_lead";

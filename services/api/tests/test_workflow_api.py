@@ -139,3 +139,77 @@ def test_bad_files_are_refused_with_a_reason(client: TestClient) -> None:
     assert "no estimate lines" in send(make_pdf([["Just a letter"]]))
     wrong_total = make_pdf([["L1 Bumper 100.00 21.00", "Total 100.00 21.00 999.00"]])
     assert "total says 999.00" in send(wrong_total)
+
+
+# --- Regression tests from the review of the first release --------------------------
+
+
+def test_11_live_updates_resume_after_the_last_event_and_end_on_a_final_status(
+    client: TestClient, staff: TestClient
+) -> None:
+    from sqlalchemy import text
+
+    from claims_api import db
+
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    client.post(f"/claims/{claim_id}/submit")
+    last = staff.get(f"/claims/{claim_id}/audit").json()[-1]["id"]
+    url = f"/claims/{claim_id}/events?timeout_seconds=1"
+    with staff.stream("GET", url, headers={"Last-Event-ID": str(last)}) as response:
+        body = "".join(response.iter_text())
+    assert "event: step" not in body  # nothing new since the browser's last event
+    with db.get_engine().begin() as conn:
+        conn.execute(text("UPDATE claim SET status = 'approved' WHERE id = :id"), {"id": claim_id})
+    with staff.stream("GET", url) as response:
+        body = "".join(response.iter_text())
+    assert "event: end" in body  # the browser closes the stream instead of reconnecting
+
+
+def test_12_a_customer_can_delete_a_draft_but_not_a_submitted_claim(client: TestClient) -> None:
+    draft = client.post("/claims", json={**CLAIM, "estimate": [], "amount_claimed": "0"}).json()
+    assert client.delete(f"/claims/{draft['id']}").status_code == 204
+    assert client.get(f"/claims/{draft['id']}").status_code == 404
+    submitted = client.post("/claims", json=CLAIM).json()["id"]
+    client.post(f"/claims/{submitted}/submit")
+    assert client.delete(f"/claims/{submitted}").status_code == 409
+
+
+def test_14_bad_input_gets_422_not_500(client: TestClient) -> None:
+    nul = {**CLAIM, "description": "Hit\x00 overnight."}
+    assert client.post("/claims", json=nul).status_code == 422
+    line = {"line_id": "L1", "description": "Rear bumper", "net": "661.16", "vat": "138.84"}
+    too_much = {**CLAIM, "estimate": [{**line, "betterment": "900.00"}]}
+    assert client.post("/claims", json=too_much).status_code == 422
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    twice = {"text": "Here.", "estimate": [line, line]}
+    assert client.post(f"/claims/{claim_id}/answers", json=twice).status_code == 422
+
+
+def test_14_file_names_with_accents_download(client: TestClient, staff: TestClient) -> None:
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    pdf = (SAMPLES / "ana-police-report.pdf").read_bytes()
+    files = {"file": ("declarație.pdf", pdf, "application/pdf")}
+    saved = client.post(f"/claims/{claim_id}/files", data={"kind": "police_report"}, files=files)
+    response = staff.get(f"/claims/{claim_id}/files/{saved.json()['id']}")
+    assert response.status_code == 200
+    assert "filename*=UTF-8''declara%C8%9Bie.pdf" in response.headers["content-disposition"]
+
+
+def test_15_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClient) -> None:
+    from simple_pdf import make_pdf
+
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+
+    def refused(rows: list[str]) -> str:
+        files = {"file": ("e.pdf", make_pdf([rows]), "application/pdf")}
+        response = client.post(
+            f"/claims/{claim_id}/files", data={"kind": "repair_estimate"}, files=files
+        )
+        assert response.status_code == 422
+        detail: str = response.json()["detail"]
+        return detail
+
+    assert "Total" in refused(["L1 Bumper 100.00 21.00"])
+    assert "could not be read" in refused(
+        ["L1 Bumper 100.00 21.00", "L2 Paint 50,00 10,50", "Total 100.00 21.00 121.00"]
+    )

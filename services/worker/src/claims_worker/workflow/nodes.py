@@ -141,8 +141,16 @@ def ask_customer(state: ClaimState) -> Update:
     return update
 
 
-def incomplete(state: ClaimState) -> Update:
-    return {"status_note": f"Still missing after {MAX_QUESTIONS} questions: {state['missing']}"}
+def incomplete(state: ClaimState, runtime: Ctx) -> Update:
+    """Documents still missing after the questions: no coverage assessment, but the fraud
+    score is still worked out (it can send the claim to the specialist), and the note
+    reaches the person deciding through the review problems."""
+    note = f"Still missing after {MAX_QUESTIONS} questions: {', '.join(state['missing'])}"
+    return {
+        **fraud(state, runtime),
+        "status_note": note,
+        "review": {"problems": [{"source": "open_point", "text": note}]},
+    }
 
 
 def coverage(state: ClaimState, runtime: Ctx) -> Update:
@@ -262,6 +270,10 @@ def specialist_review(state: ClaimState) -> Update:
     return {"specialist": finding}
 
 
+def after_finalize(state: ClaimState) -> str:
+    return "decision" if state["outcome"]["status"] == "needs_team_lead" else "__end__"
+
+
 def decision(state: ClaimState) -> Update:
     choice: dict[str, Any] = interrupt(
         {"type": "approval", "role": state.get("decided_by_role", "handler")}
@@ -297,6 +309,19 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
         excess=Decimal(limits["excess"]),
         covered=True,
     )
+    if result.amount > TEAM_LEAD_ABOVE and choice.get("role") != "team_lead":
+        # The person kept lines the agents removed and the payout is now above the
+        # handler's limit: a team lead decides instead. Checked on the FINAL amount.
+        note = (
+            f"{choice.get('user', 'The handler')} chose to pay {result.amount} EUR, above "
+            f"{TEAM_LEAD_ABOVE} EUR: a team lead decides."
+        )
+        problems = [*state.get("review", {}).get("problems", [])]
+        return {
+            "decided_by_role": "team_lead",
+            "review": {"problems": [*problems, {"source": "open_point", "text": note}]},
+            "outcome": {"status": "needs_team_lead"},
+        }
     letter = approval_letter(
         **common, amount=str(result.amount), excess=limits["excess"], removed=removed
     )

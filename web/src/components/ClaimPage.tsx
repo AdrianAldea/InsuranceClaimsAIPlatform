@@ -18,6 +18,7 @@ import { DecisionPanel } from "./DecisionPanel";
 import { EstimateTable } from "./EstimateTable";
 import { FileList } from "./Files";
 import { RecommendationView } from "./RecommendationView";
+import { RetryPanel } from "./RetryPanel";
 import { SpecialistPanel } from "./SpecialistPanel";
 import { StatusBadge } from "./StatusBadge";
 
@@ -108,6 +109,9 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
       <EstimateTable lines={estimate} removed={removed} />
       {recommendation && (
         <RecommendationView recommendation={recommendation} opened={opened} onOpen={open} />
+      )}
+      {claim.status === "needs_attention" && (
+        <RetryPanel claimId={claim.id} user={user} audit={audit} onDone={load} />
       )}
       {claim.status === "with_specialist" && user.role === "specialist" && (
         <SpecialistPanel claim={claim} onDone={load} />

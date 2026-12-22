@@ -46,6 +46,7 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
       <p className="quote-box">{claim.description}</p>
       <FileList claimId={claim.id} files={files} />
       {estimate.length > 0 && <EstimateTable lines={estimate} removed={null} />}
+      {claim.customer_status === "Draft" && <DraftActions claimId={claim.id} onChange={onChange} />}
 
       {claim.question && (
         <form className="card decision" onSubmit={send}>
@@ -85,5 +86,52 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
         </section>
       )}
     </article>
+  );
+}
+
+// A draft whose PDF was refused, or that was never submitted: upload another PDF, submit
+// it once it has an amount, or delete it.
+function DraftActions({ claimId, onChange }: { claimId: string; onChange: () => void }) {
+  const [error, setError] = useState(() => {
+    const message = sessionStorage.getItem("uploadError") ?? "";
+    sessionStorage.removeItem("uploadError");
+    return message ? `The PDF was not accepted: ${message}` : "";
+  });
+  const run = async (action: () => Promise<unknown>, then: () => void) => {
+    setError("");
+    try {
+      await action();
+      then();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <section className="card decision">
+      <h2>This claim is a draft</h2>
+      {error && <p className="error">{error}</p>}
+      <UploadPdf
+        claimId={claimId}
+        kinds={["repair_estimate", "police_report", "other"]}
+        onUploaded={onChange}
+      />
+      <div className="row">
+        <button type="button" onClick={() => void run(() => api.submit(claimId), onChange)}>
+          Submit the claim
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            void run(
+              () => api.deleteDraft(claimId),
+              () => (window.location.hash = "#/"),
+            )
+          }
+        >
+          Delete the draft
+        </button>
+      </div>
+    </section>
   );
 }

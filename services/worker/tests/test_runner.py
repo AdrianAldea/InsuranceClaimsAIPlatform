@@ -20,6 +20,7 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.rows import dict_row
 from workflow_helpers import ANA_LINES, COVERED, context, intake_answer
 
+from claims_worker import runner
 from claims_worker.runner import work_once
 from claims_worker.workflow.graph import build_graph
 
@@ -36,6 +37,12 @@ def worker_process(url: str, answers: list[Any]) -> Iterator[Any]:
         saver.setup()
         graph = build_graph(saver)
         yield lambda: work_once(graph, ctx, conn)
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Failed jobs wait 30 s before the next attempt; tests don't."""
+    monkeypatch.setattr(runner, "RETRY_DELAY_SECONDS", 0)
 
 
 @pytest.fixture

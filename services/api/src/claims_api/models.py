@@ -200,7 +200,8 @@ class ClaimJob(Base):
 
     __tablename__ = "claim_job"
     __table_args__ = (
-        CheckConstraint("kind IN ('start', 'resume')", name="ck_job_kind"),
+        # continue: run again from the last finished step (a person's retry, week 4)
+        CheckConstraint("kind IN ('start', 'resume', 'continue')", name="ck_job_kind"),
         CheckConstraint("status IN ('queued', 'running', 'done', 'failed')", name="ck_job_status"),
         Index("ix_claim_job_queued", "id", postgresql_where=text("status = 'queued'")),
     )
@@ -213,6 +214,9 @@ class ClaimJob(Base):
     payload: Mapped[dict[str, object]] = mapped_column(JSONB, default=dict, server_default="{}")
     status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued")
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A failed job waits before its next attempt (30 s, then 60 s), so a model that is
+    # still starting up gets time.
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

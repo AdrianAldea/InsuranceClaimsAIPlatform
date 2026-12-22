@@ -8,8 +8,10 @@ from typing import Any
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from workflow_helpers import (
+    BIG_LINES,
     COVERED,
     COVERED_NO_REMOVALS,
+    COVERED_TWO_LINES,
     INVENTED,
     claim,
     context,
@@ -150,3 +152,29 @@ def test_a_change_recalculates_the_amount_in_code(wordings_loaded: str) -> None:
     change = {"action": "change", "removed_line_ids": ["L3", "L4"], "reason": "labour included"}
     run.go(Command(resume=change))
     assert run.state["outcome"]["amount"] == "1200.00"  # 1840 - 240 - 200 - 200 excess
+
+
+def test_a_change_above_5000_goes_back_to_a_team_lead(wordings_loaded: str) -> None:
+    # Review finding: the team-lead check used only the proposed amount. Here the agents
+    # remove L2, the proposal is 3430.00 (a handler's), and the handler keeps L2 again.
+    run = Run([intake_answer(), COVERED_TWO_LINES], wordings_loaded)
+    pause = run.go(claim(amount_claimed="5445.00", estimate=lines(BIG_LINES)))
+    assert pause == {"type": "approval", "role": "handler"}
+    assert run.state["payout"]["amount"] == "3430.00"
+    keep_all = {"action": "change", "removed_line_ids": [], "user": "adrian", "role": "handler"}
+    pause = run.go(Command(resume=keep_all))
+    assert pause == {"type": "approval", "role": "team_lead"}  # not approved by the handler
+    assert "5245.00" in run.state["review"]["problems"][-1]["text"]
+    lead = {**keep_all, "user": "ioana", "role": "team_lead"}
+    assert run.go(Command(resume=lead)) is None
+    outcome = run.state["outcome"]
+    assert outcome["status"] == "approved" and outcome["amount"] == "5245.00"
+
+
+def test_an_incomplete_claim_still_gets_a_fraud_score_and_a_note(wordings_loaded: str) -> None:
+    run = Run([intake_answer()] * 3, wordings_loaded)
+    run.go(claim(documents=[]))
+    run.go(Command(resume={"text": "I don't have it."}))
+    run.go(Command(resume={"text": "Still no report."}))
+    assert run.state["fraud"]["score"] is not None
+    assert "Still missing" in run.state["review"]["problems"][0]["text"]

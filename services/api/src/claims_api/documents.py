@@ -23,6 +23,7 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_PAGES = 20
 _LINE = re.compile(r"^(L\d{1,3})\s+(.+?)\s+(\d+\.\d{2})\s+(\d+\.\d{2})$")
 _TOTAL = re.compile(r"^Total\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})$")
+_LOOKS_LIKE_LINE = re.compile(r"^L\d{1,3}\s")
 
 
 class DocumentError(ValueError):
@@ -57,6 +58,8 @@ def read_pdf(content: bytes) -> PdfText:
         if len(reader.pages) > MAX_PAGES:
             raise DocumentError(f"the PDF has more than {MAX_PAGES} pages")
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        # Some PDFs carry NUL characters; PostgreSQL text cannot store them.
+        text = text.replace("\x00", "")
     except PdfReadError as error:
         raise DocumentError("the PDF could not be read") from error
     if not text.strip():
@@ -66,6 +69,7 @@ def read_pdf(content: bytes) -> PdfText:
 
 def parse_estimate(text: str) -> list[ParsedLine]:
     lines: list[ParsedLine] = []
+    unreadable: list[str] = []
     total: tuple[Decimal, Decimal, Decimal] | None = None
     for raw in text.splitlines():
         row = " ".join(raw.split())  # PDF text often has odd spacing
@@ -73,17 +77,23 @@ def parse_estimate(text: str) -> list[ParsedLine]:
             lines.append(ParsedLine(match[1], match[2], Decimal(match[3]), Decimal(match[4])))
         elif match := _TOTAL.match(row):
             total = (Decimal(match[1]), Decimal(match[2]), Decimal(match[3]))
+        elif _LOOKS_LIKE_LINE.match(row):
+            unreadable.append(row[:60])  # starts like a line, but the amounts don't parse
+    if unreadable:
+        # Never skip a line silently: a skipped line is money the customer doesn't get.
+        raise DocumentError(f"these lines could not be read: {'; '.join(unreadable[:3])}")
     if not lines:
         raise DocumentError("no estimate lines found (expected rows like 'L1 ... 100.00 21.00')")
+    if total is None:
+        raise DocumentError("no 'Total net vat gross' line found, so the lines cannot be checked")
     ids = [line.line_id for line in lines]
     if len(ids) != len(set(ids)):
         raise DocumentError("an estimate line number appears twice")
-    if total is not None:
-        net = sum((line.net for line in lines), Decimal(0))
-        vat = sum((line.vat for line in lines), Decimal(0))
-        if (net, vat, net + vat) != total:
-            raise DocumentError(
-                f"the lines add up to {net} + {vat} = {net + vat}, "
-                f"but the estimate's total says {total[2]}"
-            )
+    net = sum((line.net for line in lines), Decimal(0))
+    vat = sum((line.vat for line in lines), Decimal(0))
+    if (net, vat, net + vat) != total:
+        raise DocumentError(
+            f"the lines add up to {net} + {vat} = {net + vat}, "
+            f"but the estimate's total says {total[2]}"
+        )
     return lines

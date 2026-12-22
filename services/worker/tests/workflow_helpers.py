@@ -82,3 +82,19 @@ def context(answers: list[Any], database_url: str) -> tuple[WorkflowContext, Scr
         today=date(2026, 12, 21),
     )
     return ctx, model
+
+
+# Two lines: the agents remove L2 under 6.1, which keeps the payout under 5,000 EUR.
+BIG_LINES = [
+    {
+        "id": "L1",
+        "description": "Replace rear bumper and boot lid",
+        "net": "3000.00",
+        "vat": "630.00",
+    },
+    {"id": "L2", "description": "Polish front left door", "net": "1500.00", "vat": "315.00"},
+]
+COVERED_TWO_LINES = {
+    **COVERED,
+    "removed_items": [{"line_id": "L2", "clause_id": "6.1", "reason": "Door not damaged"}],
+}
