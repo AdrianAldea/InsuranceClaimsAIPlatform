@@ -29,6 +29,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# README.md is exported from the plan doc; its code samples are not reformatted.
+extend-exclude = ["README.md"]
 
 [tool.ruff.lint]
 # E/F: errors, I: import order, B: likely bugs, UP: modern syntax, S: security, DTZ: naive datetimes
