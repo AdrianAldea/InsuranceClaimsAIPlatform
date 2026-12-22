@@ -1,54 +1,103 @@
 # Architecture
 
+How the platform works today, after the first release (weeks 1 to 4). Everything runs on
+one PC with Docker and Ollama. The [week walkthroughs](#folder-map) explain how each part
+was built, and the [README](../README.md) has the plan for what comes later.
+
 The diagrams use Mermaid. GitHub draws them automatically. In VS Code, install the
 "Markdown Preview Mermaid Support" extension and open the preview (Ctrl+Shift+V).
 
-## 1. What runs after week 1
+| Section | Question it answers |
+| --- | --- |
+| [1](#1-what-runs) | Which programs run, and who talks to whom? |
+| [2](#2-a-claim-from-report-to-letter) | What happens from the customer's report to the letter? |
+| [3](#3-python-asks-the-net-policy-service-a-question-over-mcp) | How does Python call the .NET service? |
+| [4](#4-assessing-coverage) | How does a model answer "is this covered?", and what stops a wrong answer? |
+| [5](#5-the-claim-workflow) | Which steps run, in which order, and where does a claim wait? |
+| [6](#6-who-may-do-what) | Who may do what? |
+| [7](#7-what-is-stored-and-who-writes-it) | Which data is stored, and who writes it? |
+| [8](#8-when-something-fails) | What happens when something fails? |
+| [9](#9-known-limits) | What does this version not do yet? |
+
+## 1. What runs
 
 ```mermaid
-flowchart LR
-    you([You: browser, PowerShell or Swagger UI])
+flowchart TD
+    browser([Browser])
 
-    subgraph compose["docker compose up"]
-        api["Claims API<br/>Python, FastAPI<br/>:8000"]
-        migrate["migrate<br/>Alembic, runs once"]
-        db[("PostgreSQL 16<br/>+ pgvector<br/>:5432")]
-        policy["Policy service<br/>.NET 10, MCP server<br/>:5080/mcp"]
+    subgraph compose["docker compose up --build"]
+        web["Claims screen<br/>React, served by nginx<br/>localhost:3000"]
+        api["Claims API<br/>Python, FastAPI<br/>localhost:8000"]
+        db[("PostgreSQL 16 + pgvector<br/>localhost:5432")]
+        worker["Agent worker<br/>Python, LangGraph<br/>no port"]
+        policy["Policy service<br/>.NET 10, MCP server<br/>localhost:5080/mcp"]
     end
 
-    worker["Worker package<br/>payout rules<br/>MCP client"]
+    ollama["Ollama on your PC<br/>chat model qwen3:8b"]
+    langfuse["Langfuse"]
 
-    you -- "HTTP JSON<br/>POST /claims" --> api
-    api -- "SQL (SQLAlchemy)" --> db
-    migrate -- "creates tables" --> db
-    worker -- "MCP over HTTP<br/>get_policy, get_limits ..." --> policy
+    browser -- "page, and /api requests" --> web
+    web -- "forwards /api" --> api
+    api -- "claims, files, jobs" --> db
+    worker -- "takes jobs, saves results" --> db
+    worker -- "MCP over HTTP" --> policy
+    worker -- "chat" --> ollama
+    worker -. "only if keys are set" .-> langfuse
 ```
 
-In week 1 the worker is a Python package, not yet a running service: its payout rules
-and its MCP client are used by tests and by a demo command. It becomes a running service
-with the LangGraph workflow in week 3.
+A sixth container, `migrate`, is not in the drawing: it creates the database tables with
+Alembic, then stops. The API and the worker start after it.
 
-## 2. Creating a claim, step by step
+* **The API and the worker never call each other.** The API writes a job to PostgreSQL and
+  the worker picks it up, like a .NET `BackgroundService` reading a queue. A slow model
+  therefore never blocks a request.
+* **Only the worker talks to a model or to the policy service.**
+* **Search vectors are made inside the worker by default** (`EMBEDDING_PROVIDER=hashing`),
+  with no model. Set it to `ollama` to use `nomic-embed-text`, which understands meaning.
+* **The worker loads the policy wordings** from `data/policies` each time it starts.
+* **Azure OpenAI is optional.** It replaces Ollama through settings, not code changes.
+
+## 2. A claim, from report to letter
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as Client
-    participant F as FastAPI route<br/>routes/claims.py
-    participant P as Pydantic<br/>schemas.py
-    participant S as SQLAlchemy session<br/>db.py
-    participant D as PostgreSQL
+    actor Ana as Ana (customer)
+    participant API as Claims API
+    participant DB as PostgreSQL
+    participant W as Worker
+    actor H as Adrian (handler)
 
-    C->>F: POST /claims {policy_number, incident_date, ...}
-    F->>P: validate body as ClaimCreate
-    alt invalid (negative amount, future date ...)
-        P-->>C: 422 with the reasons
-    end
-    F->>S: session.add(Claim(...)), commit()
-    S->>D: INSERT INTO claim ... (number from claim_number_seq)
-    D-->>S: row with number 1001, timestamps
-    F-->>C: 201 ClaimRead {reference: "CLM-1001", status: "draft"}
+    Ana->>API: POST /claims
+    API->>DB: claim, status "draft"
+    Ana->>API: POST /claims/{id}/files (PDF)
+    API->>API: read the PDF, check lines against the total
+    API->>DB: file + estimate lines + audit row
+    Ana->>API: POST /claims/{id}/submit
+    API->>DB: status + job + audit row, in one transaction
+    API-->>Ana: 202 Accepted, at once
+    W->>DB: take the job
+    W->>W: run the workflow (section 5)
+    W->>DB: audit row after each finished step
+    W->>DB: recommendation, status "ready_for_decision"
+    H->>API: POST /claims/{id}/decision
+    API->>DB: decision + job + audit row, in one transaction
+    W->>DB: take the job, save amount and letter
+    API-->>Ana: "Approved" and the letter
 ```
+
+The screen sends these requests through nginx. It also keeps one connection open to
+`GET /claims/{id}/events` (Server-Sent Events), so it refreshes without a reload.
+
+What the API checks before it writes anything:
+
+| Problem | Answer |
+| --- | --- |
+| No valid token | 401 |
+| Creating a claim on someone else's policy, or the wrong role | 403 |
+| Opening someone else's claim | 404, so nobody can find out which claims exist |
+| Not possible in the claim's current status, or a newer recommendation exists | 409 |
+| Invalid data (future date, negative amount), or a PDF that cannot be read | 422 with the reasons |
 
 ## 3. Python asks the .NET policy service a question over MCP
 
@@ -64,8 +113,9 @@ sequenceDiagram
     M-->>W: 2026-07-28, tools capability
     W->>M: tools/call get_policy {policyNumber, onDate}
     M->>T: GetPolicy("POL-2025-0117", 2026-02-10)
-    T->>St: FindPolicy, pick the term covering the date
-    St-->>T: term 2025-06-01..2026-05-31, wording COMP-2025
+    T->>St: FindPolicy("POL-2025-0117")
+    St-->>T: policy with its terms
+    T->>T: pick the term covering the date
     T-->>M: PolicyOnDate record
     M-->>W: structuredContent {"wordingVersion": "COMP-2025", ...}
 ```
@@ -73,88 +123,190 @@ sequenceDiagram
 No session is kept between calls: each request carries its protocol version, so any copy
 of the policy service can answer it.
 
-## 4. Assessing a claim's coverage (week 2)
+| Tool | Used by the workflow for |
+| --- | --- |
+| `get_policy` | Is the policy active on the incident date, and which wording applies? |
+| `get_limits` | Cover limit and excess, for the payout |
+| `get_claim_history` | Earlier claims, for the fraud score |
+| `check_vehicle` | Not used yet: a claim has no registration number to check |
+
+## 4. Assessing coverage
+
+This is the `coverage` step of the workflow in section 5. The `intake` step has already
+fetched the policy. If the policy is not active on the incident date, code answers "not
+covered" and no model is asked.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant W as Worker (pipeline.py)
-    participant P as Policy service (.NET, MCP)
+    participant W as Coverage step
     participant DB as PostgreSQL
     participant M as Chat model
-    W->>P: get_policy(POL-2026-0042, 2026-11-14)
-    P-->>W: active, wording COMP-2026
-    W->>DB: vector search + word search, only COMP-2026
-    DB-->>W: up to 8 clauses (RRF + linked clauses)
+
+    W->>DB: search by meaning and by words,<br/>only in the wording for that date
+    DB-->>W: best clauses
     W->>M: claim (no amounts) + clauses
-    M-->>W: CoverageResult: answer, removed lines, quotes
-    W->>W: quote check (retry once, else "unclear")
-    W->>P: get_limits
-    P-->>W: limit 15000.00, excess 200.00
-    W->>W: calculate_payout: 1400.00
-```
-
-## 5. The claim workflow (week 3)
-
-```mermaid
-flowchart LR
-    browser([Customer / handler]) -- "POST submit, answers, decision" --> api["Claims API"]
-    browser -. "GET /events (SSE)" .-> api
-    api -- "change + job + audit row<br/>one transaction" --> db[("PostgreSQL<br/>claim_job, audit_event,<br/>recommendation, checkpoints")]
-    worker["Worker<br/>runner.py + LangGraph"] -- "take job<br/>FOR UPDATE SKIP LOCKED" --> db
-    worker -- "state after every step" --> db
-    worker -- MCP --> policy["Policy service"]
-    worker -- "chat + embeddings" --> llm["Ollama (default) or Azure OpenAI (optional)"]
-```
-
-The full graph and every step are explained in
-[the week 3 walkthrough](walkthrough/week-3.md).
-
-## 6. The first release (week 4)
-
-```mermaid
-flowchart LR
-    subgraph compose["docker compose up --build"]
-        web["Claims screen<br/>React + nginx<br/>:3000"]
-        api["Claims API<br/>FastAPI :8000<br/>test-user sign-in"]
-        db[("PostgreSQL<br/>claims, files, clauses,<br/>audit, jobs, agent_run,<br/>checkpoints")]
-        worker["Agent worker<br/>LangGraph"]
-        policy["Policy service<br/>.NET 10 MCP"]
-    end
-    browser([Ana / Adrian / Ioana / Radu]) -- "Bearer dev-name" --> web
-    web -- "/api (proxy, SSE unbuffered)" --> api
-    api -- "PDF upload: pypdf reads the estimate" --> db
-    api --> db
-    worker --> db
-    worker -- MCP --> policy
-    worker -- "chat + embeddings" --> llm["Ollama on your PC<br/>(Azure OpenAI optional)"]
-    worker -. "traces, if keys set" .-> lf["Langfuse"]
-
-    subgraph graph["Workflow inside the worker"]
-        direction LR
-        intake --> coverage & fraud --> payout --> review["review: code checks,<br/>then review agent"] --> decision["person decides"]
+    M-->>W: answer, lines to remove, quotes
+    W->>W: check every quote against the clause text
+    opt a check fails
+        W->>M: the problems, one more try
+        M-->>W: second answer, checked again
+        W->>W: still failing: the answer becomes "unclear"
     end
 ```
+
+* **Search** merges the two result lists with Reciprocal Rank Fusion (RRF), then adds the
+  clauses they refer to, up to 8. Any cover clause (4.1 to 4.4) still missing is then added
+  on top, so the clause that grants cover is always there.
+* **The model never supplies an amount.** It names lines to remove; `rules/payout.py`
+  calculates. The coverage agent does not see amounts at all. The review agent does see the
+  line amounts, but it can only add warnings.
+* **Example:** Ana's claim on POL-2026-0042 has 1,600.00 EUR of covered lines. The limit is
+  15,000.00 and the excess 200.00, so the payout is 1,400.00.
+
+`pipeline.py` also has a straight-line version of these steps, `assess_claim`. Only the
+evals use it.
+
+## 5. The claim workflow
+
+```mermaid
+flowchart TD
+    START([submitted]) --> intake["intake<br/>(model + code)"]
+    intake -- "something missing" --> ask["ask_customer<br/>WAITS for the customer"]
+    ask --> intake
+    intake -- "still missing after 2 questions" --> incomplete["incomplete<br/>fraud score only"]
+    intake -- "complete, or policy not active" --> coverage["coverage<br/>(model + code)"]
+    intake --> fraud["fraud<br/>(code)"]
+    coverage --> payout["payout<br/>(code)"]
+    fraud --> payout
+    payout --> review["review<br/>(code, then model)"]
+    review -- "coverage problem, first time" --> recheck["coverage_recheck<br/>(model + code)"]
+    recheck --> payout
+    review --> route["route_decision<br/>(code)"]
+    incomplete --> route
+    route -- "fraud score 0.5 or more" --> specialist["specialist_review<br/>WAITS for the specialist"]
+    route -- "otherwise" --> decision["decision<br/>WAITS for handler or team lead"]
+    specialist --> decision
+    decision --> finalize["finalize<br/>(code: amount and letter)"]
+    finalize -- "handler's change is above 5,000 EUR" --> decision
+    finalize --> END([approved or rejected])
+```
+
+* **The order is fixed in code** (`workflow/graph.py`). Models work inside steps and cannot
+  skip one.
+* **Every agent loop has a limit:** two customer questions and one coverage recheck.
+* **A waiting claim uses no process.** LangGraph saves the state in PostgreSQL after every
+  step, so a claim can wait for days and survive a restart, like Azure Durable Functions.
+* **A person always decides.** The fraud score can send a claim to the specialist; it can
+  never reject it.
+
+What the claim's status says at each point:
+
+| Status | Customer sees | Waiting for |
+| --- | --- | --- |
+| `draft` | Draft | The customer to submit |
+| `submitted`, `in_progress` | Being assessed | The worker |
+| `waiting_for_customer` | We need something from you | The customer |
+| `with_specialist` | Being assessed | The fraud specialist |
+| `ready_for_decision` | Being assessed | A handler or team lead |
+| `needs_attention` | Being assessed | A handler or team lead to press *Run again* |
+| `approved` | Approved | Nobody |
+| `rejected` | Decision made, see letter | Nobody |
+
+`withdrawn` and `closed` also exist in the database, but nothing sets them yet.
+
+## 6. Who may do what
+
+The API decides this from the token, never from the request body. Every request carries
+`Authorization: Bearer <token>`. The tokens are fixed and public: this is a demo sign-in.
 
 | Who | Token | May |
 | --- | --- | --- |
-| Customer (Ana, Mihai, Elena, Radu Ilie) | `dev-ana` ... | Create, upload PDFs, submit and answer, on own policies only. Sees the customer status and the letter. |
-| Handler (Adrian) | `dev-adrian` | See every claim, its files, recommendation, model calls and history; decide up to 5,000 EUR. |
-| Team lead (Ioana) | `dev-ioana` | Same as a handler, and claims above 5,000 EUR. |
-| Fraud specialist (Radu) | `dev-radu` | Give a finding on claims with a fraud score of 0.5 or more. |
+| Customer (Ana, Mihai, Elena, Radu Ilie) | `dev-ana`, `dev-mihai`, `dev-elena`, `dev-radu.ilie` | Create claims, upload PDFs, submit, answer questions and delete a draft, on own policies only. Sees the customer status and the letter. |
+| Handler (Adrian) | `dev-adrian` | See every claim with its files, recommendation, model calls and history. Create a claim for a customer, who then has to submit it. Decide up to 5,000 EUR. Run a stopped claim again. |
+| Team lead (Ioana) | `dev-ioana` | Same as a handler, and decide claims above 5,000 EUR. |
+| Fraud specialist (Radu) | `dev-radu` | See the same as a handler. Give a finding on claims with a fraud score of 0.5 or more. Cannot decide. |
 
-Every step is explained in [the week 4 walkthrough](walkthrough/week-4.md).
+Radu Ilie is not on the sign-in screen; use that token in Swagger UI (`/docs`).
+
+Which decisions are possible depends on the coverage answer:
+
+| Coverage | Approve | Change lines | Reject |
+| --- | --- | --- | --- |
+| Policy not active | no | no | yes |
+| Covered | yes | yes | yes |
+| Not covered, unclear or not assessed | no | yes | yes |
+
+Change and reject need a reason.
+
+## 7. What is stored, and who writes it
+
+| Table | Holds | Written by |
+| --- | --- | --- |
+| `claim` | The claim, its status, approved amount and letter | API and worker |
+| `estimate_line` | Repair estimate lines with exact amounts | API |
+| `claim_file` | Uploaded PDFs and the text read from them | API |
+| `claim_job` | The queue between the API and the worker | API adds, worker updates |
+| `recommendation` | What the agents propose, one row per version | Worker |
+| `decision` | What a person decided, on which version | API |
+| `audit_event` | History. A database trigger refuses changes and deletes | API and worker |
+| `agent_run` | One row per model call: model, tokens, time | Worker |
+| `policy_wording`, `policy_clause` | Policy wordings, search words and vectors | Worker, at start |
+| `checkpoints` and related | Saved workflow state | LangGraph, in the worker |
+
+Customers, policies and past claims belong to the .NET policy service. It reads them from
+`seed.json` and keeps them in memory, not in PostgreSQL.
+
+## 8. When something fails
+
+| What fails | What happens |
+| --- | --- |
+| The model or the policy service, for a moment | The step is tried once more |
+| It keeps failing | The job is tried 3 times in all, waiting 30 s and then 60 s. Then the claim is `needs_attention` and a person can press *Run again* |
+| The worker stops in the middle of a claim | On restart it continues from the last finished step |
+| The API is away for a moment, such as during a restart | An open claim page keeps asking every 3 seconds, then its live updates continue |
+| The fraud check | The claim continues with "no score", shown to the handler |
+| The review agent | The claim continues with "Not reviewed by the model", shown to the handler |
+| The same answer or decision arrives twice | It belongs to one pause of the workflow and is used once |
+
+## 9. Known limits
+
+* **The sign-in is not secure**, and the policy service has no sign-in at all. Do not make
+  the ports reachable from outside your PC.
+* **The permanent history contains personal data.** `audit_event` stores the full result of
+  each step, including the customer's answers and the letter, and cannot be deleted. The
+  plan says IDs only. Nothing deletes claim files after 90 days yet either.
+* **A PDF's contents are only used for the repair estimate.** For other documents, such as a
+  police report, the workflow knows that one was uploaded, not what it says.
+* **The payout uses one limit and one excess.** The separate glass excess and the 3,000 EUR
+  theft-of-parts limit are not applied yet.
+* **Run one worker.** At start it takes back every job marked "running", which would include
+  a second worker's job.
+* **With Langfuse keys set, prompts and answers leave your PC**, unless you host Langfuse
+  yourself. The same is true of Azure OpenAI.
+
+## Why it is built this way
+
+| Decision | Record |
+| --- | --- |
+| One Python workspace for the API and the worker | [0001](decisions/0001-uv-workspace.md) |
+| Payout calculated in code, not by a model | [0002](decisions/0002-payout-in-code.md) |
+| Policy service as a stateless MCP server | [0003](decisions/0003-stateless-mcp-policy-service.md) |
+| Hybrid search, and quotes checked in code | [0004](decisions/0004-hybrid-search-and-checked-citations.md) |
+| Job table, saved workflow state and audit log | [0005](decisions/0005-job-table-checkpointer-audit.md) |
 
 ## Folder map
 
-| Folder | What it holds | Week |
+| Folder | What it holds | Explained in |
 | --- | --- | --- |
-| `services/api` | FastAPI app, database models, migrations, API tests | 1 |
-| `services/worker` | Payout and fraud rules, MCP client, policy search, agents, workflow graph, worker loop, evals | 1, 2, 3 |
-| `services/policy-service` | .NET 10 MCP server, its tests | 1 |
-| `data/policies` | Invented policy wordings, 2025 and 2026 (loaded by `claims_worker.retrieval.loader`) | 1, 2 |
-| `infra/local` | Files used by Docker Compose | 1 |
-| `evals` | Test claims with expected results | 2 |
-| `web` | React claims screen (customer and staff) | 4 |
-| `data/samples` | Sample PDFs (Ana's estimate and police report) and the script that makes them | 4 |
-| `docs` | This page, the week walkthroughs, design decisions | 1 |
+| `services/api` | FastAPI app, sign-in, PDF reading, database models, migrations, API tests | [Week 1](walkthrough/week-1.md), [3](walkthrough/week-3.md), [4](walkthrough/week-4.md) |
+| `services/worker` | Payout and fraud rules, MCP client, policy search, agents, workflow graph, worker loop, evals | Week 1, [2](walkthrough/week-2.md), 3, 4 |
+| `services/policy-service` | .NET 10 MCP server and its tests | Week 1 |
+| `web` | React claims screen (customer and staff) | Week 4 |
+| `data/policies` | Invented policy wordings, 2025 and 2026 | Week 2 |
+| `data/samples` | Sample PDFs (Ana's estimate and police report) and the script that makes them | Week 4 |
+| `evals` | Test claims with expected results | Week 2 |
+| `e2e` | Browser tests of the whole platform, with a scripted model in place of Ollama | [Testing](testing.md) |
+| `infra/local` | SQL that creates the test database when PostgreSQL first starts | Week 1 |
+| `.github/workflows` | Checks on every pull request, ending in the release gate | Week 4 |
+| `docs` | This page, the testing page, the walkthroughs and the decision records | |
