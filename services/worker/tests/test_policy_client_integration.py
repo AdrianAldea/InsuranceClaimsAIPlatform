@@ -8,12 +8,14 @@ locally only when you ask for it:
 
 import asyncio
 import os
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
 from claims_worker import policy_client
+from claims_worker.policy_service import InMemoryPolicyService, McpPolicyService
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_INTEGRATION") != "1",
@@ -36,3 +38,26 @@ def test_limits_arrive_as_text_and_become_exact_decimals() -> None:
 def test_vehicle_check() -> None:
     result = asyncio.run(policy_client.check_vehicle("POL-2026-0042", "b123ana"))
     assert result["matches"] is True
+
+
+def test_the_in_memory_stand_in_gives_the_same_answers_as_the_net_service() -> None:
+    """Every other worker test uses InMemoryPolicyService. This keeps it honest: if a rule
+    changes in PolicyTools.cs only, those tests would go on passing against an old rule."""
+    real = McpPolicyService(policy_client.DEFAULT_URL)
+    stand_in = InMemoryPolicyService(today=datetime.now(UTC).date())
+
+    def known(answer: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in answer.items() if value is not None}
+
+    days = [date(2024, 1, 1), date(2026, 2, 28), date(2026, 3, 1), date(2026, 6, 29),
+            date(2026, 6, 30), date(2026, 7, 15), date(2027, 6, 1)]  # fmt: skip
+    for number in [*stand_in.policies, "POL-0000-0000"]:
+        for day in days:
+            at = f"{number} on {day}"
+            assert known(real.get_policy(number, day)) == known(stand_in.get_policy(number, day)), (
+                at
+            )
+            assert known(real.get_limits(number, day)) == known(stand_in.get_limits(number, day)), (
+                at
+            )
+        assert real.get_claim_history(number) == stand_in.get_claim_history(number), number

@@ -269,12 +269,35 @@ $env:RUN_INTEGRATION = "1"; uv run pytest services/worker/tests/test_policy_clie
 Remove-Item Env:RUN_INTEGRATION
 ```
 
+### End-to-end tests in a browser
+
+These start the whole platform in Docker and click through it as Ana, Adrian, Ioana and
+Radu. Docker Desktop must be running; Ollama is not needed. Download the test browser once:
+
+```powershell
+uv run --group e2e playwright install chromium
+```
+
+Then:
+
+```powershell
+uv run --group e2e pytest e2e                          # all of them, about 2 minutes
+uv run --group e2e pytest e2e -k approves_it --headed --slowmo 700   # watch one happen
+```
+
+They use their own database and ports (http://localhost:3100), so your app on port 3000
+can stay open and your claims are not touched. The test database is deleted at the end; to
+look at the test claims afterwards, set `$env:E2E_KEEP = "1"` first. When a test fails, a
+screenshot of each window and all service logs are in `test-results/`.
+[docs/testing.md](docs/testing.md) explains what each kind of test is for.
+
 The same checks that run on GitHub:
 
 ```powershell
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run mypy services         # types
+uv run --group e2e mypy e2e  # types of the end-to-end tests
 ```
 
 ## 8. Work on the code without Docker

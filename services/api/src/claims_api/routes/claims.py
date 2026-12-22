@@ -386,10 +386,21 @@ def get_agent_runs(claim_id: uuid.UUID, user: Staff, session: SessionDep) -> lis
     return list(session.scalars(query))
 
 
+def _may_follow(claim_id: uuid.UUID, user: CurrentUser) -> User:
+    """Checks access before the live-updates answer starts. Inside the stream it is too late
+    for a 404: the browser already has its 200, sees a broken stream and tries for ever.
+
+    Its own short session, not SessionDep: that one stays open until the answer ends, so
+    every open claim page would hold a database connection for minutes."""
+    with session_factory()() as session:
+        _claim(session, claim_id, user)
+    return user
+
+
 @router.get("/{claim_id}/events", response_class=EventSourceResponse)
 async def claim_events(
     claim_id: uuid.UUID,
-    user: CurrentUser,
+    user: Annotated[User, Depends(_may_follow)],
     timeout_seconds: Annotated[int, Query(ge=1, le=3600)] = 300,
     last_event_id: Annotated[int, Header(ge=0)] = 0,
 ) -> AsyncIterator[ServerSentEvent]:
@@ -399,7 +410,6 @@ async def claim_events(
     The browser listens with ``new EventSource(url + "?token=...")``. This version polls the
     database once a second; PostgreSQL LISTEN/NOTIFY can replace that later.
     """
-    await asyncio.to_thread(_check_access, claim_id, user)
     last_status: str | None = None
     # On a reconnect the browser sends Last-Event-ID: send only the steps after it.
     last_event = last_event_id
@@ -435,11 +445,6 @@ def _claim(session: Session, claim_id: uuid.UUID, user: User, lock: bool = False
     if claim is None or not (user.is_staff or claim.policy_number in user.policies):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "claim not found")
     return claim
-
-
-def _check_access(claim_id: uuid.UUID, user: User) -> None:
-    with session_factory()() as session:
-        _claim(session, claim_id, user)
 
 
 def _owner_only(claim: Claim, user: User) -> None:
