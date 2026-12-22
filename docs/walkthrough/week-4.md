@@ -144,8 +144,8 @@ The `review` step now has two parts:
      These send the claim back to the coverage agent, **once** (`MAX_RECHECKS = 1`).
    * `other`: shown to the handler, no recheck.
 
-It is advice, never a gate: if the model fails, the problem `Not reviewed by the model`
-is added and the claim continues. It only runs when a model wrote the assessment (not for
+It is advice, never a gate: if the model fails, the problem `Not reviewed by the model` is
+added with the reason in plain words, and the claim continues. It only runs when a model wrote the assessment (not for
 an inactive policy). Switch it off with `REVIEW_AGENT=false`.
 
 **Why a second model at all?** Code can check that a quote exists; it cannot check that the

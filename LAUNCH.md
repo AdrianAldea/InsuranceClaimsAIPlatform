@@ -338,5 +338,6 @@ docker compose down -v     # stop and delete the database (start from empty)
 | `uv` is not recognised | Close and reopen PowerShell after installing uv |
 | Changes in code don't appear in Docker | Rebuild: `docker compose up --build` |
 | A claim shows *Needs attention* | The worker tried 3 times (waiting 30 s, then 60 s) and gave up, usually because Ollama was not running. Start Ollama, open the claim as Adrian and press **Run again**: it continues from its last finished step |
+| *Open points* says "Not reviewed by the model: it gave no answer within the time limit", or claims stop with `APITimeoutError` | The model is slow, usually because it runs without a GPU. Set `LLM_TIMEOUT_SECONDS=300` in `.env` and run `docker compose up -d worker` |
 | The worker restarts in a loop with `LLM_PROVIDER=fake` | A `.env` file next to `compose.yaml` sets it, and Docker Compose reads that file too. Set `LLM_PROVIDER=ollama` there (the current `.env.example` does) |
 | A PDF upload fails with *413* | Rebuild the web image: `docker compose up -d --build web` (nginx now accepts up to 6 MB) |

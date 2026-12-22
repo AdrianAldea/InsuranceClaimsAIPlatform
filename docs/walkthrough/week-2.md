@@ -56,6 +56,8 @@ stands behind them is a setting (`settings.py`, read from environment variables)
 | --- | --- | --- |
 | `LLM_PROVIDER` | `fake`, `azure`, `ollama` | the chat model of the agents |
 | `EMBEDDING_PROVIDER` | `hashing`, `azure`, `ollama` | vectors for search |
+| `LLM_TIMEOUT_SECONDS` | 120 | how long one model call may take |
+| `LLM_MAX_OUTPUT_TOKENS` | 4000 | how much one chat answer may write, thinking included |
 
 `HashingEmbeddings` is a small embedder written for this project: each word is hashed to
 a position in a 512-number vector. It needs no model and no network, always gives the same
