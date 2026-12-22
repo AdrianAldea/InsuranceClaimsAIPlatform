@@ -25,6 +25,11 @@ dev = [
     "mypy==2.5.0",
     "types-pyyaml==6.0.12.20261220",
 ]
+# Only for the end-to-end tests in e2e/: uv run --group e2e pytest e2e
+e2e = [
+    "pytest-playwright==0.10.0",
+    "playwright==1.66.1",
+]
 
 [tool.ruff]
 line-length = 100
@@ -43,7 +48,7 @@ known-first-party = ["claims_api", "claims_worker"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "data/samples"]
+mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "data/samples", "e2e"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -54,4 +59,4 @@ disallow_untyped_defs = false
 testpaths = ["services/api/tests", "services/worker/tests"]
 addopts = "--import-mode=importlib"
 # Lets worker tests import their shared helpers (workflow_helpers.py).
-pythonpath = ["services/worker/tests", "data/samples"]
+pythonpath = ["services/worker/tests", "data/samples", "e2e"]

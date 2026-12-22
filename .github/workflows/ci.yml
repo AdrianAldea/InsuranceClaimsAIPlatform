@@ -130,13 +130,38 @@ jobs:
       - name: Build images
         run: docker compose build
 
+  # The whole platform in Docker, clicked through in a real browser (docs/testing.md).
+  e2e:
+    name: End-to-end in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --all-packages --group e2e --frozen
+      - name: Types
+        run: uv run --group e2e mypy e2e
+      - name: Install the browser
+        run: uv run --group e2e playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: uv run --group e2e pytest e2e -v --durations=5
+      - name: Service logs on failure
+        if: failure()
+        run: tail -n 400 test-results/stack.log
+      - name: Keep screenshots and logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: test-results/
+
   # The release gate (week 4): one check that passes only when every stage passed. Make
   # it the required status check for main in GitHub's branch protection, so nothing is
   # merged with failing tests, a failing retrieval eval, a broken screen or broken images.
   release-gate:
     name: Release gate
     if: always()
-    needs: [python, dotnet, web, integration, images]
+    needs: [python, dotnet, web, integration, images, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Every stage passed

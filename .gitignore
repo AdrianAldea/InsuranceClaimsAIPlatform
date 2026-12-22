@@ -436,3 +436,6 @@ FodyWeavers.xsd
 
 # Web app build output
 web/dist/
+
+# End-to-end tests: service logs and screenshots of failures
+test-results/

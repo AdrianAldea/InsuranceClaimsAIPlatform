@@ -1,19 +1,25 @@
 import { useEffect, useRef } from "react";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 
 // Live updates: the browser keeps one Server-Sent Events connection open and the API
 // sends an event for every finished step and every status change.
 //
-// Two details matter (both found in review):
+// Three details matter (found in review and by the end-to-end tests):
 // * The first connection replays every old step, so refreshes are bundled: at most one
 //   page reload per half second.
 // * On a final status the API sends "end" and the stream is closed here; otherwise the
 //   browser would reconnect for ever and reload the page each time.
+// * The browser reconnects by itself after a lost connection, but gives up for good on an
+//   error answer, such as nginx's 502 while the API restarts. Then this hook asks for the
+//   claim every 3 seconds and opens a new stream once the API answers; without it the page
+//   would look fine and never change again. A 404 (not your claim, or deleted) is final.
 export function useClaimEvents(claimId: string, onChange: () => void) {
   const callback = useRef(onChange);
   callback.current = onChange;
   useEffect(() => {
-    const source = new EventSource(api.eventsUrl(claimId));
+    let source: EventSource;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
       if (timer === undefined) {
@@ -23,15 +29,33 @@ export function useClaimEvents(claimId: string, onChange: () => void) {
         }, 500);
       }
     };
-    source.addEventListener("status", refresh);
-    source.addEventListener("step", refresh);
-    source.addEventListener("end", () => {
-      source.close();
-      refresh();
-    });
+    const connect = () => {
+      source = new EventSource(api.eventsUrl(claimId));
+      source.addEventListener("status", refresh);
+      source.addEventListener("step", refresh);
+      source.addEventListener("end", () => {
+        source.close();
+        refresh();
+      });
+      source.addEventListener("error", () => {
+        if (source.readyState === EventSource.CLOSED) retry = setTimeout(reopen, 3000);
+      });
+    };
+    const reopen = async () => {
+      try {
+        await api.getClaim(claimId);
+        if (!stopped) connect();
+      } catch (e) {
+        const final = e instanceof ApiError && e.status < 500;
+        if (!stopped && !final) retry = setTimeout(reopen, 3000);
+      }
+    };
+    connect();
     return () => {
+      stopped = true;
       source.close();
       clearTimeout(timer);
+      clearTimeout(retry);
     };
   }, [claimId]);
 }

@@ -1,0 +1,52 @@
+# The end-to-end test stack. Added on top of compose.yaml:
+#
+#   docker compose -p claims-e2e -f compose.yaml -f e2e/compose.e2e.yaml up --build
+#
+# It is a separate Compose project (claims-e2e) with its own database volume and its own
+# ports, so it runs next to your normal app and never touches your claims.
+#
+#   web    http://localhost:3100      (the app: 3000)
+#   model  http://localhost:11500     (scripted model, see model_server.py)
+#
+# `!override` and `!reset` replace the list from compose.yaml; without them Compose adds the
+# two lists together and the ports would clash with the running app.
+services:
+  db:
+    ports: !reset []
+
+  api:
+    ports: !reset []
+
+  policy-service:
+    ports: !reset []
+
+  web:
+    ports: !override
+      - "127.0.0.1:3100:8080"
+
+  # Stands in for Ollama. The worker is the real one and calls it over HTTP, as it calls
+  # Ollama; only the answers are fixed.
+  model:
+    image: python:3.13-slim
+    command: ["python", "-u", "/srv/model_server.py"]
+    volumes:
+      - ./e2e/model_server.py:/srv/model_server.py:ro
+    ports:
+      - "127.0.0.1:11500:11434"
+
+  worker:
+    # Every setting is fixed here, so a .env file on your PC cannot change the tests (or
+    # send their model calls to Langfuse or Azure).
+    environment:
+      LLM_PROVIDER: ollama
+      EMBEDDING_PROVIDER: hashing
+      OLLAMA_BASE_URL: http://model:11434/v1
+      OLLAMA_CHAT_MODEL: scripted
+      REVIEW_AGENT: "true"
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
+      AZURE_OPENAI_ENDPOINT: ""
+      AZURE_OPENAI_API_KEY: ""
+    depends_on:
+      model:
+        condition: service_started

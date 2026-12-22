@@ -49,6 +49,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
       if (!isStaff(user)) {
         // Customers get no audit, recommendation or model calls: the API refuses them (403).
         setData({ claim, estimate, files, audit: [], runs: [], recommendation: null });
+        setError("");
         return;
       }
       const [audit, runs] = await Promise.all([api.getAudit(id), api.getAgentRuns(id)]);
@@ -61,6 +62,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
           })
         : null;
       setData({ claim, estimate, files, audit, runs, recommendation });
+      setError(""); // an earlier load may have failed while the API was away
     } catch (e) {
       setError((e as Error).message);
     }
