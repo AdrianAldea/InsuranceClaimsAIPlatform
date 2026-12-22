@@ -162,7 +162,9 @@ gives the reviewer the same doubt twice and still sees only one recheck.
 LangChain calls *callback handlers* around each model call, like a .NET
 `DelegatingHandler` around `HttpClient`. `ModelCallRecorder` notes the step (LangGraph puts
 `langgraph_node` in the metadata), the model, the tokens (`usage_metadata`) and the time.
-The runner writes one `agent_run` row per call after each job, **failed calls too**.
+The runner writes one `agent_run` row per call, **failed calls too**. It saves them together
+with the audit row of each finished step, so stopping the worker does not lose them. Only
+calls of the step that was cut off can be missing; that step runs again and records new ones.
 
 * Staff see them on the claim page (*Model calls*) and at `GET /claims/{id}/agent-runs`.
 * With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` set, Langfuse's own handler is added

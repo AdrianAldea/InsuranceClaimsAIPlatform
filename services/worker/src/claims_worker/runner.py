@@ -9,7 +9,7 @@ One loop:
 2. Load the claim's saved graph state (the thread id is the claim id) and decide what to
    run: a new claim starts, a paused claim resumes with the person's answer, and a claim
    that stopped half-way because of a crash continues from its last finished step.
-3. After every finished step: one audit row, and the claim status for live updates.
+3. After every finished step: one audit row and the step's model calls, for live updates.
 4. When the graph pauses: the claim status says who it waits for, and before a decision
    a new recommendation version is saved.
 
@@ -212,7 +212,8 @@ def run_job(
     graph: Any,
     context: WorkflowContext,
     conn: psycopg.Connection[Any],
-    callbacks: Sequence[BaseCallbackHandler] = (),
+    recorder: ModelCallRecorder,
+    tracers: Sequence[BaseCallbackHandler] = (),
 ) -> str:
     """Run the graph for one job until it pauses or ends, then record the result.
 
@@ -224,7 +225,7 @@ def run_job(
     config: dict[str, Any] = {
         "configurable": configurable,
         # Model-call recorders (agent_run, Langfuse). LangGraph hands them to every step.
-        "callbacks": list(callbacks),
+        "callbacks": [recorder, *tracers],
         "metadata": {"claim_id": job.claim_id},
     }
     snapshot = graph.get_state({"configurable": configurable})
@@ -261,6 +262,9 @@ def run_job(
                     continue
                 # One row per finished step, committed at once, so the live status moves.
                 audit(conn, job.claim_id, "worker", step, update or {})
+                # Its model calls too: a stopped worker never reaches the end of the job, and
+                # a finished step does not run again, so its calls would be lost.
+                save_model_calls(conn, job.claim_id, recorder.take())
                 conn.commit()
         snapshot = graph.get_state({"configurable": configurable})
     return record_result(conn, job.claim_id, snapshot)
@@ -333,14 +337,14 @@ def work_once(
     log.info("job %s: %s claim %s", job.id, job.kind, job.claim_id)
     recorder = ModelCallRecorder()
     try:
-        status = run_job(job, graph, context, conn, [recorder, *tracers])
+        status = run_job(job, graph, context, conn, recorder, tracers)
         log.info("job %s: claim %s is %s", job.id, job.claim_id, status)
         save_model_calls(conn, job.claim_id, recorder.take())
         finish_job(conn, job, None)
     except Exception as error:
         conn.rollback()
         log.exception("job %s failed", job.id)
-        save_model_calls(conn, job.claim_id, recorder.take())  # failed calls count too
+        save_model_calls(conn, job.claim_id, recorder.take())  # the failed step's calls
         finish_job(conn, job, error)
     return True
 

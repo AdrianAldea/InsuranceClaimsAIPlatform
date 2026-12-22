@@ -37,8 +37,8 @@ class ScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         self.calls.append(list(messages))
         answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer  # lets a test simulate a model or network failure
+        if isinstance(answer, BaseException):
+            raise answer  # lets a test simulate a model or network failure, or a stopped worker
         if isinstance(answer, BaseModel):
             text = answer.model_dump_json()
         elif isinstance(answer, dict | list):
