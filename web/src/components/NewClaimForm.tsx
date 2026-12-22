@@ -1,0 +1,176 @@
+import { type FormEvent, useState } from "react";
+import { api } from "../api";
+import { DOCUMENT_TYPES, type DocumentType, type User } from "../types";
+
+interface Line {
+  line_id: string;
+  description: string;
+  net: string;
+  vat: string;
+}
+
+const ANA_EXAMPLE = {
+  incident_date: "2026-11-14",
+  description:
+    "My car was parked outside my block on Saturday night. In the morning the rear bumper " +
+    "was smashed and the paint scratched. Whoever hit it drove off without leaving a note.",
+  documents: ["repair_estimate", "photos"] as DocumentType[],
+  lines: [
+    { line_id: "L1", description: "Replace rear bumper", net: "661.16", vat: "138.84" },
+    { line_id: "L2", description: "Paint rear bumper", net: "495.87", vat: "104.13" },
+    { line_id: "L3", description: "Labour for bumper replacement", net: "165.29", vat: "34.71" },
+    { line_id: "L4", description: "Polish front left door", net: "198.35", vat: "41.65" },
+  ],
+};
+
+// Adds two money strings exactly, in cents, so 0.1 + 0.2 never becomes 0.30000000000000004.
+function cents(value: string): number {
+  const [whole, frac = ""] = value.trim().split(".");
+  return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+}
+const euros = (c: number) => `${Math.floor(c / 100)}.${String(c % 100).padStart(2, "0")}`;
+
+export function NewClaimForm({ user }: { user: User }) {
+  const policies = user.policies ?? [];
+  const [policy, setPolicy] = useState(policies[0] ?? "");
+  const [date, setDate] = useState("");
+  const [description, setDescription] = useState("");
+  const [documents, setDocuments] = useState<DocumentType[]>([]);
+  const [lines, setLines] = useState<Line[]>([{ line_id: "L1", description: "", net: "", vat: "" }]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const valid = lines.filter((l) => l.description && /^\d+(\.\d{1,2})?$/.test(l.net));
+  const total = valid.reduce((sum, l) => sum + cents(l.net) + (l.vat ? cents(l.vat) : 0), 0);
+
+  const fillExample = () => {
+    setDate(ANA_EXAMPLE.incident_date);
+    setDescription(ANA_EXAMPLE.description);
+    setDocuments(ANA_EXAMPLE.documents);
+    setLines(ANA_EXAMPLE.lines);
+  };
+  const setLine = (i: number, field: keyof Line, value: string) =>
+    setLines(lines.map((l, j) => (j === i ? { ...l, [field]: value } : l)));
+  const addLine = () =>
+    setLines([...lines, { line_id: `L${lines.length + 1}`, description: "", net: "", vat: "" }]);
+  const toggle = (doc: DocumentType) =>
+    setDocuments(documents.includes(doc) ? documents.filter((d) => d !== doc) : [...documents, doc]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const claim = await api.createClaim({
+        policy_number: policy,
+        incident_date: date,
+        description,
+        amount_claimed: euros(total),
+        documents,
+        estimate: valid.map((l) => ({ ...l, vat: l.vat || "0" })),
+      });
+      await api.submit(claim.id);
+      window.location.hash = `#/claims/${claim.id}`;
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <div className="row">
+        <h1>Report a claim</h1>
+        {policy === "POL-2026-0042" && (
+          <button type="button" className="secondary" onClick={fillExample}>
+            Fill in Ana's example
+          </button>
+        )}
+      </div>
+      <label>
+        Policy
+        <select value={policy} onChange={(e) => setPolicy(e.target.value)}>
+          {policies.map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Date of the incident
+        <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+      </label>
+      <label>
+        What happened?
+        <textarea
+          required
+          minLength={10}
+          rows={4}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <fieldset>
+        <legend>Documents you are sending</legend>
+        {DOCUMENT_TYPES.map((doc) => (
+          <label key={doc} className="inline">
+            <input type="checkbox" checked={documents.includes(doc)} onChange={() => toggle(doc)} />{" "}
+            {doc.replace("_", " ")}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset>
+        <legend>Repair estimate lines (amounts in EUR)</legend>
+        <table>
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Description</th>
+              <th className="num">Net</th>
+              <th className="num">VAT</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line, i) => (
+              <tr key={i}>
+                <td>{line.line_id}</td>
+                <td>
+                  <input
+                    aria-label={`Description of ${line.line_id}`}
+                    value={line.description}
+                    onChange={(e) => setLine(i, "description", e.target.value)}
+                  />
+                </td>
+                <td>
+                  <input
+                    aria-label={`Net amount of ${line.line_id}`}
+                    inputMode="decimal"
+                    value={line.net}
+                    onChange={(e) => setLine(i, "net", e.target.value)}
+                  />
+                </td>
+                <td>
+                  <input
+                    aria-label={`VAT of ${line.line_id}`}
+                    inputMode="decimal"
+                    value={line.vat}
+                    onChange={(e) => setLine(i, "vat", e.target.value)}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button type="button" className="secondary" onClick={addLine}>
+          Add a line
+        </button>
+        <p>
+          Amount claimed: <strong>{euros(total)} EUR</strong>
+        </p>
+      </fieldset>
+      {error && <p className="error">{error}</p>}
+      <button type="submit" disabled={busy || total === 0}>
+        {busy ? "Sending..." : "Submit the claim"}
+      </button>
+    </form>
+  );
+}

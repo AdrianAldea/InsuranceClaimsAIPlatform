@@ -1,0 +1,71 @@
+/* Plain CSS, no framework: easy to read and to change. */
+:root {
+  --ink: #1d2433;
+  --muted: #5b6475;
+  --line: #d9dee7;
+  --accent: #1f5fbf;
+  --bg: #f6f7f9;
+  --ok: #1d7a46;
+  --warn: #9a5b00;
+  --bad: #b3261e;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  line-height: 1.5;
+}
+body { margin: 0; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem; }
+h1 { font-size: 1.6rem; margin: 0.4rem 0; }
+h2 { font-size: 1.15rem; margin: 0 0 0.6rem; }
+h3 { font-size: 1rem; margin: 1.2rem 0 0.4rem; }
+a { color: var(--accent); }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 0.7rem 1.5rem; background: #fff; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; text-decoration: none; color: var(--ink); }
+.who { color: var(--muted); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; margin: 1rem 0; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.removed td { color: var(--muted); text-decoration: line-through; }
+tr.removed td:last-child { text-decoration: none; color: var(--bad); }
+.sums { max-width: 420px; }
+.sums .total td { font-weight: 700; border-top: 2px solid var(--ink); }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.quote-box { background: var(--bg); border-left: 3px solid var(--line); padding: 0.6rem 0.8rem; margin: 0.4rem 0; }
+blockquote { margin: 0.2rem 0 0.4rem 1.2rem; font-style: italic; }
+.clause { margin: 0 0 0.8rem 1.2rem; padding: 0.6rem 0.8rem; background: var(--bg); border-radius: 6px; }
+mark { background: #ffe58a; }
+.citations { list-style: none; padding: 0; }
+.muted { color: var(--muted); }
+.error { color: var(--bad); }
+.hint { color: var(--warn); }
+.answer-covered { color: var(--ok); }
+.answer-not_covered { color: var(--bad); }
+.answer-unclear { color: var(--warn); }
+.badge { display: inline-block; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.85rem; background: #e6e9ef; }
+.badge-ready_for_decision, .badge-with_specialist { background: #fff1c2; }
+.badge-waiting_for_customer { background: #dcebff; }
+.badge-approved { background: #d6f2e1; }
+.badge-rejected, .badge-needs_attention { background: #fbdcd9; }
+.status-line { font-size: 1.2rem; font-weight: 600; }
+label { display: block; margin: 0.6rem 0; }
+label.inline { display: inline-block; margin: 0.2rem 1rem 0.2rem 0; }
+input:not([type]), input[type="date"], select, textarea { display: block; width: 100%; box-sizing: border-box; padding: 0.45rem; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+td input { width: 100%; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0.8rem 0; }
+button, .button { font: inherit; padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+button.secondary { background: #fff; color: var(--accent); }
+button.link { background: none; border: none; color: var(--accent); padding: 0; text-decoration: underline; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #f2b705; outline-offset: 2px; }
+.decision { border-color: var(--accent); }
+.letter { white-space: pre-wrap; font-family: inherit; background: var(--bg); padding: 1rem; border-radius: 6px; }
+.timeline { padding-left: 1.2rem; }
+.timeline time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.signin { max-width: 520px; }
+.users { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
+.users button { width: 100%; text-align: left; background: #fff; color: var(--ink); border-color: var(--line); }
+.toggle { color: var(--muted); }

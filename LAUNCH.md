@@ -145,7 +145,26 @@ setx OLLAMA_CONTEXT_LENGTH 16384
 For Azure OpenAI, set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
 `AZURE_OPENAI_*` lines from `.env.example` instead.
 
-## 6. The claim workflow (week 3)
+## 6. The claims screen (week 4)
+
+Open **http://localhost:3000** after `docker compose up -d --build`. No Node.js is needed on
+your PC: Docker builds the React app and serves it with nginx.
+
+1. Sign in as **Ana Marin (customer)**, choose *Report a claim*, press *Fill in Ana's
+   example*, then *Submit the claim*.
+2. A few seconds later the page says *We need something from you*: tick *police report*,
+   write a message and press *Send*.
+3. *Switch user* to **Adrian (claims handler)** and open the claim. When it shows
+   *Ready for decision*, open both quoted clauses (approval stays disabled until you
+   do), then *Confirm decision*.
+4. The decision letter appears on the page, for Adrian and for Ana.
+
+Ioana (team lead) decides claims above 5,000 EUR; Radu (fraud specialist) reviews claims
+with a fraud score of 0.5 or more. These are test users: anyone can pick any of them.
+
+The worker needs Ollama running (section 5). Watch it with `docker compose logs -f worker`.
+
+## 6b. The claim workflow from PowerShell (week 3)
 
 The worker needs a chat model. The easiest is Ollama on your PC (section 5): start the
 Ollama app, then:

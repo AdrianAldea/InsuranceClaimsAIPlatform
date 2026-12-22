@@ -79,6 +79,9 @@ class Claim(Base):
     documents: Mapped[list[str]] = mapped_column(
         ARRAY(String(32)), default=list, server_default="{}"
     )
+    # Set by the worker when a person has decided (week 4).
+    amount_approved: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    decision_letter: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

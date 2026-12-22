@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from claims_api.db import get_session
-from claims_api.routes import claims
+from claims_api.routes import claims, wordings
 
 app = FastAPI(
     title="Insurance Claims AI Platform API",
@@ -18,6 +18,7 @@ app = FastAPI(
     description="Claims API: claims, the workflow endpoints, audit log and live status.",
 )
 app.include_router(claims.router)
+app.include_router(wordings.router)
 
 
 @app.get("/health/live", tags=["health"])

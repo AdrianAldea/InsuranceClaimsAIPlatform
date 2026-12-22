@@ -91,6 +91,8 @@ class ClaimRead(BaseModel):
     description: str
     amount_claimed: Decimal
     documents: list[str]
+    amount_approved: Decimal | None = None
+    decision_letter: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -158,3 +160,15 @@ class AuditEventRead(BaseModel):
     action: str
     detail: dict[str, Any]
     created_at: datetime
+
+
+class ClauseRead(BaseModel):
+    """One policy clause as the handler reads it, next to the agent's quote."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    clause_no: str
+    title: str
+    kind: str
+    section: str
+    body: str

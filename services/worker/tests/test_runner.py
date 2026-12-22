@@ -108,6 +108,12 @@ def test_claim_survives_worker_restarts(api: TestClient, wordings_loaded: str) -
         work()
         assert work() is False  # queue empty
     assert status(api, claim_id) == "approved"
+    final = api.get(f"/claims/{claim_id}").json()
+    assert final["amount_approved"] == "1400.00"
+    assert "We will pay 1400.00 EUR" in final["decision_letter"]
+    clauses = api.get("/wordings/COMP-2026/clauses").json()
+    assert [c["clause_no"] for c in clauses][:3] == ["1.1", "1.2", "2.1"]
+    assert api.get("/wordings/NOPE/clauses").status_code == 404
 
     actions = [e["action"] for e in api.get(f"/claims/{claim_id}/audit").json()]
     assert actions.index("waiting_question") < actions.index("answered")

@@ -151,7 +151,13 @@ def save_recommendation(conn: psycopg.Connection[Any], claim_id: str, state: Cla
         (
             claim_id,
             version,
-            Jsonb(state.get("coverage", {})),
+            # The wording version goes with the coverage, so the screen can show the clauses.
+            Jsonb(
+                {
+                    **state.get("coverage", {}),
+                    "wording_version": state.get("policy", {}).get("wordingVersion"),
+                }
+            ),
             Jsonb(state.get("fraud", {})),
             Jsonb(state.get("payout")) if state.get("payout") else None,
             Jsonb(review["problems"]),
@@ -203,6 +209,11 @@ def run_job(job: Job, graph: Any, context: WorkflowContext, conn: psycopg.Connec
         version = save_recommendation(conn, job.claim_id, snapshot.values)
         audit(conn, job.claim_id, "worker", "recommendation", {"version": version})
     if not snapshot.next:
+        outcome = snapshot.values.get("outcome", {})
+        conn.execute(
+            "UPDATE claim SET amount_approved = %s, decision_letter = %s WHERE id = %s",
+            (outcome.get("amount"), outcome.get("letter"), job.claim_id),
+        )
         audit(conn, job.claim_id, "worker", "finished", {"status": status})
     set_status(conn, job.claim_id, status)
     conn.commit()
