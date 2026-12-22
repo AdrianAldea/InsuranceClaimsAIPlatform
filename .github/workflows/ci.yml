@@ -155,7 +155,7 @@ jobs:
           name: e2e-results
           path: test-results/
 
-  # The release gate (week 4): one check that passes only when every stage passed. Make
+  # The release gate: one check that passes only when every stage passed. Make
   # it the required status check for main in GitHub's branch protection, so nothing is
   # merged with failing tests, a failing retrieval eval, a broken screen or broken images.
   release-gate:

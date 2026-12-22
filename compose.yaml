@@ -5,9 +5,9 @@
 #   api             FastAPI claims API                    http://localhost:8000/docs
 #   policy-service  .NET 10 MCP server                    http://localhost:5080/mcp
 #   worker          runs the claim workflow (needs a model: Ollama on your PC by default)
-#   web             the claims screen (React)                http://localhost:3000
+#   web             the claims screen (React)            http://localhost:3000
 #
-# Passwords here are for local development only. Real environments use Key Vault.
+# Passwords here are for local development only.
 name: claims-ai
 
 services:
@@ -45,14 +45,11 @@ services:
       dockerfile: services/api/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://claims:claims@db:5432/claims
-      POLICY_SERVICE_URL: http://policy-service:8080/mcp
     ports:
       - "8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
-      policy-service:
-        condition: service_started
 
   policy-service:
     build:
@@ -64,6 +61,7 @@ services:
     build:
       context: .
       dockerfile: services/worker/Dockerfile
+    init: true  # passes "docker compose stop" on to Python, which ignores it as process 1
     environment:
       DATABASE_URL: postgresql://claims:claims@db:5432/claims
       POLICY_SERVICE_URL: http://policy-service:8080/mcp
@@ -78,7 +76,7 @@ services:
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-4000}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
-      # Week 4: the review agent, and optional Langfuse tracing (empty keys: off).
+      # The review agent, and optional Langfuse tracing (empty keys: off).
       REVIEW_AGENT: ${REVIEW_AGENT:-true}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}

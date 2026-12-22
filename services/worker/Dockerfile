@@ -21,5 +21,6 @@ RUN uv sync --frozen --no-dev --package claims-worker
 RUN useradd --create-home app
 USER app
 ENV PATH="/opt/venv/bin:$PATH"
-# Load (or refresh) the policy wordings, then take jobs until stopped.
-CMD ["sh", "-c", "python -m claims_worker.retrieval.loader && python -m claims_worker.runner"]
+# Load (or refresh) the policy wordings, then take jobs until stopped. "exec" puts the worker
+# in the place of the shell, so that it receives the stop signal itself.
+CMD ["sh", "-c", "python -m claims_worker.retrieval.loader && exec python -m claims_worker.runner"]
