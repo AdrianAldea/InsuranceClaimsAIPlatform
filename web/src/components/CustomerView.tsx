@@ -45,7 +45,7 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
       <p className="status-line">{claim.customer_status}</p>
       <p className="quote-box">{claim.description}</p>
       <FileList claimId={claim.id} files={files} />
-      {estimate.length > 0 && <EstimateTable lines={estimate} removed={new Set()} />}
+      {estimate.length > 0 && <EstimateTable lines={estimate} removed={null} />}
 
       {claim.question && (
         <form className="card decision" onSubmit={send}>
