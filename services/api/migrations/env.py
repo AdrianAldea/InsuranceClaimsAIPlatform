@@ -15,7 +15,7 @@ if config.config_file_name is not None:
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 target_metadata = Base.metadata
 
-# LangGraph's checkpointer creates and migrates its own tables (week 3). Alembic must not
+# LangGraph's checkpointer creates and migrates its own tables. Alembic must not
 # see them as "extra tables to drop".
 LANGGRAPH_TABLES = {"checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations"}
 

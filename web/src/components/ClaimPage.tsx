@@ -73,11 +73,21 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
   }, [load]);
   useClaimEvents(id, () => void load());
 
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p>Loading...</p>;
+  if (!data) return error ? <p className="error">{error}</p> : <p>Loading...</p>;
   const { claim, estimate, recommendation, audit, files, runs } = data;
 
-  if (!isStaff(user)) return <CustomerView data={data} onChange={load} />;
+  // A failed refresh is a line above the page, not instead of it: a half-written decision
+  // or answer must not disappear because the API was away for a moment.
+  const refreshError = error && <p className="error">Could not refresh this claim: {error}</p>;
+
+  if (!isStaff(user)) {
+    return (
+      <>
+        {refreshError}
+        <CustomerView data={data} onChange={load} />
+      </>
+    );
+  }
 
   const removed = new Set(
     recommendation?.payout?.removed_line_ids ??
@@ -86,6 +96,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
   );
   return (
     <article>
+      {refreshError}
       <p>
         <a href="#/">← All claims</a>
       </p>

@@ -19,8 +19,4 @@
     <None Update="Data\seed.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="PolicyService.Tests" />
-  </ItemGroup>
-
 </Project>

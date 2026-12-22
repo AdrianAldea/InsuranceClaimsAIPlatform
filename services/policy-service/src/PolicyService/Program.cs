@@ -28,6 +28,3 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 app.MapMcp("/mcp");
 
 app.Run();
-
-// Lets the test project start the app in memory with WebApplicationFactory.
-public partial class Program;

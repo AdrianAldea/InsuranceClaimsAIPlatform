@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { api } from "../api";
+import { words } from "../helpers";
 import type { DocumentType, FileInfo } from "../types";
 
-const KB = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
+const kilobytes = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
 
 // The PDFs uploaded for a claim. Staff open them to check what the agents read.
 export function FileList({ claimId, files }: { claimId: string; files: FileInfo[] }) {
@@ -17,7 +18,7 @@ export function FileList({ claimId, files }: { claimId: string; files: FileInfo[
               {f.file_name}
             </a>{" "}
             <span className="muted">
-              {f.kind.replace("_", " ")}, {f.page_count} page(s), {KB(f.size_bytes)}
+              {words(f.kind)}, {f.page_count} page(s), {kilobytes(f.size_bytes)}
             </span>
           </li>
         ))}
@@ -63,7 +64,7 @@ export function UploadPdf({
         <select value={kind} onChange={(e) => setKind(e.target.value as DocumentType)}>
           {kinds.map((k) => (
             <option key={k} value={k}>
-              {k.replace("_", " ")}
+              {words(k)}
             </option>
           ))}
         </select>

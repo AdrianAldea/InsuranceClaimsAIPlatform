@@ -1,17 +1,23 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
-import type { Claim, EstimateLine, Recommendation, User } from "../types";
+import { toggled, words } from "../helpers";
+import { useAction } from "../hooks";
+import type { Claim, Coverage, EstimateLine, Recommendation, User } from "../types";
 
 const REASONS = ["wrong_clause", "missed_exclusion", "wrong_amount", "missing_fact", "other"];
 
 type Action = "approve" | "change" | "reject";
+const ACTION_LABELS: Record<Action, string> = {
+  approve: "Approve as proposed",
+  change: "Change lines",
+  reject: "Reject",
+};
+type Answer = Pick<Coverage, "answer" | "policy_status">;
+
 // The same rule as the API: approving pays the agents' proposal, so it needs "covered".
 // While the policy was in force a person may correct any other answer with a change (and
 // a reason); a cancelled or unknown policy can only be rejected.
-export function allowedActions(coverage: {
-  answer?: string;
-  policy_status?: string | null;
-}): Action[] {
+export function allowedActions(coverage: Answer): Action[] {
   if (coverage.policy_status !== "active") return ["reject"];
   if (coverage.answer === "covered") return ["approve", "change", "reject"];
   return ["change", "reject"];
@@ -19,10 +25,7 @@ export function allowedActions(coverage: {
 
 // The action selected when the form opens. A claim that is not covered starts on "Reject":
 // a change with no lines ticked pays the claim, so paying it must be a deliberate choice.
-export function defaultAction(coverage: {
-  answer?: string;
-  policy_status?: string | null;
-}): Action {
+export function defaultAction(coverage: Answer): Action {
   return coverage.answer === "not_covered" ? "reject" : allowedActions(coverage)[0];
 }
 
@@ -52,13 +55,10 @@ export function DecisionPanel({
   const [reason, setReason] = useState("");
   const proposed = recommendation.coverage.removed_items?.map((i) => i.line_id) ?? [];
   const [removed, setRemoved] = useState<string[]>(proposed);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
 
   if (user.role !== "handler" && user.role !== "team_lead") {
-    return (
-      <p className="card">Waiting for a {recommendation.decided_by_role.replace("_", " ")}.</p>
-    );
+    return <p className="card">Waiting for a {words(recommendation.decided_by_role)}.</p>;
   }
   if (recommendation.decided_by_role === "team_lead" && user.role !== "team_lead") {
     return <p className="card">This claim is above 5,000 EUR: a team lead decides it.</p>;
@@ -72,11 +72,9 @@ export function DecisionPanel({
     (action === "approve" && unread.length > 0) ||
     (needsReason && (!reasonCode || !reason));
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
+    void run(async () => {
       await api.decide(claim.id, {
         recommendation_version: recommendation.version,
         action,
@@ -84,15 +82,8 @@ export function DecisionPanel({
         ...(action === "change" ? { removed_line_ids: removed } : {}),
       });
       onDone();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
-
-  const toggle = (id: string) =>
-    setRemoved(removed.includes(id) ? removed.filter((r) => r !== id) : [...removed, id]);
 
   return (
     <form className="card decision" onSubmit={submit}>
@@ -108,7 +99,7 @@ export function DecisionPanel({
               checked={action === a}
               onChange={() => setAction(a)}
             />{" "}
-            {a === "approve" ? "Approve as proposed" : a === "change" ? "Change lines" : "Reject"}
+            {ACTION_LABELS[a]}
           </label>
         ))}
       </fieldset>
@@ -121,7 +112,7 @@ export function DecisionPanel({
               <input
                 type="checkbox"
                 checked={removed.includes(line.line_id)}
-                onChange={() => toggle(line.line_id)}
+                onChange={() => setRemoved(toggled(removed, line.line_id))}
               />{" "}
               {line.line_id} {line.description}
             </label>
@@ -137,7 +128,7 @@ export function DecisionPanel({
               <option value="">Choose...</option>
               {REASONS.map((r) => (
                 <option key={r} value={r}>
-                  {r.replace("_", " ")}
+                  {words(r)}
                 </option>
               ))}
             </select>

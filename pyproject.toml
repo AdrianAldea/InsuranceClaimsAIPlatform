@@ -38,9 +38,22 @@ target-version = "py313"
 extend-exclude = ["README.md"]
 
 [tool.ruff.lint]
-# E/F: errors, I: import order, B: likely bugs, UP: modern syntax, S: security, DTZ: naive datetimes
-select = ["E", "F", "I", "B", "UP", "S", "DTZ"]
-ignore = ["S101"]  # assert is how pytest checks things
+select = [
+    "E", "F",  # errors and unused code
+    "I",       # import order
+    "B",       # likely bugs
+    "BLE",     # "except Exception" that hides the error instead of logging it
+    "UP",      # modern syntax
+    "S",       # security
+    "DTZ",     # dates and times without a time zone
+    "C4", "PERF", "PIE", "RET", "SIM",  # simpler and faster ways to write the same thing
+    "LOG",     # correct use of logging
+    "RUF100",  # a "noqa" comment that is no longer needed
+]
+ignore = [
+    "S101",    # assert is how pytest checks things
+    "SIM905",  # "a an and".split() is easier to read than a long list of quoted words
+]
 
 [tool.ruff.lint.isort]
 known-first-party = ["claims_api", "claims_worker"]

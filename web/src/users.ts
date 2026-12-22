@@ -1,5 +1,5 @@
 // Test users for the first release (the plan: "Test users with customer, handler and
-// team-lead roles"). Real sign-in with Microsoft Entra ID replaces this later.
+// team-lead roles"). Real sign-in with Keycloak replaces this in Phase 5.
 import type { User } from "./types";
 
 export const USERS: User[] = [

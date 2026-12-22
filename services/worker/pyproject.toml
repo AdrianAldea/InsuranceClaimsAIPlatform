@@ -1,5 +1,4 @@
-# The agent worker. In week 1 it only holds the payout rules; the LangGraph workflow
-# and the agents arrive in weeks 2 and 3.
+# The agent worker: the LangGraph workflow, the agents, the policy search and the payout rules.
 [project]
 name = "claims-worker"
 version = "0.1.0"
@@ -11,7 +10,6 @@ dependencies = [
     "openai==3.74.1",           # the client under langchain-openai; we read its error types
     "langgraph==1.3.5",         # the claim workflow as a graph with pauses
     "langgraph-checkpoint-postgres==3.3.0",  # saves the graph state in PostgreSQL
-    "pypdf==7.4.2",             # reads text from digital PDF estimates
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "psycopg[binary]==3.3.10",

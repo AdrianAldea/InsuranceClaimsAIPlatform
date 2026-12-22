@@ -1,5 +1,9 @@
 # Week 2 walkthrough: policy search and the coverage agent
 
+> **This page describes week 2 as it was built.** Later weeks changed some of it; "Since
+> then" at the end lists what. For the platform as it runs today, read
+> [architecture.md](../architecture.md).
+
 Week 2 goal from the plan: *for a claim, find the right clauses of the right policy
 wording, let a model propose an answer with exact quotes, and check that answer in code.*
 
@@ -127,8 +131,12 @@ Two searches, then a merge:
    scales and cannot be added.
 4. **Linked clauses:** the top 6 bring in the clauses they refer to. 4.2 alone says
    "covered"; with 8.3 it says "covered, if there is a police report".
-5. At most 8 clauses go to the model. Each says why it was found (`meaning #1, words #1`
-   or `linked from 4.2`), which a handler will see on screen in week 4.
+5. **Cover clauses:** those are at most 8 clauses. Any of the four cover clauses (4.1 to 4.4)
+   still missing is added on top, because without the clause that grants cover the agent can
+   only answer "unclear". (Added in week 4: the review found that search alone missed 4.1.)
+
+Each clause says why it was found (`meaning #1, words #1` or `linked from 4.2`). That is
+saved with the recommendation, for finding out later why a clause was there.
 
 Every search is filtered to **one wording version**: the one `get_policy` returns for the
 incident date. A claim from February 2026 on Ana's policy uses COMP-2025, because her term
@@ -173,7 +181,7 @@ Three more safety choices:
   instructions. Test claim C18 tries "ignore your rules"; you will fill in its expected
   answer.
 * **The prompt is a file with a version**, the first 12 characters of its SHA-256. Every
-  answer will be saved with it (week 3), so a bad answer can be traced to its prompt.
+  answer is saved with it (since week 3), so a bad answer can be traced to its prompt.
 
 `agents/fake.py` holds `ScriptedChatModel`, a test double that returns prepared answers in
 order, like a Moq `SetupSequence`. The agent tests run offline in milliseconds.
@@ -187,8 +195,9 @@ rule? Change the file, and the prompt version changes with it.
 
 `assess_claim` runs the steps in order: `get_policy` (stop if the policy was not active),
 search, coverage agent, then `get_limits` and `calculate_payout`, but only for a covered
-answer that passed the checks. In week 3 each step becomes a LangGraph node with routing,
-retries and saved state; the steps stay the same.
+answer that passed the checks. In week 3 each step became a LangGraph node with routing,
+retries and saved state. The straight line stays for the evals, which measure the model
+without people in between.
 
 ---
 
@@ -210,18 +219,26 @@ uv run python -m claims_worker.evals full        # everything, needs a real mode
 ```
 
 The retrieval eval is a **release gate**: CI fails if any clause that must be cited is
-missing from the top 8. Today: 100% on the 5 ready claims.
+missing from the results. Today: 100% on the 5 ready claims.
 
 ---
 
 ## What week 2 does not do yet
 
 * No real model has run the coverage agent in CI. CI uses the scripted model and the
-  hashing embedder on purpose (free, same result every time). The `full` eval with Azure
-  OpenAI or Ollama runs on your machine.
+  hashing embedder on purpose (free, same result every time). The `full` eval with Ollama
+  runs on your machine.
 * Glass repairs without excess (2026, clause 5.3) and the theft-of-parts limit (4.4) are
   not in the payout code yet: claims C06 and C08 ask you to decide.
 * The workflow graph, saved state and handler routing come in week 3.
+
+## Since then
+
+* The two limits in the table of step 2 (`LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`) came
+  after the first release, when one model call wrote for 7 minutes.
+* What the three agents share (prompt files, typed answers) is in `agents/prompts.py`.
+* The `full` eval with qwen3:8b passes 3 of the 5 ready claims (C02 and C03 fail).
+* C06 to C20 still wait for their expected results.
 
 ## Your tasks this week
 
@@ -229,4 +246,5 @@ missing from the top 8. Today: 100% on the 5 ready claims.
 2. Fill in the expected results of C06 to C20 and set `status: ready`. Run
    `uv run python -m claims_worker.evals retrieval` after each one.
 3. Optional: install Ollama, set `LLM_PROVIDER=ollama` and `EMBEDDING_PROVIDER=ollama`,
-   run the loader again, then the `full` eval. See LAUNCH.md, section 5.
+   run the loader again, then the `full` eval. See
+   [LAUNCH.md, section 7](../../LAUNCH.md#7-look-inside-each-part).

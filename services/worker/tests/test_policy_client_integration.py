@@ -16,6 +16,7 @@ import pytest
 
 from claims_worker import policy_client
 from claims_worker.policy_service import InMemoryPolicyService, McpPolicyService
+from claims_worker.settings import get_settings
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_INTEGRATION") != "1",
@@ -43,7 +44,7 @@ def test_vehicle_check() -> None:
 def test_the_in_memory_stand_in_gives_the_same_answers_as_the_net_service() -> None:
     """Every other worker test uses InMemoryPolicyService. This keeps it honest: if a rule
     changes in PolicyTools.cs only, those tests would go on passing against an old rule."""
-    real = McpPolicyService(policy_client.DEFAULT_URL)
+    real = McpPolicyService(get_settings().policy_service_url)
     stand_in = InMemoryPolicyService(today=datetime.now(UTC).date())
 
     def known(answer: dict[str, Any]) -> dict[str, Any]:
@@ -54,10 +55,7 @@ def test_the_in_memory_stand_in_gives_the_same_answers_as_the_net_service() -> N
     for number in [*stand_in.policies, "POL-0000-0000"]:
         for day in days:
             at = f"{number} on {day}"
-            assert known(real.get_policy(number, day)) == known(stand_in.get_policy(number, day)), (
-                at
-            )
-            assert known(real.get_limits(number, day)) == known(stand_in.get_limits(number, day)), (
-                at
-            )
+            policy, limits = real.get_policy(number, day), real.get_limits(number, day)
+            assert known(policy) == known(stand_in.get_policy(number, day)), at
+            assert known(limits) == known(stand_in.get_limits(number, day)), at
         assert real.get_claim_history(number) == stand_in.get_claim_history(number), number

@@ -1,20 +1,19 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
+import { useAction } from "../hooks";
 import type { Claim } from "../types";
 
 export function SpecialistPanel({ claim, onDone }: { claim: Claim; onDone: () => void }) {
   const [finding, setFinding] = useState<"clear" | "suspicious">("clear");
   const [notes, setNotes] = useState("");
-  const [error, setError] = useState("");
+  const { busy, error, run } = useAction();
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    try {
+    void run(async () => {
       await api.specialist(claim.id, finding, notes);
       onDone();
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    });
   };
 
   return (
@@ -38,7 +37,9 @@ export function SpecialistPanel({ claim, onDone }: { claim: Claim; onDone: () =>
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
       {error && <p className="error">{error}</p>}
-      <button type="submit">Send finding</button>
+      <button type="submit" disabled={busy}>
+        {busy ? "Sending..." : "Send finding"}
+      </button>
     </form>
   );
 }

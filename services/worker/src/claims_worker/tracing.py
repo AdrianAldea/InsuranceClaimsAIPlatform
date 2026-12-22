@@ -116,6 +116,7 @@ def langfuse_handler(settings: WorkerSettings) -> BaseCallbackHandler | None:
     """Langfuse's LangChain handler, or None when Langfuse is not configured."""
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
         return None
+    # Imported only here: loading Langfuse takes time, and most runs do not use it.
     from langfuse import Langfuse
     from langfuse.langchain import CallbackHandler
 

@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Claim, User } from "../types";
+import type { Claim, ClaimStatus, Role, User } from "../types";
 import { isStaff } from "../users";
 import { StatusBadge } from "./StatusBadge";
 
 // Which claims each role works on first.
-const MINE: Record<string, string[]> = {
+const MINE: Record<Role, ClaimStatus[]> = {
+  customer: [],
   handler: ["ready_for_decision", "needs_attention"],
   team_lead: ["ready_for_decision"],
   specialist: ["with_specialist"],
 };
 
 export function ClaimList({ user }: { user: User }) {
-  const [claims, setClaims] = useState<Claim[]>([]);
+  const [claims, setClaims] = useState<Claim[] | null>(null); // null: not loaded yet
   const [error, setError] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
 
@@ -21,7 +22,11 @@ export function ClaimList({ user }: { user: User }) {
     const load = () =>
       api
         .listClaims()
-        .then((all) => !stop && setClaims(all))
+        .then((all) => {
+          if (stop) return;
+          setClaims(all);
+          setError(""); // an earlier try may have failed while the API was away
+        })
         .catch((e: Error) => !stop && setError(e.message));
     load();
     const timer = setInterval(load, 5000); // the list refreshes; a claim page is live
@@ -32,9 +37,10 @@ export function ClaimList({ user }: { user: User }) {
   }, []);
 
   const staff = isStaff(user);
-  let shown = staff ? claims : claims.filter((c) => user.policies?.includes(c.policy_number));
-  if (staff && onlyMine)
-    shown = shown.filter((c) => c.status !== undefined && MINE[user.role]?.includes(c.status));
+  // The API returns only a customer's own claims, so there is nothing to filter for them.
+  const shown = onlyMine
+    ? claims?.filter((c) => c.status && MINE[user.role].includes(c.status))
+    : claims;
 
   return (
     <section>
@@ -56,7 +62,9 @@ export function ClaimList({ user }: { user: User }) {
         )}
       </div>
       {error && <p className="error">Could not load claims: {error}</p>}
-      {shown.length === 0 ? (
+      {!shown ? (
+        !error && <p>Loading...</p>
+      ) : shown.length === 0 ? (
         <p>No claims yet.</p>
       ) : (
         <table>

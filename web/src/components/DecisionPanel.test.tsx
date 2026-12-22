@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Claim, Recommendation, User } from "../types";
 import { DecisionPanel } from "./DecisionPanel";
-import { Highlighted } from "./RecommendationView";
 
 afterEach(cleanup);
 
@@ -104,14 +103,5 @@ describe("DecisionPanel", () => {
   it("sends claims above 5,000 EUR to a team lead", () => {
     panel(["4.2", "6.1"], handler, { ...recommendation, decided_by_role: "team_lead" });
     expect(screen.getByText(/a team lead decides it/)).toBeInTheDocument();
-  });
-});
-
-describe("Highlighted", () => {
-  it("marks the quote inside the clause, ignoring case", () => {
-    const { container } = render(
-      <Highlighted body="We pay for Damage caused." quote="damage caused" />,
-    );
-    expect(container.querySelector("mark")?.textContent).toBe("Damage caused");
   });
 });

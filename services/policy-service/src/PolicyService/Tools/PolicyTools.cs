@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using ModelContextProtocol.Server;
 using PolicyService.Domain;
 
@@ -126,13 +127,13 @@ public sealed class PolicyTools(IPolicyStore store, TimeProvider clock)
             return new VehicleCheck(policyNumber, false, "unknown policy");
         }
 
-        return InMemoryPolicyStore.Normalise(policy.Registration) == InMemoryPolicyStore.Normalise(registration)
+        return RegistrationNumber.AreSame(policy.Registration, registration)
             ? new VehicleCheck(policy.Number, true, "registration matches the insured car")
             : new VehicleCheck(policy.Number, false, "registration does not match the insured car");
     }
 
     private static string Money(decimal amount) =>
-        amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        amount.ToString("0.00", CultureInfo.InvariantCulture);
 
     private static PolicyTerm? TermOn(Policy policy, DateOnly date) =>
         policy.Terms.FirstOrDefault(t => t.Start <= date && date <= t.End);

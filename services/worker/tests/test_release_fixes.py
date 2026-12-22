@@ -11,12 +11,17 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from test_runner import STAFF, api, new_claim, no_retry_wait, status, worker_process
-from workflow_helpers import COVERED, COVERED_NO_REMOVALS, intake_answer
+from workflow_helpers import (
+    COVERED,
+    COVERED_NO_REMOVALS,
+    STAFF,
+    intake_answer,
+    new_claim,
+    status,
+    worker_process,
+)
 
 from claims_worker import runner
-
-__all__ = ["api", "no_retry_wait"]  # pytest fixtures used below
 
 ANSWER = {"text": "Police report attached.", "documents": ["police_report"]}
 DOWN = ConnectionError("model unavailable")
@@ -35,7 +40,7 @@ def to_decision(api: TestClient, url: str, coverage: dict[str, Any]) -> str:
     return claim_id
 
 
-def test_1_a_failed_claim_waits_between_attempts_and_staff_can_run_it_again(
+def test_a_failed_claim_waits_between_attempts_and_staff_can_run_it_again(
     api: TestClient, wordings_loaded: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     claim_id = new_claim(api)
@@ -59,7 +64,7 @@ def test_1_a_failed_claim_waits_between_attempts_and_staff_can_run_it_again(
     assert status(api, claim_id) == "waiting_for_customer"
 
 
-def test_2_not_covered_can_be_corrected_but_not_approved(
+def test_not_covered_can_be_corrected_but_not_approved(
     api: TestClient, wordings_loaded: str
 ) -> None:
     claim_id = to_decision(api, wordings_loaded, NOT_COVERED)
@@ -71,7 +76,7 @@ def test_2_not_covered_can_be_corrected_but_not_approved(
     assert api.post(url, json=change, headers=STAFF).status_code == 202
 
 
-def test_2_a_cancelled_policy_can_only_be_rejected(api: TestClient, wordings_loaded: str) -> None:
+def test_a_cancelled_policy_can_only_be_rejected(api: TestClient, wordings_loaded: str) -> None:
     radu = {"Authorization": "Bearer dev-radu.ilie"}
     body = {
         "policy_number": "POL-2025-0009",
@@ -93,7 +98,7 @@ def test_2_a_cancelled_policy_can_only_be_rejected(api: TestClient, wordings_loa
         assert api.post(url, json=body2, headers=STAFF).status_code == 409
 
 
-def test_2_unclear_can_be_changed_but_not_approved(api: TestClient, wordings_loaded: str) -> None:
+def test_unclear_can_be_changed_but_not_approved(api: TestClient, wordings_loaded: str) -> None:
     claim_id = to_decision(api, wordings_loaded, UNCLEAR)
     url = f"/claims/{claim_id}/decision"
     approve = {"recommendation_version": 1, "action": "approve"}
@@ -102,7 +107,7 @@ def test_2_unclear_can_be_changed_but_not_approved(api: TestClient, wordings_loa
     assert api.post(url, json=change, headers=STAFF).status_code == 202
 
 
-def test_5_jobs_left_running_by_a_stopped_worker_run_again_at_start(
+def test_jobs_left_running_by_a_stopped_worker_run_again_at_start(
     api: TestClient, wordings_loaded: str
 ) -> None:
     claim_id = new_claim(api)
@@ -117,7 +122,7 @@ def test_5_jobs_left_running_by_a_stopped_worker_run_again_at_start(
     assert status(api, claim_id) == "waiting_for_customer"
 
 
-def test_9_an_answer_is_only_given_to_its_own_pause(api: TestClient, wordings_loaded: str) -> None:
+def test_an_answer_is_only_given_to_its_own_pause(api: TestClient, wordings_loaded: str) -> None:
     claim_id = new_claim(api)
     with worker_process(wordings_loaded, [intake_answer()]) as work:
         work()  # waiting for the customer's answer
@@ -134,11 +139,11 @@ def test_9_an_answer_is_only_given_to_its_own_pause(api: TestClient, wordings_lo
     assert api.get(f"/claims/{claim_id}").json()["question"] == ["police_report"]
 
 
-def test_9_a_retried_answer_does_not_answer_the_second_question(
+def test_a_retried_answer_does_not_answer_the_second_question(
     api: TestClient, wordings_loaded: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Re-check finding C: same kind of pause (a second question), so the pause type alone
-    # is not enough; the pause's id is.
+    # The same kind of pause twice (a second question): the pause's type is not enough to
+    # tell them apart, its id is.
     claim_id = new_claim(api)
     with worker_process(wordings_loaded, [intake_answer()]) as work:
         work()  # first question
@@ -163,7 +168,7 @@ def test_9_a_retried_answer_does_not_answer_the_second_question(
     assert actions.count("answered") == 1
 
 
-def test_9_a_failure_while_saving_the_result_does_not_repeat_steps(
+def test_a_failure_while_saving_the_result_does_not_repeat_steps(
     api: TestClient, wordings_loaded: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     claim_id = new_claim(api)
@@ -190,7 +195,7 @@ def test_9_a_failure_while_saving_the_result_does_not_repeat_steps(
     assert actions.count("coverage") == 1
 
 
-def test_10_the_specialist_and_the_handler_see_the_fraud_review(
+def test_the_specialist_and_the_handler_see_the_fraud_review(
     api: TestClient, wordings_loaded: str
 ) -> None:
     elena = {"Authorization": "Bearer dev-elena"}

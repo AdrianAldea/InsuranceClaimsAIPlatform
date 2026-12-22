@@ -19,8 +19,7 @@ import pytest
 from langchain_openai import AzureChatOpenAI
 from openai import APIConnectionError, APITimeoutError, LengthFinishReasonError
 from openai.types.chat import ChatCompletion
-from test_review import problems, reviewed_run
-from workflow_helpers import COVERED, claim, intake_answer
+from workflow_helpers import COVERED, claim, intake_answer, problems, reviewed_run
 
 from claims_worker.agents.review import ReviewResult
 from claims_worker.llm import describe_failure, get_chat_model
@@ -80,14 +79,14 @@ def ollama() -> Iterator[FakeOllama]:
     fake.server.server_close()
 
 
-def ask(url: str, **limits: Any) -> Any:
+def ask_ollama(url: str, **limits: Any) -> Any:
     settings = WorkerSettings(llm_provider="ollama", ollama_base_url=url, **limits)
     return get_chat_model(settings).with_structured_output(ReviewResult).invoke("Review this.")
 
 
 def test_ollama_is_told_to_stop_at_the_output_limit(ollama: FakeOllama) -> None:
     with pytest.raises(LengthFinishReasonError):  # half an answer is an error, not an answer
-        ask(ollama.url)
+        ask_ollama(ollama.url)
     assert ollama.requests[0]["max_completion_tokens"] == 4000
 
 
@@ -95,7 +94,7 @@ def test_a_slow_call_is_stopped_and_not_sent_again(ollama: FakeOllama) -> None:
     ollama.delay = 1.0
     started = time.perf_counter()
     with pytest.raises(APITimeoutError):
-        ask(ollama.url, llm_timeout_seconds=0.2)
+        ask_ollama(ollama.url, llm_timeout_seconds=0.2)
     assert time.perf_counter() - started < 0.9
     assert len(ollama.requests) == 1  # the client's own retries would triple the wait
 

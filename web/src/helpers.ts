@@ -1,0 +1,20 @@
+// Small functions that more than one component needs.
+
+// "police_report" from the API becomes "police report" on the screen.
+export const words = (code: string) => code.replaceAll("_", " ");
+
+// A ticked box adds the item to the list; ticking it again takes it out.
+export const toggled = <T>(list: T[], item: T): T[] =>
+  list.includes(item) ? list.filter((other) => other !== item) : [...list, item];
+
+// "661,16" is read as 661.16.
+export const amount = (typed: string) => typed.trim().replace(",", ".");
+export const isAmount = (typed: string) => /^\d+(\.\d{1,2})?$/.test(amount(typed));
+
+// Money is added in whole cents, so 0.1 + 0.2 never becomes 0.30000000000000004.
+export function cents(value: string): number {
+  const [whole, frac = ""] = value.split(".");
+  return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+}
+export const euros = (value: number) =>
+  `${Math.floor(value / 100)}.${String(value % 100).padStart(2, "0")}`;

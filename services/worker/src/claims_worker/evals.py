@@ -29,13 +29,13 @@ import yaml
 
 from claims_worker.agents.coverage import ClaimFacts
 from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
-from claims_worker.pipeline import assess_claim, find_clauses
+from claims_worker.pipeline import ClaimAssessment, assess_claim, find_clauses
 from claims_worker.rules.payout import EstimateLine
 from claims_worker.settings import get_settings
 
 CLAIMS_DIR = Path(__file__).resolve().parents[4] / "evals" / "claims"
-# Share of the expected clauses that search must return in its top 8, over all ready
-# claims. 1.0 means every one; the plan's gate for the first release.
+# Share of the expected clauses that search must return, over all ready claims. 1.0 means
+# every one; the plan's gate for the first release.
 RETRIEVAL_GATE = 1.0
 
 
@@ -120,7 +120,7 @@ async def run_full(claims: list[EvalClaim]) -> bool:
                 claim.facts,
                 settings.policy_service_url,
             )
-            problems = compare(claim.expected, assessment.wording_version, assessment)
+            problems = compare(claim.expected, assessment)
             passed += not problems
             print(f"{claim.id} {'PASS' if not problems else 'FAIL'}  {claim.title}")
             for problem in problems:
@@ -129,8 +129,10 @@ async def run_full(claims: list[EvalClaim]) -> bool:
     return passed == len(claims)
 
 
-def compare(expected: dict[str, Any], wording: str | None, assessment: Any) -> list[str]:
+def compare(expected: dict[str, Any], assessment: ClaimAssessment) -> list[str]:
+    """Every difference between the expected result and the real one; empty means a pass."""
     problems: list[str] = []
+    wording = assessment.wording_version
     if wording != expected["wording_version"]:
         problems.append(f"wording {wording}, expected {expected['wording_version']}")
     coverage = assessment.coverage

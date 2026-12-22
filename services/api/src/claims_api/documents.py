@@ -1,7 +1,7 @@
 """Reading uploaded PDFs: checks first, then text with pypdf, then estimate lines.
 
 First release: *digital* PDFs only (text you can select). A scanned PDF has no text layer;
-it is refused with a clear message, and Azure Document Intelligence reads scans later.
+it is refused with a clear message. Docling reads scans later (Phase 3).
 
 The repair estimate format is the invented garage's (see data/samples/): one line per row,
 ``L1  Replace rear bumper  661.16  138.84``, then ``Total  <net>  <vat>  <gross>``. The
@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import re
 from dataclasses import dataclass
 from decimal import Decimal
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
+
+logger = logging.getLogger(__name__)
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_PAGES = 20
@@ -52,19 +54,30 @@ def read_pdf(content: bytes) -> PdfText:
     if not content.startswith(b"%PDF-"):
         raise DocumentError("only PDF files are accepted")
     try:
-        reader = PdfReader(io.BytesIO(content))
-        if reader.is_encrypted:
-            raise DocumentError("password-protected PDFs are not accepted")
-        if len(reader.pages) > MAX_PAGES:
-            raise DocumentError(f"the PDF has more than {MAX_PAGES} pages")
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
-        # Some PDFs carry NUL characters; PostgreSQL text cannot store them.
-        text = text.replace("\x00", "")
-    except PdfReadError as error:
+        pages, text = _extract_text(content)
+    except DocumentError:
+        raise
+    except Exception as error:
+        # A damaged file makes pypdf fail in many ways (PdfReadError, but also TypeError or
+        # AssertionError). Whatever the reason, the file is the problem, not the server.
+        logger.warning("pypdf could not read an upload: %r", error)
         raise DocumentError("the PDF could not be read") from error
     if not text.strip():
         raise DocumentError("no text found: scanned PDFs are not supported yet")
-    return PdfText(len(reader.pages), text, hashlib.sha256(content).hexdigest())
+    return PdfText(pages, text, hashlib.sha256(content).hexdigest())
+
+
+def _extract_text(content: bytes) -> tuple[int, str]:
+    """The number of pages and the text of all of them."""
+    reader = PdfReader(io.BytesIO(content))
+    if reader.is_encrypted:
+        raise DocumentError("password-protected PDFs are not accepted")
+    pages = len(reader.pages)
+    if pages > MAX_PAGES:
+        raise DocumentError(f"the PDF has more than {MAX_PAGES} pages")
+    text = "\n".join(page.extract_text() for page in reader.pages)
+    # Some PDFs carry NUL characters; PostgreSQL text cannot store them.
+    return pages, text.replace("\x00", "")
 
 
 def parse_estimate(text: str) -> list[ParsedLine]:

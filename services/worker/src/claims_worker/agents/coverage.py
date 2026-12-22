@@ -17,22 +17,20 @@ How it stays safe to use:
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from claims_worker.agents.prompts import ask, load_prompt
 from claims_worker.retrieval.search import SearchHit
 from claims_worker.rules.payout import EstimateLine
 
-PROMPT_FILE = Path(__file__).resolve().parent.parent / "prompts" / "coverage.md"
 MIN_QUOTE_WORDS = 6
 MAX_EXPLANATION = 800
 
@@ -76,13 +74,7 @@ class CoverageAssessment:
     problems: tuple[str, ...]
     attempts: int
     prompt_version: str
-    clauses: tuple[SearchHit, ...] = field(default=())
-
-
-def prompt_version(text: str | None = None) -> str:
-    """First 12 hex digits of the prompt's SHA-256, like a short git commit id."""
-    data = (text if text is not None else PROMPT_FILE.read_text(encoding="utf-8")).encode()
-    return hashlib.sha256(data).hexdigest()[:12]
+    clauses: tuple[SearchHit, ...] = ()
 
 
 def assess_coverage(
@@ -95,38 +87,39 @@ def assess_coverage(
 
     ``feedback`` holds problems a reviewer found in an earlier answer (the recheck step).
     """
-    system = PROMPT_FILE.read_text(encoding="utf-8")
-    structured = model.with_structured_output(CoverageResult)
+    prompt = load_prompt("coverage")
     messages: list[BaseMessage] = [
-        SystemMessage(system),
+        SystemMessage(prompt.text),
         HumanMessage(build_claim_message(claim, clauses)),
     ]
     if feedback:
-        listed = "\n".join(f"- {f}" for f in feedback)
-        messages.append(HumanMessage(f"A reviewer found problems in an earlier answer:\n{listed}"))
+        messages.append(
+            HumanMessage(f"A reviewer found problems in an earlier answer:\n{_bullets(feedback)}")
+        )
 
-    problems: list[str] = []
-    result: CoverageResult | None = None
-    for attempt in (1, 2):
-        raw = structured.invoke(messages)
-        result = raw if isinstance(raw, CoverageResult) else CoverageResult.model_validate(raw)
-        problems = check_result(result, clauses, claim.lines)
-        if not problems:
-            return CoverageAssessment(
-                result, True, (), attempt, prompt_version(system), tuple(clauses)
+    attempts = 1
+    result = ask(model, CoverageResult, messages)
+    problems = check_result(result, clauses, claim.lines)
+    if problems:
+        attempts = 2
+        messages.append(
+            HumanMessage(
+                f"Your answer failed these checks. Fix them and answer again:\n{_bullets(problems)}"
             )
-        messages.append(HumanMessage(_retry_message(problems)))
-
-    assert result is not None
-    # Two failed attempts: keep the model's text for the handler, but do not trust it.
-    unclear = result.model_copy(
-        update={
-            "answer": "unclear",
-            "missing_information": [*result.missing_information, "Handler review: checks failed"],
-        }
-    )
+        )
+        result = ask(model, CoverageResult, messages)
+        problems = check_result(result, clauses, claim.lines)
+    if problems:
+        # Two failed attempts: keep the model's text for the handler, but do not trust it.
+        missing = [*result.missing_information, "Handler review: checks failed"]
+        result = result.model_copy(update={"answer": "unclear", "missing_information": missing})
     return CoverageAssessment(
-        unclear, False, tuple(problems), 2, prompt_version(system), tuple(clauses)
+        result=result,
+        passed_checks=not problems,
+        problems=tuple(problems),
+        attempts=attempts,
+        prompt_version=prompt.version,
+        clauses=tuple(clauses),
     )
 
 
@@ -185,6 +178,5 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower().rstrip(".")
 
 
-def _retry_message(problems: list[str]) -> str:
-    listed = "\n".join(f"- {p}" for p in problems)
-    return f"Your answer failed these checks. Fix them and answer again:\n{listed}"
+def _bullets(items: Sequence[str]) -> str:
+    return "\n".join(f"- {item}" for item in items)

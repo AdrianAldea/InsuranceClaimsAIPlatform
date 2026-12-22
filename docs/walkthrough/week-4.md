@@ -1,15 +1,19 @@
 # Week 4 walkthrough: the first release
 
+> **This page describes week 4 as it was built.** Later weeks changed some of it; "Since
+> then" at the end lists what. For the platform as it runs today, read
+> [architecture.md](../architecture.md).
+
 Week 4 goal from the plan: *a person can use it end to end, on a screen, with sign-in, PDF
-documents, a second opinion from a model, and a record of every model call.* Azure is
-left for later (Phase 5): everything runs on your PC with Docker and Ollama.
+documents, a second opinion from a model, and a record of every model call.* Everything runs
+on your PC with Docker and Ollama; the project does not need Azure.
 
 | Part | Where | Proved by |
 | --- | --- | --- |
 | Decision letter and approved amount on the claim | `runner.py`, migration `0004` | `test_runner.py::test_claim_survives_worker_restarts` |
 | Claims screen (React) | `web/` | `DecisionPanel.test.tsx`, a browser click-through |
 | Test-user sign-in | `claims_api/auth.py` | `test_workflow_api.py::test_who_may_do_what` |
-| PDF upload | `claims_api/documents.py`, `routes/claims.py` | `test_pdf_estimate_replaces_the_lines`, `test_bad_files_are_refused_with_a_reason` |
+| PDF upload | `claims_api/documents.py`, `routes/files.py` | `test_pdf_estimate_replaces_the_lines`, `test_bad_files_are_refused_with_a_reason` |
 | Review agent | `agents/review.py`, `prompts/review.md`, `workflow/nodes.py` | `test_review.py` |
 | Model-call records, Langfuse | `tracing.py`, migration `0005` | `test_runner.py` (agent-runs asserts) |
 | Release gate | `.github/workflows/ci.yml` (`release-gate` job) | CI |
@@ -62,9 +66,9 @@ not held back). No Node.js is needed on your PC.
 | .NET idea | Here |
 | --- | --- |
 | Razor component | A function that returns JSX (`components/*.tsx`) |
-| `HttpClient` wrapper | `api.ts` |
+| Typed `HttpClient` | `api.ts` |
 | SignalR | Server-Sent Events: `hooks.ts` (`EventSource`) and `GET /claims/{id}/events` |
-| xUnit + bUnit | vitest + Testing Library (`DecisionPanel.test.tsx`) |
+| xUnit + bUnit | vitest + Testing Library (`*.test.tsx`) |
 
 Rules from the plan that the screen enforces:
 
@@ -79,12 +83,12 @@ Rules from the plan that the screen enforces:
 
 ## Step 3. Test-user sign-in (`claims_api/auth.py`)
 
-Real sign-in (Microsoft Entra ID) is a later phase. Until then, test users with fixed
+Real sign-in (Keycloak) comes in Phase 5. Until then, test users with fixed
 tokens: `Authorization: Bearer dev-ana`. The point is that **the API checks the role**,
 not the screen. A screen can be bypassed with PowerShell; the API cannot.
 
 ```python
-Decider = Annotated[User, Depends(require("handler", "team_lead"))]
+Decider = Annotated[User, Depends(require("handler", "team_lead"))]  # auth.py
 
 @router.post("/{claim_id}/decision")
 def decide(claim_id: uuid.UUID, body: DecisionIn, user: Decider, ...):
@@ -115,7 +119,8 @@ What changed because of it:
 1. At most 5 MB (read with a limit, so a 2 GB upload is never loaded whole).
 2. Starts with `%PDF-`: the content decides, not the file name or the browser's type.
 3. Not encrypted, at most 20 pages.
-4. Has text. A scanned PDF has none and is refused with a clear message (OCR is Phase 3).
+4. Has text. A scanned PDF has none and is refused with a clear message (OCR is Phase 3). So is a
+   damaged PDF.
 5. For a repair estimate: lines like `L1 Replace rear bumper 661.16 138.84` and a `Total`
    line; **the lines must add up to the total**, or the upload is refused.
 6. The same file twice (same SHA-256) is refused with 409.
@@ -125,7 +130,7 @@ claimed. That is why migration `0005` lets a draft have `0.00` until its PDF arr
 `submit` refuses a claim with no amount.
 
 The file itself is stored in PostgreSQL (`claim_file.content`) for now: one database to
-back up. Blob Storage replaces it with Azure in Phase 5.
+back up. In Phase 3 the files move to a Docker volume.
 
 **Review:** open `data/samples/simple_pdf.py`: a PDF is just text objects and offsets.
 Then change one amount in `make_samples.py`, run it, and upload: the total check refuses it.
@@ -145,8 +150,8 @@ The `review` step now has two parts:
    * `other`: shown to the handler, no recheck.
 
 It is advice, never a gate: if the model fails, the problem `Not reviewed by the model` is
-added with the reason in plain words, and the claim continues. It only runs when a model wrote the assessment (not for
-an inactive policy). Switch it off with `REVIEW_AGENT=false`.
+added with the reason in plain words, and the claim continues. It only runs when a model wrote
+the assessment (not for an inactive policy). Switch it off with `REVIEW_AGENT=false`.
 
 **Why a second model at all?** Code can check that a quote exists; it cannot check that the
 quote *means* what the explanation says. This is the plan's "reviewer" pattern (an LLM
@@ -179,15 +184,23 @@ comparing runs.
 ## Step 7. The release gate (CI)
 
 The `release-gate` job needs every other job (Python with the retrieval eval, .NET, web,
-the Python-to-.NET MCP test, Docker images) and fails if any did not pass. Make it the one
+the Python-to-.NET MCP test, Docker images, the browser tests) and fails if any did not pass. Make it the one
 required check for `main` in GitHub: *Settings → Branches → Add rule → Require status checks
 → Release gate*. Then nothing merges red.
 
 ---
 
+## Since then
+
+* `routes/claims.py` had grown to 560 lines and is now four files: `claims.py`, `files.py`,
+  `workflow.py` and `events.py`.
+* Browser tests click through the whole platform ([testing.md](../testing.md)).
+* A claim that is not covered opens on *Reject*, so that paying it is a deliberate choice.
+* Every model call has a time limit and an output limit.
+
 ## What is left after the first release
 
-See the plan's section *AI features: built and planned*. Next in line: OCR for scanned
-PDFs, deadlines and reminders, reranking and query rewriting (Phase 4), Azure (Phase 5).
+See the plan's section *AI features: built and planned*. Next in line: OCR for scanned PDFs,
+deadlines and reminders (Phase 3), then reranking and query rewriting (Phase 4).
 The model evals with qwen3:8b pass 3 of 5; C02 and C03 are model mistakes to work on with
 better prompts or a bigger model.

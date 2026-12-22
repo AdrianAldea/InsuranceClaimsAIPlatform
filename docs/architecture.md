@@ -264,8 +264,8 @@ Customers, policies and past claims belong to the .NET policy service. It reads 
 | The model or the policy service, for a moment | The step is tried once more |
 | It keeps failing | The job is tried 3 times in all, waiting 30 s and then 60 s. Then the claim is `needs_attention` and a person can press *Run again* |
 | The worker stops in the middle of a claim | On restart it continues from the last finished step |
-| The API is away for a moment, such as during a restart | An open claim page keeps asking every 3 seconds, then its live updates continue |
-| The fraud check | The claim continues with "no score", shown to the handler |
+| The API is away for a moment, such as during a restart | An open claim page keeps asking every 3 seconds, then its live updates continue. What someone was typing stays |
+| The fraud check | The claim continues with "no score", shown to the handler. The technical error is in the worker's log |
 | A model call that does not end | It is stopped after 120 s or 4,000 output tokens (`LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`) and counts as failed. Without this, one call held up every claim for 7 minutes |
 | The review agent | The claim continues with "Not reviewed by the model" and the reason in plain words, shown to the handler. The technical error is in the *Model calls* table and the worker's log |
 | The same answer or decision arrives twice | It belongs to one pause of the workflow and is used once |
@@ -297,6 +297,9 @@ Customers, policies and past claims belong to the .NET policy service. It reads 
 | Job table, saved workflow state and audit log | [0005](decisions/0005-job-table-checkpointer-audit.md) |
 
 ## Folder map
+
+To find a file, start at the `__init__.py` of `claims_api` and `claims_worker`: each lists what
+its files are for.
 
 | Folder | What it holds | Explained in |
 | --- | --- | --- |

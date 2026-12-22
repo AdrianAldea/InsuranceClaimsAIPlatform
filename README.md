@@ -1,6 +1,6 @@
 # Insurance claims AI platform
 
-> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. The [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md), [week 3](docs/walkthrough/week-3.md) and [week 4](docs/walkthrough/week-4.md) walkthroughs explain the code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
+> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. The [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md), [week 3](docs/walkthrough/week-3.md) and [week 4](docs/walkthrough/week-4.md) walkthroughs explain the code step by step, [docs/architecture.md](docs/architecture.md) has the diagrams, and [docs/testing.md](docs/testing.md) explains the tests. The rest of this page is the project plan.
 
 Dec 22, 2026 · Adrian ALDEA
 
@@ -10,7 +10,7 @@ The platform takes a car insurance claim from the first report to a payout recom
 
 AI agents read the documents and photos, check the policy wording, assess fraud risk and review the result. A model may propose which repair lines to exclude, each tied to a policy clause, but every amount is calculated by ordinary code, never by a language model.
 
-**First release in one month (17 January 2027):** text and PDF claims go through the agents with saved state, the .NET MCP policy service, date-aware RAG with exact quotes, payout in code, a handler screen and a 20-claim release gate. The stages below then expand it.
+**First release in one month (17 January 2027):** text and PDF claims go through the agents with saved state, the .NET MCP policy service, date-aware RAG with exact quotes, payout in code, a handler screen and a 20-claim release gate. The code was finished on 22 December 2026; the status under the four-week table lists what is still open. The stages below then expand it.
 
 - **Version 1 (week 7):** a claim entered as text goes through the agents. The handler sees the policy clauses behind the recommendation, then approves or rejects it.
 - **Full version (week 14):** adds photos, scanned documents, the fraud model, and automatic quality tests, all running locally.
@@ -30,20 +30,20 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 
 | Feature | How it works here | Where to look |
 | --- | --- | --- |
-| RAG over policy wordings | Each clause is one chunk with a context header. Search returns up to 8 clauses and adds the clauses they refer to. | `retrieval/` |
+| RAG over policy wordings | Each clause is one chunk with a context header. Search returns up to 8 clauses, including the clauses they refer to, and always adds the cover clauses. | `retrieval/` |
 | Hybrid search | Meaning and word results are merged by rank, using only the wording version valid on the incident date | `retrieval/search.py` |
 | MCP | The worker calls four read-only tools on the .NET policy service and gets typed results | `policy_client.py`, `services/policy-service/` |
-| Multi-agent orchestration | A LangGraph workflow runs two specialised agents, intake and coverage, with fixed routing | `workflow/graph.py` |
+| Multi-agent orchestration | A LangGraph workflow runs three specialised agents (intake, coverage and review) with fixed routing | `workflow/graph.py` |
 | Human in the loop | A claim pauses for the customer, a fraud specialist or a handler, and resumes days later | `workflow/nodes.py` |
 | Durable workflow | State is saved in PostgreSQL after every step, so a claim survives a restart | `runner.py` |
-| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage | `agents/` |
+| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, a list of problems from review | `agents/` |
 | Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
 | Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
 | Rules plus model | Code calculates the payout and the fraud score. The coverage model never sees amounts. | `rules/` |
 | Evaluations | Test claims with expected results. Search runs in CI on every push; the full run needs a real model. | `evals.py`, `evals/claims/` |
 | Swappable models | Ollama or Azure OpenAI, chosen by a setting; tests use scripted answers | `llm.py` |
 | Audit log and prompt versions | An append-only log records each step, and each coverage answer stores the version of its prompt | `runner.py`, `prompts/` |
-| Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
+| Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses it quotes and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
 | Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse traces when its keys are set. | tracing.py, runner.py |
 | Document reading | Digital PDF estimates are read into lines with pypdf and checked against their total before the agents see them | services/api/src/claims\_api/documents.py |
 
@@ -58,11 +58,11 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Agent to agent (A2A) | A fraud agent in .NET with Microsoft Agent Framework, called from the Python worker. The rule score stays as the fallback. | Phase 9 | A referred claim gets its fraud findings through A2A and still finishes when that agent is down |
 | Reviewer eval and cost | Test claims with planted errors for the review agent, and a price per model so each agent\_run row has a cost | Phase 3 | The reviewer catches at least 9 of 10 planted errors; one claim shows its total cost |
 
-Digital PDF estimates are read as text since week 4, which needs no vision model. The [types of RAG](#m1jdja0m5w2.60216) table lists every search method and its stage.
+Digital PDF estimates are read as text since week 4, which needs no vision model. The [types of RAG](#types-of-rag) table lists every search method and its stage.
 
 ### Everything runs locally, without Azure
 
-Every AI feature is built and tested on one PC with Docker and Ollama. Azure is an [optional last part](#m1jdja0m5w2.90253), and nothing else in the plan depends on it. The features in the Built table already run this way; these are the local tools for the rest.
+Every AI feature is built and tested on one PC with Docker and Ollama. Azure is an [optional last part](#optional-azure-edition), and nothing else in the plan depends on it. The features in the Built table already run this way; these are the local tools for the rest.
 
 | Need | Local tool | Azure service it replaces |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ Every AI feature is built and tested on one PC with Docker and Ollama. Azure is 
 
 The tools are proposals until each is tried on the test claims. A2A, AG-UI, reranking, GraphRAG and the copilot never needed Azure. The cost of staying local is accuracy: small models make more mistakes, so the full test run decides whether a larger local model is needed.
 
-**In an interview,** call the orchestration “a LangGraph workflow with two specialised agents and fixed routing”. The agents do not choose the next step, which keeps claims predictable and easy to audit.
+**In an interview,** call the orchestration “a LangGraph workflow with three specialised agents and fixed routing”. The agents do not choose the next step, which keeps claims predictable and easy to audit.
 
 ## Scope and users
 
@@ -166,14 +166,14 @@ Five rules keep the design simple:
 - **Models are behind one interface.** Ollama runs every model step, including vision and the release gate. Using a cloud model instead is a setting, not a code change.
 - **Code decides anything that can be calculated.** Models only read language and images, and explain.
 - **Agents cannot write business data.** They return typed results, and the worker validates and stores them.
-- **Every message can arrive twice.** The worker uses the claim ID and step name to ignore repeats.
+- **Every message can arrive twice.** Each answer names the pause it belongs to, so the worker ignores a repeat.
 - **Version 1 starts smaller.** It uses a PostgreSQL job table instead of a message broker, and reads text and digital PDFs. Scans and photos follow in Phase 3.
 
 **Who owns which data.** The .NET policy service owns customers, policies, policy terms and claim history. The Python side owns claims, files, extracted facts, estimate lines, agent runs, recommendations and decisions. Each side writes only its own tables.
 
-**Service-to-service access.** The worker calls the MCP server with a shared development token, which Phase 5 replaces with a Keycloak service token. The MCP server checks the caller and the claim’s customer on every call.
+**Service-to-service access.** Today the policy service answers any caller, so its port must stay on the PC. Phase 5 adds a Keycloak service token, and the MCP server then checks the caller and the claim’s customer on every call.
 
-**Model limits.** Model calls retry 429 and 5xx answers with backoff (tenacity), respecting the retry-after header, and each worker caps how many model calls run at once. If the model stays unavailable, the claim moves to Needs attention instead of failing silently.
+**Model limits.** Each model call stops after 120 seconds or 4,000 output tokens. A failed step is tried once more, and a failed job runs up to three times, with waits of 30 and 60 seconds. If the model stays unavailable, the claim moves to Needs attention instead of failing silently.
 
 ## Tools and technologies
 
@@ -254,7 +254,7 @@ The project uses the AI patterns that teams were adopting in late 2026, but each
 
 - **Ports and adapters:** models, queue, file storage and policy service each sit behind an interface, so Ollama, Azure OpenAI, the job table and Service Bus are swappable settings.
 - **Transactional outbox:** a status change and the message that starts the next step are written in one database transaction, then a relay publishes the message. No message is lost or sent for a change that rolled back.
-- **Idempotent consumer:** the worker ignores a repeated claim ID and step name.
+- **Idempotent consumer:** the worker ignores an answer to a pause that is already over.
 - **Append-only audit log with a read model:** `audit_event` is never changed, and the handler screen reads a separate view built from it (a light form of CQRS).
 - **Optimistic concurrency:** decisions carry the recommendation version and return 409 if it changed.
 - **Strategy:** payout rules per cover type (collision, glass, theft of parts) are separate classes behind one function.
@@ -275,7 +275,7 @@ The core patterns add about 12 hours. They are placed in Phases 1 to 4, and the 
 
 ## Agents and orchestration
 
-The design has three agents: intake, coverage and review. All three use a model; review runs code checks first, then the model reviewer. The fraud step scores risk with a plain machine learning model, not a language model, and plain code handles money and records. The order is fixed in a graph, so agents cannot skip a step.
+The design has three agents: intake, coverage and review. All three use a model; review runs code checks first, then the model reviewer. The fraud step scores risk with simple rules (from Phase 4, a plain machine learning model), never with a language model, and plain code handles money and records. The order is fixed in a graph, so agents cannot skip a step. The drawing shows the original plan; `docs/architecture.md`, section 5, has the workflow as it runs today.
 
 *Diagram: The workflow waits for a person twice, and only code handles money (agent workflow · one claim)*
 
@@ -300,11 +300,11 @@ Finalize · Letter and audit record
 | Fraud | Facts, customer history | Fraud model, policy service | Score from 0 to 1 and the main reasons | Continue with “no score” shown |
 | Payout | Covered items, limit, excess | None, plain code | Amount and each deduction | Set Needs attention and alert |
 | Review | All results | Quote check, sum check | List of problems, or none | Show “not reviewed” to the handler |
-| Handler decision | Full evidence | Web app | Approve, change, reject or send to a specialist | Claim stays open |
+| Handler decision | Full evidence | Web app | Approve, change or reject | Claim stays open |
 
 ### The graph in code
 
-This is the routing part of the workflow. An earlier version, without the question limit and decision routing, was run with test steps against PostgreSQL 16 and continued correctly in a new process after each pause. This version adds a limit on customer questions, a counter for the recheck, recheck only for coverage problems, and routing to a specialist or team lead. It has not been run yet; the Phase 2 workflow tests cover it.
+This is the routing part of the workflow, as it was planned. The real code is in `workflow/graph.py` and `workflow/nodes.py`, and the workflow tests run it, including a restart at a pause. It follows the same routes and adds one: when a person’s change puts the payout above €5,000, the claim goes back for a decision by the team lead.
 
 ```python
 g.add_edge(START, "intake")
@@ -319,7 +319,7 @@ g.add_edge("coverage_recheck", "payout")      # fraud does not run again
 g.add_conditional_edges("route_decision", who_decides,
                         ["specialist_review", "decision"])
 g.add_edge("specialist_review", "decision")
-g.add_edge("incomplete", "decision")          # a person decides with facts missing
+g.add_edge("incomplete", "route_decision")    # a person decides with facts missing
 g.add_edge("decision", "finalize")            # the letter is sent here, once
 g.add_edge("finalize", END)
 
@@ -382,12 +382,12 @@ def decision(state):
 - **A resumed step starts again from its first line** ([LangGraph rules](https://docs.langchain.com/oss/python/langgraph/interrupts)). Keep emails, payments and inserts out of steps that pause.
 - **Pauses need saved state.** Use the PostgreSQL checkpointer and the claim ID as the thread ID.
 - **Coverage recheck is its own step.** Sending the claim back to Coverage would leave Payout waiting for a second fraud result.
-- **Limit every loop.** Two customer questions, one recheck, two model retries and a 60-second timeout per step, then a person takes over.
+- **Limit every loop.** Two customer questions, one recheck, three attempts per job and 120 seconds per model call, then a person takes over.
 - **Do not rename steps while claims are paused.** Let open claims finish first, or keep the old name.
 
 ### Deadlines
 
-A scheduled job checks open claims every hour and sends the worker a message when a deadline passes. Deadlines are never a sleeping step inside the graph.
+Deadlines are not built yet. A scheduled job will check open claims every hour and send the worker a message when a deadline passes. Deadlines are never a sleeping step inside the graph.
 
 | Timer | Starts at | Action |
 | --- | --- | --- |
@@ -450,7 +450,7 @@ limit 8;
 
 ### Checking the answer
 
-The coverage agent must return the clause number and an exact quote. Code then looks for that quote in the stored clause. A quote that cannot be found counts as an error, so the claim goes to recheck and then to a person.
+The coverage agent must return the clause number and an exact quote. Code then looks for that quote in the stored clause. A quote that cannot be found counts as an error: the agent gets one retry, then the answer becomes “unclear” and a person decides.
 
 ```python
 def citation_problems(citations, clauses):
@@ -474,6 +474,8 @@ Agents return typed results, and only the API and the worker write to the databa
 
 ### Main tables
 
+This is the full design. `docs/architecture.md`, section 7, lists what is stored today.
+
 | Table | Holds | Important fields |
 | --- | --- | --- |
 | `claim` | One row per claim | Status, policy number, incident date, amount claimed, assigned handler |
@@ -486,7 +488,7 @@ Agents return typed results, and only the API and the worker write to the databa
 | `audit_event` | Permanent history | Who, what, when; rows are only added, never changed |
 | estimate\_line | Lines of the repair estimate | Claim, file, page, line number, description, part, labour or parts, net amount, VAT, betterment |
 
-A claim moves through these statuses: Draft, Submitted, In progress, Waiting for customer, Ready for decision, With specialist, Needs attention, Approved, Rejected, Withdrawn, Closed. Needs attention means a technical failure that an administrator can retry. A new claim with the same policy, car and incident date as an open one is flagged as a possible duplicate.
+A claim moves through these statuses: Draft, Submitted, In progress, Waiting for customer, Ready for decision, With specialist, Needs attention, Approved, Rejected, Withdrawn, Closed. Needs attention means a technical failure; a handler or team lead can run the claim again. A new claim with the same policy, car and incident date as an open one will be flagged as a possible duplicate (not built yet).
 
 Customers never see internal statuses, so a customer under fraud review is not tipped off:
 
@@ -504,15 +506,15 @@ Customers never see internal statuses, so a customer under fraud review is not t
 | Request | Purpose |
 | --- | --- |
 | `POST /claims` | Create a draft claim |
-| `POST /claims/{id}/files` | Get a short-lived upload link |
+| `POST /claims/{id}/files` | Upload a PDF; an estimate also fills in the lines |
 | `POST /claims/{id}/submit` | Start the agents |
 | `GET /claims/{id}` | Read the claim, evidence and recommendation |
 | `GET /claims/{id}/events` | Receive live status updates |
 | `POST /claims/{id}/answers` | Send missing information and continue |
-| `POST /claims/{id}/decision` | Approve, change, reject or refer |
+| `POST /claims/{id}/decision` | Approve, change or reject |
 | `GET /claims/{id}/audit` | Read the full history |
 
-A decision includes the recommendation version. If the recommendation changed in the meantime, the API returns `409 Conflict` and the handler must look again.
+Swagger UI at `localhost:8000/docs` lists every endpoint. A decision includes the recommendation version. If the recommendation changed in the meantime, the API returns `409 Conflict` and the handler must look again.
 
 “Change” means editing which estimate lines are eligible or which deductions apply; code then recalculates the amount. A typed amount that overrides the code needs a reason code and is counted in monitoring. Every change or rejection stores a reason code: wrong clause, missed exclusion, wrong amount, missing fact or other.
 
@@ -631,6 +633,8 @@ This section supports design choices and is not legal advice. A real insurer wou
 
 ### Data retention
 
+This is the target. Today nothing is deleted automatically, and `audit_event` also holds the customer’s answers and the letter.
+
 | Store | Holds personal data | Kept |
 | --- | --- | --- |
 | Uploaded files | Yes | 90 days after close, then 7 days of soft delete |
@@ -686,7 +690,7 @@ With 60 claims, one claim is worth 1.7 percentage points. Treat a small change a
 | Contract | API and MCP tool formats | Every commit |
 | Workflow | Full graph with fake model answers | Every commit |
 | AI quality | 60 claims with the real model | Prompt, model or search changes, and weekly |
-| End to end | Submit, approve and letter in a browser | Before release |
+| End to end | Submit, approve and letter in a browser | Every pull request |
 
 A second model scores only the clarity of explanations. Compare its scores with your own on 20 examples before trusting it.
 
@@ -903,7 +907,7 @@ Tools follow three rules: each has a typed input and output, each is read-only u
 
 | Capability | How it is done here | When |
 | --- | --- | --- |
-| Prompt registry | Prompt files in the repository, versioned by git hash | Core |
+| Prompt registry | Prompt files in the repository, versioned by a hash of the text | Core |
 | Offline evaluation and release gate | 60 test claims plus 15 hidden ones on every prompt, model or search change | Core |
 | Model cascade and prompt caching | Small model first; static prompt content first | Core |
 | Batch evaluation | Weekly unattended run on the PC | Core |
@@ -982,7 +986,7 @@ The first release ships in 4 weeks, by 17 January 2027, with Claude writing most
 | Money | Line-based payout in code, with limit, excess and VAT | Betterment, sub-limits per cover type |
 | Fraud | Simple rules give a score and reasons | Machine learning model, MLflow |
 | MCP | .NET 10 policy service as an MCP server with the four read-only tools, current stateless specification | Resources, prompts, other MCP servers, OAuth |
-| People | Test users with customer, handler and team-lead roles | Keycloak, customer portal, specialist screens |
+| People | Test users with customer, handler, team-lead and fraud-specialist roles | Keycloak, full customer portal |
 | Web app | Handler screen: claim list, evidence, quoted clauses, approve or reject, live status | Dashboard, translations |
 | Quality | 20 test claims with expected results, 5 of them attacks, run in CI as a release gate; Langfuse tracing | 60 + 15 claims, LLM judge, red teaming |
 | Platform | Docker Compose, GitHub Actions, PostgreSQL job table | Kubernetes on a local kind cluster; Azure is optional |
@@ -998,6 +1002,8 @@ The first release runs locally with Docker Compose and a model on Ollama, and th
 | 2 Policy search | 28 Dec – 3 Jan | Clause loading with contextual headers, hybrid date-aware search, coverage agent with structured output and quote check, evaluation runner | Writes 20 test claims with expected results |
 | 3 Workflow | 4–10 Jan | LangGraph workflow with checkpointer, intake from text and PDF, fraud rules, payout, review and recheck, customer question, decision routing, audit log, API with live status | Reviews and runs the workflow tests; tries to break it |
 | 4 Release | Started 22 Dec; due by 17 Jan | Local release without Azure: React handler screen first, then PDF upload, test users with roles, model review agent, model-call records (agent\_run) with Langfuse tracing, decision letter, release gate in CI, attack claims, README | Records the three-minute demo; adds the project to the CV |
+
+**Status on 22 December 2026:** the code of all four weeks is merged. Still open are the expected results for 15 of the 20 test claims, four of the five attack claims, and the demo video.
 
 Weeks 1 and 2 include Christmas and New Year, so week 2 is kept lighter on Adrian’s side.
 
@@ -1041,7 +1047,7 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 ### Phase 0: Foundations (weeks 1–2)
 
 - [ ] Learn Python by writing the payout code and its tests
-- [ ] Create the repository, Docker Compose file and test pipeline
+- [x] Create the repository, Docker Compose file and test pipeline
 - [ ] Write one policy in two versions, and 10 test claims with expected results
 - [ ] Write an in-memory fake of the policy service behind the same interface, and start writing 5 test claims a week from week 3
 
@@ -1049,28 +1055,28 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 
 ### Phase 1: Policy search (weeks 3–4)
 
-- [ ] Load the clauses into PostgreSQL with pgvector
-- [ ] Build the search by date, meaning and words, with contextual clause headers
-- [ ] Build the coverage agent with exact quotes
+- [x] Load the clauses into PostgreSQL with pgvector
+- [x] Build the search by date, meaning and words, with contextual clause headers
+- [x] Build the coverage agent with exact quotes
 - [ ] Run the 10 test claims automatically
 
 **Done when** the right clause is among the eight results for at least 9 of 10 claims, and every quote is found.
 
 ### Phase 2: Agent workflow and approval (weeks 5–7)
 
-- [ ] Build the LangGraph workflow with saved state in PostgreSQL
-- [ ] Add payout and review, with simple rules as a temporary fraud score
-- [ ] Add both pauses, the question limit and routing to specialist or team lead
-- [ ] Build the .NET policy service with its four MCP tools
-- [ ] Build a minimal handler screen: claim list, evidence, quoted clauses, approve or reject
-- [ ] Add test users with roles and live status updates
-- [ ] Write the audit log and the decision letter template
+- [x] Build the LangGraph workflow with saved state in PostgreSQL
+- [x] Add payout and review, with simple rules as a temporary fraud score
+- [x] Add both pauses, the question limit and routing to specialist or team lead
+- [x] Build the .NET policy service with its four MCP tools
+- [x] Build a minimal handler screen: claim list, evidence, quoted clauses, approve or reject
+- [x] Add test users with roles and live status updates
+- [x] Write the audit log and the decision letter template
 
 **Done when** a text claim goes from report to decision, even if the worker restarts in between. An automatic workflow test stops the worker between the two pauses and checks that the claim reaches Approved with one audit row per step. Record a first demo video.
 
 ### Phase 3: Documents and photos (weeks 8–9)
 
-- [ ] Add file upload with type and size checks
+- [x] Add file upload with type and size checks
 - [ ] Read scanned estimates and reports locally with Docling
 - [ ] Describe photos with a vision model on Ollama and compare them with the estimate
 - [ ] Store the estimate lines in estimate\_line, and highlight the source of each fact on the page
@@ -1191,30 +1197,32 @@ Most .NET concepts have a close Python equivalent, so the first two weeks can fo
 ### Repository layout
 
 ```text
-claims-ai/
+InsuranceClaimsAIPlatform/
 ├── services/
 │   ├── api/               FastAPI: claims, files, decisions
-│   ├── worker/
-│   │   ├── graph.py       order of the steps
-│   │   ├── agents/        intake, coverage, fraud, review
-│   │   ├── rules/         payout and quote checks
-│   │   └── search/        loading and finding clauses
+│   ├── worker/            in src/claims_worker/:
+│   │   ├── workflow/      the graph and its steps
+│   │   ├── agents/        intake, coverage, review
+│   │   ├── prompts/       one file per agent
+│   │   ├── rules/         payout and fraud score
+│   │   └── retrieval/     loading and finding clauses
 │   └── policy-service/    .NET 10 with MCP tools
 ├── web/                   React and TypeScript
+├── e2e/                   browser tests of the whole platform
 ├── evals/                 test claims and expected results
-├── data/                  invented policies and claim generator
-├── infra/                 Docker and Helm
-├── docs/decisions/        one page per design decision
+├── data/                  invented policies and sample PDFs
+├── infra/                 database setup, later Helm
+├── docs/                  architecture, tests, walkthroughs, decisions
 ├── .github/workflows/     delivery pipeline
 ├── compose.yaml
 └── README.md
 ```
 
-The `rules` folder imports no AI library. This keeps money and evidence checks easy to read, test and explain.
+The `rules` folder imports no AI library. This keeps the payout and the fraud score easy to read, test and explain.
 
-Prompts live in `services/worker/prompts/`, one file per agent; the prompt version is the git hash of the file, stored in `agent_run.prompt_version`. A prompt change is a pull request that triggers the AI quality tests.
+Prompts live in `services/worker/src/claims_worker/prompts/`, one file per agent; the prompt version is a hash of the text, stored with each recommendation. A prompt change is a pull request that triggers the AI quality tests.
 
-Start `docs/decisions/` with these pages: fixed graph instead of free agents; pgvector instead of a search service; payout in code with the model proposing excluded lines only; chunking by clause number; MCP for the .NET service instead of REST; a person decides every claim; job table instead of a message broker; local models and Docker instead of Azure.
+`docs/decisions/` has five pages: one Python workspace; payout in code with the model proposing excluded lines only; MCP for the .NET service; search in PostgreSQL by clause, with checked quotes; job table instead of a message broker. Still to write: fixed graph instead of free agents; a person decides every claim; local models and Docker instead of Azure.
 
 ## Decisions and risks
 
@@ -1278,4 +1286,4 @@ Replace each bracket with a measured number, or delete that part.
 | What would you change for a real insurer? | Legal review, real accuracy tests, load tests and a trial with handlers |
 | What was the hardest bug? | Write this one down when it happens |
 | Why MCP for an internal service? | It shows the standard protocol agents use for tools. REST would also work; the tools stay read-only either way |
-| Is this multi-agent orchestration? | Yes: a LangGraph workflow with two specialised agents and fixed routing. The agents do not choose the next step, so claims stay predictable and auditable |
+| Is this multi-agent orchestration? | Yes: a LangGraph workflow with three specialised agents and fixed routing. The agents do not choose the next step, so claims stay predictable and auditable |

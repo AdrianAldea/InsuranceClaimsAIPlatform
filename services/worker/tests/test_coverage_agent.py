@@ -9,9 +9,9 @@ from claims_worker.agents.coverage import (
     assess_coverage,
     build_claim_message,
     check_result,
-    prompt_version,
 )
 from claims_worker.agents.fake import ScriptedChatModel
+from claims_worker.agents.prompts import Prompt, load_prompt
 from claims_worker.retrieval.search import SearchHit
 from claims_worker.rules.payout import EstimateLine
 
@@ -93,8 +93,8 @@ def test_the_model_never_sees_amounts() -> None:
 
 
 def test_prompt_version_is_a_short_stable_hash() -> None:
-    assert prompt_version("a") == prompt_version("a") != prompt_version("b")
-    assert len(prompt_version()) == 12
+    assert Prompt("a").version == Prompt("a").version != Prompt("b").version
+    assert len(load_prompt("coverage").version) == 12
 
 
 def check(**changes: object) -> list[str]:

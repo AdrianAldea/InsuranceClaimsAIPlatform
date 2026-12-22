@@ -1,5 +1,9 @@
 # Week 3 walkthrough: the claim workflow
 
+> **This page describes week 3 as it was built.** Later weeks changed some of it; "Since
+> then" at the end lists what. For the platform as it runs today, read
+> [architecture.md](../architecture.md).
+
 Week 3 goal from the plan: *a text claim goes from report to decision, even if the worker
 restarts in between, with one audit row per step.* The test that proves it is
 `services/worker/tests/test_runner.py::test_claim_survives_worker_restarts`.
@@ -20,8 +24,9 @@ flowchart TD
     route -->|fraud score ≥ 0.5| specialist[specialist_review ⏸]
     route --> decision[decision ⏸]
     specialist --> decision
-    incomplete --> decision
+    incomplete --> route
     decision --> finalize --> END([approved / rejected + letter])
+    finalize -->|a change puts it above 5,000 EUR| decision
 ```
 
 ⏸ marks a pause: the claim waits for a person, for days if needed, and no process waits
@@ -42,7 +47,8 @@ with it.
 **The audit log is append-only in the database, not only in the code.** A bug, a script
 or a person with SQL access cannot rewrite history; they get
 `audit_event rows cannot be changed or deleted`. It has no foreign key to `claim` on
-purpose: claim files are deleted after 90 days, the history is kept with IDs only.
+purpose: claim files are deleted after 90 days, the history is kept with IDs only. (That is the
+plan. Neither part is built yet; see [known limits](../architecture.md#9-known-limits).)
 
 LangGraph creates its own tables (`checkpoints`, `checkpoint_writes`, ...). Alembic is
 told to ignore them in `migrations/env.py`, otherwise `alembic check` would want to drop
@@ -62,8 +68,9 @@ The graph is the plan's "graph in code", now running. Things to notice:
 * **Every loop has a limit.** Two customer questions (`MAX_QUESTIONS`), one coverage
   recheck (`MAX_RECHECKS`), two tries per model call inside the coverage agent.
 * **Recheck is its own step**, so payout does not wait for a second fraud result.
-* **Retries for network steps** (`RetryPolicy(max_attempts=2)`) on intake, coverage and
-  payout. Wrong data is not retried; only failures like a dropped connection are.
+* **Retries for network steps** (`RetryPolicy(max_attempts=2)`) on every step that calls the
+  model or the policy service and cannot go on without it. Wrong data is not retried; only
+  failures like a dropped connection are.
 
 The **state** (`workflow/state.py`) is a `TypedDict`: a dictionary with known keys, like a
 C# record where every property is optional. Each step returns only what it changed and
@@ -72,7 +79,7 @@ is saved as JSON.
 
 **Dependencies** (`workflow/context.py`) reach the steps as `runtime.context`: the model,
 the embeddings, the policy service and the database URL. Tests pass a scripted model and
-an in-memory policy service; production passes Azure OpenAI or Ollama and the MCP client.
+an in-memory policy service; the worker passes a real model and the MCP client.
 
 ---
 
@@ -82,11 +89,11 @@ an in-memory policy service; production passes Azure OpenAI or Ollama and the MC
 | --- | --- | --- |
 | `intake` | model + code | The intake agent reads the customer's text into facts. Code decides what is missing, from a checklist per wording version (`agents/intake.py`). |
 | `ask_customer` | person ⏸ | Asks for the missing items. Answers can add documents or a new estimate. |
-| `incomplete` | code | After two questions: a person decides with facts missing. |
+| `incomplete` | code | After two questions: only the fraud score, then a person decides with facts missing. |
 | `coverage` | model + code | Week 2's search and coverage agent. A cancelled policy needs no model. |
 | `fraud` | code | Rules with reasons (`rules/fraud.py`). If it fails, the claim continues with "no score". |
 | `payout` | code | Week 1's `calculate_payout`, only for a covered answer that passed the checks. |
-| `review` | code | Quote check result, sum check, payout ≤ amount claimed, open points. Each problem names its source. |
+| `review` | code (and a model since week 4) | Quote check result, sum check, payout ≤ amount claimed, open points. Each problem names its source. |
 | `coverage_recheck` | model + code | Coverage again, with the review's problems as feedback. Once. |
 | `route_decision` | code | Team lead above 5,000 EUR, otherwise a handler. |
 | `specialist_review` | person ⏸ | Fraud score 0.5 or more: a specialist looks first. Their finding informs; it never rejects. |
@@ -124,8 +131,9 @@ queue:
    `waiting_approval` records what the claim waits for, the claim status says it too, and
    before a decision a new recommendation version is saved. The pausing step gets its own
    row later, when it finishes after the resume.
-5. **On an error:** the job goes back to the queue, up to 3 attempts, then the claim is
-   `needs_attention` for an administrator.
+5. **On an error:** the job goes back to the queue, up to 3 attempts with a wait of 30 s and
+   then 60 s, then the claim is `needs_attention` until a handler or team lead presses *Run
+   again*.
 
 The **checkpointer** (`PostgresSaver`) saves the state after every step. That is what lets
 a claim wait for days and survive restarts: like Azure Durable Functions, the state lives
@@ -137,7 +145,10 @@ coverage step, then checks that the next worker does not run intake or fraud aga
 
 ---
 
-## Step 5. The API (`services/api/src/claims_api/routes/claims.py`)
+## Step 5. The API (`services/api/src/claims_api/routes/`)
+
+Creating and reading claims is in `claims.py`, what people send to the workflow in
+`workflow.py`, live updates in `events.py`; `claim_service.py` has what they share.
 
 | Request | Allowed when the claim is | Does |
 | --- | --- | --- |
@@ -172,12 +183,15 @@ only the server talks. This version checks the database once a second; PostgreSQ
 
 ## Step 6. Running it
 
-See LAUNCH.md, section 6. With Ollama running on your PC, `docker compose up --build`
-starts the worker too, and you can walk Ana's claim through every pause with PowerShell.
+With Ollama running on your PC, `docker compose up --build` starts the worker too, and you can
+walk Ana's claim through every pause with PowerShell:
+[LAUNCH.md, section 6](../../LAUNCH.md#6-the-same-claim-from-powershell).
 
 ---
 
 ## What week 3 does not do yet
+
+Week 4 built the first four of these. The last two are still open.
 
 * **PDF estimates.** Lines are typed in through the API. Reading digital PDFs moves to
   week 4, with file upload.

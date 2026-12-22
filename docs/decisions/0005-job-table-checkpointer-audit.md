@@ -1,6 +1,6 @@
 # 5. Job table, LangGraph checkpointer and an append-only audit log
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted. Updated 2026-12-22 (see the end).
 
 ## Context
 
@@ -24,3 +24,14 @@ survive worker restarts. Every step must be explainable later (requirement F10).
 * Polling (job table, live events) costs a query a second; LISTEN/NOTIFY or Service Bus
   remove it when it matters.
 * Renaming a step while claims are paused breaks them; open claims must finish first.
+
+## Update, 2026-12-22
+
+* The project does not use Azure, so the job table stays. Service Bus is only part of the
+  optional Azure work after Phase 10.
+* A failed job waits 30 s, then 60 s, before its next attempt. After three attempts a handler
+  or team lead can press *Run again*, which continues from the last finished step.
+* An answer carries the id of the pause it answers, so a repeated job cannot answer a later
+  question by mistake.
+* Not built yet: the log should hold IDs only, but today it also holds the customer's answers
+  and the letter (see *Known limits* in `docs/architecture.md`).

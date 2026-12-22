@@ -1,5 +1,24 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "./api";
+
+// One API call started by a button or a form. While it runs, `busy` turns the button off, so
+// a double click sends it once. When the API refuses it, `error` is the API's reason.
+export function useAction(firstError = "") {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(firstError);
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
 
 // Live updates: the browser keeps one Server-Sent Events connection open and the API
 // sends an event for every finished step and every status change.

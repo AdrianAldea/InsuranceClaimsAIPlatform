@@ -8,8 +8,12 @@
   <Folder Name="/docs/">
     <File Path="README.md" />
     <File Path="LAUNCH.md" />
-    <File Path="docs/walkthrough/week-1.md" />
     <File Path="docs/architecture.md" />
+    <File Path="docs/testing.md" />
+    <File Path="docs/walkthrough/week-1.md" />
+    <File Path="docs/walkthrough/week-2.md" />
+    <File Path="docs/walkthrough/week-3.md" />
+    <File Path="docs/walkthrough/week-4.md" />
   </Folder>
   <Folder Name="/config/">
     <File Path="compose.yaml" />
