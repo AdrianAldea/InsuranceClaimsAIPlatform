@@ -35,6 +35,14 @@ class WorkerSettings(BaseSettings):
     ollama_chat_model: str = "qwen3:8b"
     ollama_embedding_model: str = "nomic-embed-text"
 
+    # The review agent (a model call after the code checks). Off: code checks only.
+    review_agent: bool = True
+
+    # Optional tracing in Langfuse (cloud or self-hosted). Empty keys: no tracing.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+
     @property
     def psycopg_url(self) -> str:
         return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)

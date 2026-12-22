@@ -120,6 +120,12 @@ def test_claim_survives_worker_restarts(api: TestClient, wordings_loaded: str) -
     assert [c["clause_no"] for c in clauses][:3] == ["1.1", "1.2", "2.1"]
     assert api.get("/wordings/NOPE/clauses", headers=STAFF).status_code == 404
 
+    # Every model call was recorded: intake twice, coverage once (no reviewer in this test).
+    runs = api.get(f"/claims/{claim_id}/agent-runs", headers=STAFF).json()
+    assert [r["step"] for r in runs] == ["intake", "intake", "coverage"]
+    assert all(r["ok"] and r["model"] and r["input_tokens"] > 0 for r in runs)
+    assert api.get(f"/claims/{claim_id}/agent-runs").status_code == 403  # staff only
+
     actions = [e["action"] for e in api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()]
     assert actions.index("waiting_question") < actions.index("answered")
     assert actions.index("waiting_approval") < actions.index("decision_approve")
@@ -152,6 +158,9 @@ def test_a_crash_mid_way_continues_from_the_last_finished_step(
         e["action"] for e in api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()
     )
     assert counts["intake"] == 2 and counts["coverage"] == 1 and counts["fraud"] == 1
+    runs = api.get(f"/claims/{claim_id}/agent-runs", headers=STAFF).json()
+    failed = [r for r in runs if not r["ok"]]
+    assert len(failed) == 2 and "model unavailable" in failed[0]["error"]
 
 
 def test_audit_rows_cannot_be_changed(api: TestClient, wordings_loaded: str) -> None:

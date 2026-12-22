@@ -22,12 +22,14 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 import psycopg
+from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.types import Command
 from psycopg.rows import dict_row
@@ -36,6 +38,7 @@ from psycopg.types.json import Jsonb
 from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
 from claims_worker.policy_service import McpPolicyService
 from claims_worker.settings import get_settings
+from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
@@ -167,9 +170,39 @@ def save_recommendation(conn: psycopg.Connection[Any], claim_id: str, state: Cla
     return version
 
 
-def run_job(job: Job, graph: Any, context: WorkflowContext, conn: psycopg.Connection[Any]) -> str:
+def save_model_calls(conn: psycopg.Connection[Any], claim_id: str, calls: list[ModelCall]) -> None:
+    """One agent_run row per model call (see tracing.py)."""
+    for call in calls:
+        conn.execute(
+            "INSERT INTO agent_run (claim_id, step, model, input_tokens, output_tokens,"
+            " duration_ms, ok, error) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                claim_id,
+                call.step,
+                call.model,
+                call.input_tokens,
+                call.output_tokens,
+                call.duration_ms,
+                call.ok,
+                call.error,
+            ),
+        )
+
+
+def run_job(
+    job: Job,
+    graph: Any,
+    context: WorkflowContext,
+    conn: psycopg.Connection[Any],
+    callbacks: Sequence[BaseCallbackHandler] = (),
+) -> str:
     """Run the graph for one job until it pauses or ends. Returns the new claim status."""
-    config: dict[str, Any] = {"configurable": {"thread_id": job.claim_id}}
+    config: dict[str, Any] = {
+        "configurable": {"thread_id": job.claim_id},
+        # Model-call recorders (agent_run, Langfuse). LangGraph hands them to every step.
+        "callbacks": list(callbacks),
+        "metadata": {"claim_id": job.claim_id},
+    }
     snapshot = graph.get_state(config)
 
     graph_input: Any
@@ -198,7 +231,7 @@ def run_job(job: Job, graph: Any, context: WorkflowContext, conn: psycopg.Connec
             audit(conn, job.claim_id, "worker", step, update or {})
             conn.commit()
 
-    snapshot = graph.get_state(config)
+    snapshot = graph.get_state({"configurable": config["configurable"]})
     status = _status_for(snapshot)
     if snapshot.interrupts:
         # Record the pause now, so the history shows the question before the answer.
@@ -247,19 +280,27 @@ def finish_job(conn: psycopg.Connection[Any], job: Job, error: Exception | None)
     conn.commit()
 
 
-def work_once(graph: Any, context: WorkflowContext, conn: psycopg.Connection[Any]) -> bool:
+def work_once(
+    graph: Any,
+    context: WorkflowContext,
+    conn: psycopg.Connection[Any],
+    tracers: Sequence[BaseCallbackHandler] = (),
+) -> bool:
     """Run one job if there is one. Returns False when the queue was empty."""
     job = take_job(conn)
     if job is None:
         return False
     log.info("job %s: %s claim %s", job.id, job.kind, job.claim_id)
+    recorder = ModelCallRecorder()
     try:
-        status = run_job(job, graph, context, conn)
+        status = run_job(job, graph, context, conn, [recorder, *tracers])
         log.info("job %s: claim %s is %s", job.id, job.claim_id, status)
+        save_model_calls(conn, job.claim_id, recorder.take())
         finish_job(conn, job, None)
     except Exception as error:
         conn.rollback()
         log.exception("job %s failed", job.id)
+        save_model_calls(conn, job.claim_id, recorder.take())  # failed calls count too
         finish_job(conn, job, error)
     return True
 
@@ -277,8 +318,10 @@ def _default(value: Any) -> str:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = get_settings()
+    model = get_chat_model(settings)
     context = WorkflowContext(
-        model=get_chat_model(settings),
+        model=model,
+        review_model=model if settings.review_agent else None,
         embeddings=get_embeddings(settings),
         embedding_model=embedding_model_id(settings),
         policy=McpPolicyService(settings.policy_service_url),
@@ -295,9 +338,11 @@ def main() -> None:
         saver = PostgresSaver(saver_conn)
         saver.setup()  # creates or updates LangGraph's own tables
         graph = build_graph(saver)
+        tracer = langfuse_handler(settings)
+        tracers = [tracer] if tracer else []
         log.info("worker started, model %s", settings.llm_provider)
         while True:
-            if not work_once(graph, context, conn):
+            if not work_once(graph, context, conn, tracers):
                 time.sleep(1)
 
 

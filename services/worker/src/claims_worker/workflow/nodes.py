@@ -22,6 +22,7 @@ from langgraph.types import interrupt
 
 from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment, assess_coverage
 from claims_worker.agents.intake import extract_facts, missing_items
+from claims_worker.agents.review import review_assessment
 from claims_worker.pipeline import find_clauses
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
 from claims_worker.rules.payout import EstimateLine, calculate_payout
@@ -194,9 +195,9 @@ def payout(state: ClaimState, runtime: Ctx) -> Update:
     }
 
 
-def review(state: ClaimState) -> Update:
-    """Checks in code before a person sees the claim. Each problem names its source,
-    because only coverage problems are worth a recheck."""
+def review(state: ClaimState, runtime: Ctx) -> Update:
+    """Checks before a person sees the claim: first in code, then by the review agent.
+    Each problem names its source, because only coverage problems are worth a recheck."""
     problems: list[dict[str, str]] = []
     cover = state["coverage"]
     if not cover["passed_checks"]:
@@ -215,7 +216,19 @@ def review(state: ClaimState) -> Update:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):
         problems.append({"source": "open_point", "text": state["status_note"]})
-    return {"review": {"problems": problems}}
+
+    update: Update = {}
+    reviewer = runtime.context.review_model
+    if reviewer is not None and cover.get("attempts", 0) > 0:  # a model wrote the answer
+        try:
+            found, version = review_assessment(
+                reviewer, claim_facts(state).description, state.get("estimate", []), cover
+            )
+            problems += [p.model_dump() for p in found.problems]
+            update["prompt_versions"] = {**state.get("prompt_versions", {}), "review": version}
+        except Exception as error:  # noqa: BLE001  the review is advice; never block a claim
+            problems.append({"source": "open_point", "text": f"Not reviewed by the model: {error}"})
+    return {**update, "review": {"problems": problems}}
 
 
 def after_review(state: ClaimState) -> str:

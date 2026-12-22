@@ -25,3 +25,6 @@ class WorkflowContext:
     policy: PolicyService
     database_url: str  # psycopg form: postgresql://...
     today: date
+    # The review agent's model, usually the same as ``model``. None: code checks only
+    # (most tests, so their scripted answers stay the same).
+    review_model: BaseChatModel | None = None
