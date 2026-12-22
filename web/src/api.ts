@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 // The signed-in test user's token. The API checks it on every call (claims_api/auth.py);
-// a real sign-in (Entra ID) would put a JWT here instead.
+// a real sign-in (Keycloak, Phase 5) puts a JWT here instead.
 let token = "";
 export const setToken = (name: string | null) => {
   token = name ? `dev-${name}` : "";
@@ -42,6 +42,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, detail);
   }
+  if (response.status === 204) return undefined as T; // "No Content": there is no body
   return (await response.json()) as T;
 }
 
@@ -80,13 +81,7 @@ export const api = {
     post<Claim>(`/claims/${id}/specialist`, { finding, notes }),
   decide: (id: string, body: DecisionBody) => post<Claim>(`/claims/${id}/decision`, body),
   retry: (id: string) => post<Claim>(`/claims/${id}/retry`),
-  deleteDraft: async (id: string) => {
-    const response = await fetch(`/api/claims/${id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) throw new ApiError(response.status, response.statusText);
-  },
+  deleteDraft: (id: string) => call<void>(`/claims/${id}`, { method: "DELETE" }),
   uploadFile: (id: string, kind: DocumentType, file: File) => {
     const form = new FormData();
     form.append("kind", kind);

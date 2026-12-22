@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
+import { amount, cents, euros, isAmount, toggled, words } from "../helpers";
 import { DOCUMENT_TYPES, type DocumentType, type User } from "../types";
 
 interface Line {
@@ -23,13 +24,6 @@ const ANA_EXAMPLE = {
   ],
 };
 
-// Adds two money strings exactly, in cents, so 0.1 + 0.2 never becomes 0.30000000000000004.
-function cents(value: string): number {
-  const [whole, frac = ""] = value.trim().split(".");
-  return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
-}
-const euros = (c: number) => `${Math.floor(c / 100)}.${String(c % 100).padStart(2, "0")}`;
-
 export function NewClaimForm({ user }: { user: User }) {
   const policies = user.policies ?? [];
   const [policy, setPolicy] = useState(policies[0] ?? "");
@@ -45,10 +39,8 @@ export function NewClaimForm({ user }: { user: User }) {
   const [estimatePdf, setEstimatePdf] = useState<File | null>(null);
   const [policePdf, setPolicePdf] = useState<File | null>(null);
 
-  // "661,16" is read as 661.16. A line with text but an amount we can't read is shown as
-  // an error and blocks the claim: it is never dropped without a word.
-  const amount = (v: string) => v.trim().replace(",", ".");
-  const isAmount = (v: string) => /^\d+(\.\d{1,2})?$/.test(amount(v));
+  // A line with text but an amount we can't read is shown as an error and blocks the claim:
+  // it is never dropped without a word.
   const started = lines.filter((l) => l.description || l.net || l.vat);
   const bad = started.filter(
     (l) => !l.description || !isAmount(l.net) || (l.vat !== "" && !isAmount(l.vat)),
@@ -68,10 +60,6 @@ export function NewClaimForm({ user }: { user: User }) {
     setLines(lines.map((l, j) => (j === i ? { ...l, [field]: value } : l)));
   const addLine = () =>
     setLines([...lines, { line_id: `L${lines.length + 1}`, description: "", net: "", vat: "" }]);
-  const toggle = (doc: DocumentType) =>
-    setDocuments(
-      documents.includes(doc) ? documents.filter((d) => d !== doc) : [...documents, doc],
-    );
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -141,8 +129,12 @@ export function NewClaimForm({ user }: { user: User }) {
         <legend>Documents you are sending</legend>
         {DOCUMENT_TYPES.map((doc) => (
           <label key={doc} className="inline">
-            <input type="checkbox" checked={documents.includes(doc)} onChange={() => toggle(doc)} />{" "}
-            {doc.replace("_", " ")}
+            <input
+              type="checkbox"
+              checked={documents.includes(doc)}
+              onChange={() => setDocuments(toggled(documents, doc))}
+            />{" "}
+            {words(doc)}
           </label>
         ))}
       </fieldset>

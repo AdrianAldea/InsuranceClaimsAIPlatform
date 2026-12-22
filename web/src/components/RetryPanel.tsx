@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { api } from "../api";
+import { useAction } from "../hooks";
 import type { AuditEvent, User } from "../types";
 
 // The worker gave up after 3 attempts (for example, the model was not running). A handler
@@ -15,23 +15,14 @@ export function RetryPanel({
   audit: AuditEvent[];
   onDone: () => void;
 }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAction();
   const last = [...audit].reverse().find((e) => e.action === "needs_attention");
   const cause = typeof last?.detail.error === "string" ? last.detail.error : "unknown error";
   const canRetry = user.role === "handler" || user.role === "team_lead";
 
   const retry = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await api.retry(claimId);
-      onDone();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    await api.retry(claimId);
+    onDone();
   };
 
   return (
@@ -43,7 +34,7 @@ export function RetryPanel({
       <p className="muted">Check that the model (Ollama) is running, then run the claim again.</p>
       {error && <p className="error">{error}</p>}
       {canRetry && (
-        <button type="button" disabled={busy} onClick={() => void retry()}>
+        <button type="button" disabled={busy} onClick={() => void run(retry)}>
           {busy ? "Sending..." : "Run again"}
         </button>
       )}

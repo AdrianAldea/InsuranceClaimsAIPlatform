@@ -3,16 +3,28 @@ import { api } from "../api";
 import type { Clause, Recommendation } from "../types";
 
 const ANSWER = { covered: "Covered", not_covered: "Not covered", unclear: "Unclear" };
+
+// A wording never changes while the screen is open, so each one is asked for once. A failed
+// request is forgotten, so the next claim page asks again.
 const clauseCache = new Map<string, Promise<Clause[]>>();
 
-function useClauses(version: string | null | undefined): Clause[] {
+function loadClauses(version: string): Promise<Clause[]> {
+  let request = clauseCache.get(version);
+  if (!request) {
+    request = api.getClauses(version);
+    clauseCache.set(version, request);
+    request.catch(() => clauseCache.delete(version));
+  }
+  return request;
+}
+
+function useClauses(version: string | null | undefined) {
   const [clauses, setClauses] = useState<Clause[]>([]);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!version) return;
-    if (!clauseCache.has(version)) clauseCache.set(version, api.getClauses(version));
-    clauseCache.get(version)!.then(setClauses, () => setClauses([]));
+    if (version) loadClauses(version).then(setClauses, () => setFailed(true));
   }, [version]);
-  return clauses;
+  return { clauses, failed };
 }
 
 // Shows the clause with the agent's quote highlighted, so the handler checks the quote in
@@ -38,7 +50,7 @@ interface Props {
 
 export function RecommendationView({ recommendation, opened, onOpen }: Props) {
   const { coverage, payout, fraud, problems } = recommendation;
-  const clauses = useClauses(coverage.wording_version);
+  const { clauses, failed } = useClauses(coverage.wording_version);
   const byNo = new Map(clauses.map((c) => [c.clause_no, c]));
 
   return (
@@ -61,6 +73,11 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
       {coverage.citations && coverage.citations.length > 0 && (
         <>
           <h3>Quoted clauses</h3>
+          {failed && (
+            <p className="error">
+              The clause text could not be loaded. Go back to the list and open the claim again.
+            </p>
+          )}
           <ul className="citations">
             {coverage.citations.map((c) => {
               const clause = byNo.get(c.clause_id);

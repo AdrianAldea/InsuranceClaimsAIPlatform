@@ -1,5 +1,6 @@
 import type { AuditEvent } from "../types";
 
+// Date and time: a claim can wait for days between two steps.
 export function AuditTimeline({ events }: { events: AuditEvent[] }) {
   return (
     <section className="card">
@@ -7,7 +8,7 @@ export function AuditTimeline({ events }: { events: AuditEvent[] }) {
       <ol className="timeline">
         {events.map((e) => (
           <li key={e.id}>
-            <time>{new Date(e.created_at).toLocaleTimeString()}</time> <strong>{e.action}</strong>{" "}
+            <time>{new Date(e.created_at).toLocaleString()}</time> <strong>{e.action}</strong>{" "}
             <span className="muted">by {e.actor}</span>
           </li>
         ))}
