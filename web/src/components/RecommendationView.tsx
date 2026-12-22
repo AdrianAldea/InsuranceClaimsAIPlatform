@@ -66,7 +66,7 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
               const clause = byNo.get(c.clause_id);
               const isOpen = opened.has(c.clause_id);
               return (
-                <li key={c.clause_id}>
+                <li key={c.clause_id} id={`clause-${c.clause_id}`}>
                   <button
                     type="button"
                     className="link"

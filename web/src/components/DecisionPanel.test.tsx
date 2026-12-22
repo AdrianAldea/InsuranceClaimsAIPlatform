@@ -48,6 +48,24 @@ describe("DecisionPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent("6.1");
   });
 
+  it("opens an unread clause from the hint next to the button", async () => {
+    const onOpen = vi.fn();
+    render(
+      <DecisionPanel
+        claim={claim}
+        user={handler}
+        recommendation={recommendation}
+        estimate={[]}
+        opened={new Set(["4.2"])}
+        onOpen={onOpen}
+        onDone={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Open 4.2" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open 6.1" }));
+    expect(onOpen).toHaveBeenCalledWith("6.1");
+  });
+
   it("allows approval once all quoted clauses were opened", () => {
     panel(["4.2", "6.1"]);
     expect(screen.getByRole("button", { name: "Confirm decision" })).toBeEnabled();

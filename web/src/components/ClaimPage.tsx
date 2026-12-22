@@ -125,6 +125,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
           recommendation={recommendation}
           estimate={estimate}
           opened={opened}
+          onOpen={open}
           onDone={load}
         />
       )}
