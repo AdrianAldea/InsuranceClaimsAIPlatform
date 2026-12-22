@@ -170,6 +170,35 @@ def test_a_crash_mid_way_continues_from_the_last_finished_step(
     assert len(failed) == 2 and "model unavailable" in failed[0]["error"]
 
 
+class WorkerStopped(BaseException):
+    """Like ``docker compose stop worker`` during a model call. Not an ``Exception``, so no
+    ``except Exception`` in the worker can catch it and tidy up."""
+
+
+def test_stopping_the_worker_keeps_the_model_calls_of_finished_steps(
+    api: TestClient, wordings_loaded: str
+) -> None:
+    claim_id = new_claim(api)
+    with worker_process(wordings_loaded, [intake_answer()]) as work:
+        work()
+    answer = {"text": "Report attached.", "documents": ["police_report"]}
+    api.post(f"/claims/{claim_id}/answers", json=answer)
+
+    # Intake finishes, then the worker is stopped in the middle of the coverage call.
+    stopped = worker_process(wordings_loaded, [intake_answer(), WorkerStopped()])
+    with pytest.raises(WorkerStopped), stopped as work:
+        work()
+    with psycopg.connect(wordings_loaded) as conn:
+        runner.requeue_interrupted_jobs(conn)  # what a starting worker does first
+    with worker_process(wordings_loaded, [COVERED]) as work:
+        work()
+
+    assert status(api, claim_id) == "ready_for_decision"
+    runs = api.get(f"/claims/{claim_id}/agent-runs", headers=STAFF).json()
+    # Finished calls only: a real stop never reports the call it cut off; this one may.
+    assert [r["step"] for r in runs if r["ok"]] == ["intake", "intake", "coverage"]
+
+
 def test_audit_rows_cannot_be_changed(api: TestClient, wordings_loaded: str) -> None:
     new_claim(api)
     with psycopg.connect(wordings_loaded) as conn:

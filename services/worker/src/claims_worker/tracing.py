@@ -2,7 +2,7 @@
 
 LangChain calls a *callback handler* around each model call (like a .NET
 ``DelegatingHandler`` around an ``HttpClient`` request). This one keeps a list that the
-runner writes to the ``agent_run`` table after each job, so the handler's screen can show
+runner writes to the ``agent_run`` table after each step, so the handler's screen can show
 "Model calls" and you can see what a claim cost.
 
 Langfuse is the same idea as a hosted service with a UI: when ``LANGFUSE_PUBLIC_KEY`` and
