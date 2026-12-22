@@ -63,8 +63,9 @@ See the logs with `docker compose logs -f api`.
 
 ### Create Ana's claim
 
-Open http://localhost:8000/docs, choose **POST /claims**, then **Try it out**, and send the
-example body. Or in PowerShell:
+Every request needs a test user's token (week 4). In http://localhost:8000/docs press
+**Authorize**, paste `dev-ana` and press *Authorize*. Then choose **POST /claims**, **Try it
+out**, and send the example body. Or in PowerShell:
 
 ```powershell
 $body = @{
@@ -74,12 +75,15 @@ $body = @{
   amount_claimed = "1840.00"
 } | ConvertTo-Json
 
-$claim = Invoke-RestMethod -Method Post -Uri http://localhost:8000/claims -Body $body -ContentType "application/json"
+$ana = @{ Authorization = "Bearer dev-ana" }       # Ana, the customer
+$claim = Invoke-RestMethod -Method Post -Uri http://localhost:8000/claims -Headers $ana -Body $body -ContentType "application/json"
 $claim
-Invoke-RestMethod http://localhost:8000/claims/$($claim.id)
+Invoke-RestMethod http://localhost:8000/claims/$($claim.id) -Headers $ana
 ```
 
-You get back `reference: CLM-1001` and `status: draft`.
+You get back `reference: CLM-1001` and `customer_status: Draft`. Ana is a customer, so she
+never sees the internal `status`; with `-Headers @{ Authorization = "Bearer dev-adrian" }`
+(the claims handler) you see `status: draft` as well.
 
 ### Ask the policy service a question over MCP
 
@@ -151,13 +155,41 @@ Open **http://localhost:3000** after `docker compose up -d --build`. No Node.js 
 your PC: Docker builds the React app and serves it with nginx.
 
 1. Sign in as **Ana Marin (customer)**, choose *Report a claim*, press *Fill in Ana's
-   example*, then *Submit the claim*.
-2. A few seconds later the page says *We need something from you*: tick *police report*,
+   example*. Optional: under *PDF documents* choose `data/samples/ana-repair-estimate.pdf`;
+   the typed lines disappear, because the API reads them from the PDF. Then *Submit the claim*.
+2. A few seconds later the page says *We need something from you*. Upload
+   `data/samples/ana-police-report.pdf` (type *police report*), or tick *police report*,
    write a message and press *Send*.
 3. *Switch user* to **Adrian (claims handler)** and open the claim. When it shows
    *Ready for decision*, open both quoted clauses (approval stays disabled until you
    do), then *Confirm decision*.
 4. The decision letter appears on the page, for Adrian and for Ana.
+
+Adrian's page also shows the uploaded files, the **Model calls** table (every model call:
+step, model, tokens, time) and the history. Ana sees none of that.
+
+Signing in picks a test user; the browser then sends `Authorization: Bearer dev-<name>` with
+every request and the API checks the role. Tokens: `dev-ana`, `dev-mihai`, `dev-elena`,
+`dev-radu.ilie` (customers), `dev-adrian` (handler), `dev-ioana` (team lead), `dev-radu`
+(fraud specialist).
+
+PDF rules: PDF only, up to 5 MB and 20 pages, with real text (a scanned PDF is refused with
+a message). An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a
+`Total` line that matches them. Make the samples again with
+`uv run python data/samples/make_samples.py`.
+
+Upload from PowerShell (`curl.exe` ships with Windows; the claim must be a draft or
+waiting for Ana):
+
+```powershell
+curl.exe -H "Authorization: Bearer dev-ana" -F kind=repair_estimate `
+  -F "file=@data/samples/ana-repair-estimate.pdf" http://localhost:8000/claims/<claim id>/files
+```
+
+The review agent makes one more model call after the code checks. To switch it off, set
+`REVIEW_AGENT=false` for the worker. To see every call in **Langfuse**, create a free
+project at https://cloud.langfuse.com and set `LANGFUSE_PUBLIC_KEY` and
+`LANGFUSE_SECRET_KEY` (in a `.env` file next to `compose.yaml`); without them nothing is sent.
 
 Ioana (team lead) decides claims above 5,000 EUR; Radu (fraud specialist) reviews claims
 with a fraud score of 0.5 or more. These are test users: anyone can pick any of them.
@@ -178,6 +210,8 @@ Walk Ana's claim through every pause, in a second PowerShell window:
 
 ```powershell
 $api = "http://localhost:8000"
+$ana = @{ Authorization = "Bearer dev-ana" }        # customer
+$adrian = @{ Authorization = "Bearer dev-adrian" }  # claims handler
 $body = @{
   policy_number = "POL-2026-0042"; incident_date = "2026-11-14"; amount_claimed = "1840.00"
   description = "My parked car was hit overnight and the other driver drove off."
@@ -189,27 +223,30 @@ $body = @{
     @{ line_id = "L4"; description = "Polish front left door (not damaged)"; net = "198.35"; vat = "41.65" }
   )
 } | ConvertTo-Json -Depth 5
-$claim = Invoke-RestMethod -Method Post "$api/claims" -ContentType "application/json" -Body $body
-Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/submit"
+$claim = Invoke-RestMethod -Method Post "$api/claims" -Headers $ana -ContentType "application/json" -Body $body
+Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/submit" -Headers $ana
 
 # A few seconds later: waiting_for_customer (the 2026 wording needs a police report)
-Invoke-RestMethod "$api/claims/$($claim.id)" | Select-Object reference, status, customer_status
+Invoke-RestMethod "$api/claims/$($claim.id)" -Headers $adrian | Select-Object reference, status, customer_status
 
 $answer = @{ text = "Police report attached."; documents = @("police_report") } | ConvertTo-Json
-Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/answers" -ContentType "application/json" -Body $answer
+Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/answers" -Headers $ana -ContentType "application/json" -Body $answer
 
 # Then: ready_for_decision. Read what the agents propose.
-$rec = Invoke-RestMethod "$api/claims/$($claim.id)/recommendation"
+$rec = Invoke-RestMethod "$api/claims/$($claim.id)/recommendation" -Headers $adrian
 $rec.payout; $rec.coverage.citations
 
-$decision = @{ recommendation_version = $rec.version; user = "adrian"; role = "handler"; action = "approve" } | ConvertTo-Json
-Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/decision" -ContentType "application/json" -Body $decision
+# Who decides comes from the token, not from the body.
+$decision = @{ recommendation_version = $rec.version; action = "approve" } | ConvertTo-Json
+Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/decision" -Headers $adrian -ContentType "application/json" -Body $decision
 
 # The whole history, one row per step
-Invoke-RestMethod "$api/claims/$($claim.id)/audit" | Format-Table id, actor, action, created_at
+Invoke-RestMethod "$api/claims/$($claim.id)/audit" -Headers $adrian | Format-Table id, actor, action, created_at
+# Every model call: step, model, tokens, time
+Invoke-RestMethod "$api/claims/$($claim.id)/agent-runs" -Headers $adrian | Format-Table
 ```
 
-Live updates: open `http://localhost:8000/claims/<id>/events` in a browser while the
+Live updates: open `http://localhost:8000/claims/<id>/events?token=dev-adrian` in a browser while the
 worker runs. Each finished step arrives as an event.
 
 Try a restart: `docker compose stop worker` while a claim is in progress, then

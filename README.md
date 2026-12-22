@@ -1,8 +1,8 @@
 # Insurance claims AI platform
 
-> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md) and [week 3](docs/walkthrough/week-3.md) walkthroughs explain the code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
+> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. The [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md), [week 3](docs/walkthrough/week-3.md) and [week 4](docs/walkthrough/week-4.md) walkthroughs explain the code step by step, and [docs/architecture.md](docs/architecture.md) has the diagrams. The rest of this page is the project plan.
 
-Dec 20, 2026 · Adrian ALDEA
+Dec 22, 2026 · Adrian ALDEA
 
 ## Summary
 
@@ -19,6 +19,48 @@ AI agents read the documents and photos, check the policy wording, assess fraud 
 **Main technologies:** Python, FastAPI, LangGraph, LangChain, RAG with PostgreSQL and pgvector, MCP, Azure OpenAI, .NET 10, React, TypeScript, Docker, Kubernetes, Terraform, GitHub Actions and Azure.
 
 All customers, policies and claims are invented. Targets and time estimates are proposals, to be checked against real measurements during the build.
+
+## AI features: built and planned
+
+Sixteen AI features run in the week 4 code, and four more are planned. RAG, MCP and the multi-agent workflow are the three main ones. Each planned feature has a phase and a test that shows it works.
+
+### Built (weeks 1 to 4)
+
+Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the single files, are in `services/worker/src/claims_worker/`.
+
+| Feature | How it works here | Where to look |
+| --- | --- | --- |
+| RAG over policy wordings | Each clause is one chunk with a context header. Search returns up to 8 clauses and adds the clauses they refer to. | `retrieval/` |
+| Hybrid search | Meaning and word results are merged by rank, using only the wording version valid on the incident date | `retrieval/search.py` |
+| MCP | The worker calls four read-only tools on the .NET policy service and gets typed results | `policy_client.py`, `services/policy-service/` |
+| Multi-agent orchestration | A LangGraph workflow runs two specialised agents, intake and coverage, with fixed routing | `workflow/graph.py` |
+| Human in the loop | A claim pauses for the customer, a fraud specialist or a handler, and resumes days later | `workflow/nodes.py` |
+| Durable workflow | State is saved in PostgreSQL after every step, so a claim survives a restart | `runner.py` |
+| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage | `agents/` |
+| Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
+| Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
+| Rules plus model | Code calculates the payout and the fraud score. The coverage model never sees amounts. | `rules/` |
+| Evaluations | Test claims with expected results. Search runs in CI on every push; the full run needs a real model. | `evals.py`, `evals/claims/` |
+| Swappable models | Ollama or Azure OpenAI, chosen by a setting; tests use scripted answers | `llm.py` |
+| Audit log and prompt versions | An append-only log records each step, and each coverage answer stores the version of its prompt | `runner.py`, `prompts/` |
+| Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
+| Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse traces when its keys are set. | tracing.py, runner.py |
+| Document reading | Digital PDF estimates are read into lines with pypdf and checked against their total before the agents see them | services/api/src/claims\_api/documents.py |
+
+**Accuracy is the weak point.** The last recorded full run, on 21 December 2026 with qwen3:8b on Ollama, matched 3 of 5 test claims. C02 answered “not covered” instead of “unclear”, and C03 removed a paint line it should have kept. The other 15 test claims still need expected results.
+
+### Planned
+
+| Feature | What gets built | When | Done when |
+| --- | --- | --- | --- |
+| Vision | Photos described by a vision model and compared with the estimate; scanned PDF estimates read into lines | Phase 3 | Ana’s claim works with real photos and a scanned estimate |
+| More RAG types | Reranking and one query rewrite (Phase 4). Parent and child retrieval, multi-query, HyDE and similar past claims (Phase 8). Agentic router, GraphRAG, text-to-SQL and conversational RAG (Phase 9). | Phases 4, 8 and 9 | Each type beats hybrid search on the test claims, or is dropped |
+| Agent to agent (A2A) | A fraud agent in .NET with Microsoft Agent Framework, called from the Python worker. The rule score stays as the fallback. | Phase 9 | A referred claim gets its fraud findings through A2A and still finishes when that agent is down |
+| Reviewer eval and cost | Test claims with planted errors for the review agent, and a price per model so each agent\_run row has a cost | Phase 3 | The reviewer catches at least 9 of 10 planted errors; one claim shows its total cost |
+
+Digital PDF estimates are read as text since week 4, which needs no vision model. The [types of RAG](#m1jdja0m5w2.60216) table lists every search method and its stage.
+
+**In an interview,** call the orchestration “a LangGraph workflow with two specialised agents and fixed routing”. The agents do not choose the next step, which keeps claims predictable and easy to audit.
 
 ## Scope and users
 
@@ -92,6 +134,17 @@ Three services do the work: a Python API, a Python agent worker and a .NET polic
 
 *Diagram: Only the agent worker talks to the AI models (system architecture · full version)*
 
+Web app · React, TypeScript · Customer and handler screens\
+Microsoft Entra ID · Sign-in and roles\
+Main API · Python, FastAPI · Claims, files, decisions\
+Azure Service Bus · One message per claim\
+Agent worker · Python, LangGraph · Agents, fraud model, payout\
+Shared storage · PostgreSQL, pgvector · Claims, clauses, audit log · and saved agent state · Azure Blob Storage · Documents and photos\
+Policy service · .NET 10, MCP server · Policies, claim history\
+MCP\
+Azure AI services · Azure OpenAI · Language, vision, embeddings · Document Intelligence · Text, tables, positions · Content Safety · Injected-instruction checks\
+All services send traces to OpenTelemetry; model calls are also recorded in Langfuse
+
 Five rules keep the design simple:
 
 - **Models are behind one interface.** Changing from Azure OpenAI to Ollama is a setting, not a code change, for text steps. Vision steps and the release gate use the cloud model, because small local models often fail strict structured output.
@@ -111,6 +164,9 @@ Five rules keep the design simple:
 No single stack matches every job ad, so this one covers the skills that appear most often and still fits one coherent product.
 
 *Chart: Python, APIs and RAG lead the job ads, and the project uses all three (onetworesume.com · 834 job ads from 515 employers, 23 October 2026 · named skills at 12% or more)*
+
+Share of 834 AI engineer job ads that mention each skill\
+Used in this project · Not used
 
 Generic entries such as “LLMs” (79%) and “machine learning” (26%) are left out of the chart. [The source](https://www.onetworesume.com/skills/ai-engineer) does not say which countries it covers. [A second study](https://aishippinglabs.com/blog/what-is-an-ai-engineer-based-on-job-descriptions) of 889 roles includes Berlin, Amsterdam and London. It shows the same leaders, with Docker, CI/CD and Kubernetes each near 30%.
 
@@ -165,9 +221,9 @@ The project uses the AI patterns that teams were adopting in late 2026, but each
 | --- | --- | --- | --- |
 | Hybrid search with rank fusion | Clause search: meaning plus words, merged by rank | Clause numbers and legal terms need exact words; paraphrases need meaning | 1 |
 | Contextual retrieval | Before embedding, each clause gets a short header: product, section title, clause type and the clauses it refers to | A clause such as “this does not apply to 4.2” means nothing on its own | 1 |
-| Cross-encoder reranking | The top 20 fused results are reranked by a small open reranker model, and the best 8 go to the agent | Better order at low cost; kept only if Recall@8 improves on the test claims | 1 |
+| Cross-encoder reranking | The top 20 fused results are reranked by a small open reranker model, and the best 8 go to the agent | Better order at low cost; kept only if Recall@8 improves on the test claims | 4 |
 | Lightweight graph RAG | Clause references (“see 6.1”) are stored as edges and followed with a recursive SQL query | Exclusions and definitions arrive with the clause they limit | 1 |
-| Corrective RAG, bounded | If the coverage agent reports that the retrieved clauses do not answer the question, it rewrites the query once and searches again | Fixes weak retrieval without an open-ended agent loop | 2 |
+| Corrective RAG, bounded | If the coverage agent reports that the retrieved clauses do not answer the question, it rewrites the query once and searches again | Fixes weak retrieval without an open-ended agent loop | 4 |
 | Structured outputs | Every agent answers through a strict JSON schema, then a Pydantic model | Invalid answers are refused before any other step sees them | 1 |
 | Durable agent workflow with human-in-the-loop | LangGraph with a PostgreSQL checkpointer and interrupts for the customer, specialist and handler | Claims pause for days and survive restarts | 2 |
 | MCP, current stateless version (2026-07-28) | The .NET policy service is an MCP server over Streamable HTTP, with typed tool output schemas, policy wordings as MCP resources, and trace context passed in `_meta` | Several copies run with no shared session, and one trace runs from the web app into the .NET service | 2 |
@@ -203,9 +259,23 @@ The core patterns add about 12 hours. They are placed in Phases 1 to 4, and the 
 
 ## Agents and orchestration
 
-Three agents (intake, coverage and review) handle language and images. The fraud step scores risk with a plain machine learning model, not a language model, and plain code handles money and records. The order is fixed in a graph, so agents cannot skip a step.
+The design has three agents: intake, coverage and review. All three use a model; review runs code checks first, then the model reviewer. The fraud step scores risk with a plain machine learning model, not a language model, and plain code handles money and records. The order is fixed in a graph, so agents cannot skip a step.
 
 *Diagram: The workflow waits for a person twice, and only code handles money (agent workflow · one claim)*
+
+AI agent · Plain code · Waits for a person\
+Intake · Reads documents and photos\
+Ask the customer · Waits for the answer\
+missing\
+answer\
+Coverage · Finds and quotes clauses\
+Fraud · Model score with reasons\
+Payout · Exact decimal calculation\
+Coverage recheck · Uses the review notes\
+Review · Looks for errors and gaps\
+problem found, once\
+Handler decision · Approve, change or reject\
+Finalize · Letter and audit record
 
 | Step | Input | Tools | Output | If it fails |
 | --- | --- | --- | --- | --- |
@@ -222,16 +292,19 @@ This is the routing part of the workflow. An earlier version, without the questi
 
 ```python
 g.add_edge(START, "intake")
-g.add_conditional_edges("intake", after_intake, ["ask_customer", "coverage", "fraud", "incomplete"])
+g.add_conditional_edges("intake", after_intake,
+                        ["ask_customer", "coverage", "fraud", "incomplete"])
 g.add_edge("ask_customer", "intake")
-g.add_edge(["coverage", "fraud"], "payout")  # waits for both
+g.add_edge(["coverage", "fraud"], "payout")   # waits for both
 g.add_edge("payout", "review")
-g.add_conditional_edges("review", after_review, ["coverage_recheck", "route_decision"])
-g.add_edge("coverage_recheck", "payout")  # fraud does not run again
-g.add_conditional_edges("route_decision", who_decides, ["specialist_review", "decision"])
+g.add_conditional_edges("review", after_review,
+                        ["coverage_recheck", "route_decision"])
+g.add_edge("coverage_recheck", "payout")      # fraud does not run again
+g.add_conditional_edges("route_decision", who_decides,
+                        ["specialist_review", "decision"])
 g.add_edge("specialist_review", "decision")
-g.add_edge("incomplete", "decision")  # a person decides with facts missing
-g.add_edge("decision", "finalize")  # the letter is sent here, once
+g.add_edge("incomplete", "decision")          # a person decides with facts missing
+g.add_edge("decision", "finalize")            # the letter is sent here, once
 g.add_edge("finalize", END)
 
 MAX_QUESTIONS = 2
@@ -255,7 +328,8 @@ def incomplete(state):
 
 
 def after_review(state):
-    coverage_problems = [p for p in state["review"]["problems"] if p["source"] == "coverage"]
+    coverage_problems = [p for p in state["review"]["problems"]
+                         if p["source"] == "coverage"]
     retry = coverage_problems and state.get("rechecks", 0) < 1
     return "coverage_recheck" if retry else "route_decision"
 
@@ -282,7 +356,8 @@ def specialist_review(state):
 def decision(state):
     amount = state.get("payout", {}).get("amount", Decimal("0"))
     role = "team_lead" if amount > Decimal("5000") else "handler"
-    choice = interrupt({"type": "approval", "claim_id": state["claim_id"], "role": role})
+    choice = interrupt({"type": "approval", "claim_id": state["claim_id"],
+                        "role": role})
     return {"decision": choice}
 ```
 
@@ -473,7 +548,8 @@ def payout(lines, removed_ids, limit, excess, covered):
     if not covered:
         return Decimal("0.00")
     eligible = [line for line in lines if line.id not in removed_ids]
-    total = sum((line.net - line.betterment + line.vat for line in eligible), Decimal("0"))
+    total = sum((line.net - line.betterment + line.vat for line in eligible),
+                Decimal("0"))
     capped = min(total, limit)
     return max(capped - excess, Decimal("0")).quantize(CENT, ROUND_HALF_UP)
 ```
@@ -894,7 +970,7 @@ The first release ships in 4 weeks, by 17 January 2027, with Claude writing most
 | Platform | Docker Compose, GitHub Actions, PostgreSQL job table | Azure, Terraform, Kubernetes, Service Bus |
 | Records | Audit log and decision letter from a template | Retention jobs, data subject requests |
 
-Azure hosting is optional in week 4: if Adrian’s Azure subscription and Azure OpenAI access are ready, the services go to Container Apps; if not, the release runs locally with Docker Compose and the demo is recorded from there.
+The first release runs locally with Docker Compose and a model on Ollama, without Azure. The demo is recorded from there, and Azure hosting waits for Phase 5.
 
 ### Four weeks
 
@@ -903,7 +979,7 @@ Azure hosting is optional in week 4: if Adrian’s Azure subscription and Azure 
 | 1 Foundations | 21–27 Dec | Repository layout, Docker Compose with PostgreSQL and pgvector, FastAPI skeleton, CI pipeline, invented policy in two versions, .NET MCP policy service with four tools | Writes the payout function to the tests provided; reviews pull requests; requests Azure OpenAI access |
 | 2 Policy search | 28 Dec – 3 Jan | Clause loading with contextual headers, hybrid date-aware search, coverage agent with structured output and quote check, evaluation runner | Writes 20 test claims with expected results |
 | 3 Workflow | 4–10 Jan | LangGraph workflow with checkpointer, intake from text and PDF, fraud rules, payout, review and recheck, customer question, decision routing, audit log, API with live status | Reviews and runs the workflow tests; tries to break it |
-| 4 Release | 11–17 Jan | React handler screen, decision letter, release gate in CI, Langfuse tracing, attack claims, README; Container Apps deployment if Azure is ready | Records the three-minute demo; adds the project to the CV |
+| 4 Release | Started 22 Dec; due by 17 Jan | Local release without Azure: React handler screen first, then PDF upload, test users with roles, model review agent, model-call records (agent\_run) with Langfuse tracing, decision letter, release gate in CI, attack claims, README | Records the three-minute demo; adds the project to the CV |
 
 Weeks 1 and 2 include Christmas and New Year, so week 2 is kept lighter on Adrian’s side.
 
@@ -911,13 +987,24 @@ Weeks 1 and 2 include Christmas and New Year, so week 2 is kept lighter on Adria
 
 ### After the first release
 
-The phases below and the production coverage map become the expansion. Phase 0 to 2 work is already done by then, so the expansion starts with Phase 3 (documents and photos) and continues through Phase 10.
+The phases below and the production coverage map become the expansion. Phase 0 to 2 work is already done by then, so the expansion starts with Phase 3 (documents and photos) and continues through Phase 10. Two search items from Phases 1 and 2, reranking and the query rewrite, move to Phase 4, where the larger test set can show whether they help.
 
 ## Build plan
 
 Each phase ends with something that works. If time runs out after phase 2, there is still a complete project to show.
 
 *Chart: A complete first version is ready after week 7 of 14 (estimate at 8 to 10 hours a week, about 110 to 140 hours in total)*
+
+Week\
+0\. Foundations\
+1\. Policy search (RAG)\
+2\. Agent workflow and approval\
+3\. Documents and photos\
+4\. Fraud model and quality tests\
+5\. Azure, Kubernetes and security\
+6\. Demo and CV\
+Version 1\
+Full version
 
 The original task lists added up to about 170 hours against a budget of 112 to 140 (14 weeks at 8 to 10 hours). The phases below are rebalanced to fit as closely as possible; the hours are estimates to replace with real numbers after Phase 0.
 
@@ -945,7 +1032,7 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 ### Phase 1: Policy search (weeks 3–4)
 
 - [ ] Load the clauses into PostgreSQL with pgvector
-- [ ] Build the search by date, meaning and words, with contextual clause headers and reranking
+- [ ] Build the search by date, meaning and words, with contextual clause headers
 - [ ] Build the coverage agent with exact quotes
 - [ ] Run the 10 test claims automatically
 
@@ -980,6 +1067,7 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 - [ ] Finish the test set at 60 claims plus 15 hidden ones
 - [ ] Add the release gate to the pipeline
 - [ ] Record prompts, tokens and cost in Langfuse; add the model cascade, prompt caching and batch evaluation
+- [ ] Add reranking and one query rewrite, and keep each only if it beats hybrid search on the test claims
 
 **Done when** a bad prompt change is blocked automatically.
 
@@ -1158,3 +1246,4 @@ Replace each bracket with a measured number, or delete that part.
 | What would you change for a real insurer? | Legal review, real accuracy tests, load tests and a trial with handlers |
 | What was the hardest bug? | Write this one down when it happens |
 | Why MCP for an internal service? | It shows the standard protocol agents use for tools. REST would also work; the tools stay read-only either way |
+| Is this multi-agent orchestration? | Yes: a LangGraph workflow with two specialised agents and fixed routing. The agents do not choose the next step, so claims stay predictable and auditable |

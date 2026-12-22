@@ -16,7 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
-from fastapi import Depends, HTTPException, Query, Request, status
+from fastapi import Depends, HTTPException, Query, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 Role = Literal["customer", "handler", "team_lead", "specialist"]
 STAFF: frozenset[str] = frozenset({"handler", "team_lead", "specialist"})
@@ -47,13 +48,18 @@ TEST_USERS: dict[str, User] = {
 }
 
 
+# Declares the Bearer scheme in OpenAPI, so Swagger UI (/docs) shows an "Authorize" button
+# where you paste dev-ana, dev-adrian, ... auto_error=False: we raise our own 401 below.
+bearer = HTTPBearer(auto_error=False, description="A test user token, e.g. dev-adrian")
+
+
 def current_user(
-    request: Request, token: Annotated[str | None, Query(include_in_schema=False)] = None
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    token: Annotated[str | None, Query(include_in_schema=False)] = None,
 ) -> User:
     """The signed-in user. ``?token=`` is accepted too, because a browser's EventSource
     (live updates) cannot send headers."""
-    header = request.headers.get("Authorization", "")
-    value = header.removeprefix("Bearer ").strip() if header.startswith("Bearer ") else token
+    value = credentials.credentials if credentials else token
     user = TEST_USERS.get(value or "")
     if user is None:
         raise HTTPException(

@@ -110,22 +110,40 @@ flowchart LR
 The full graph and every step are explained in
 [the week 3 walkthrough](walkthrough/week-3.md).
 
-## 6. Where the project is going (first release, week 4)
+## 6. The first release (week 4)
 
 ```mermaid
 flowchart LR
-    web["Handler screen<br/>React"] --> api["Claims API<br/>FastAPI"]
-    api --> db[("PostgreSQL<br/>claims, clauses, audit,<br/>job table, checkpoints")]
-    worker["Agent worker<br/>LangGraph"] --> db
-    worker -- MCP --> policy["Policy service<br/>.NET 10"]
-    worker -- "chat + embeddings" --> llm["Azure OpenAI<br/>or Ollama"]
-    worker -. traces .-> lf["Langfuse"]
+    subgraph compose["docker compose up --build"]
+        web["Claims screen<br/>React + nginx<br/>:3000"]
+        api["Claims API<br/>FastAPI :8000<br/>test-user sign-in"]
+        db[("PostgreSQL<br/>claims, files, clauses,<br/>audit, jobs, agent_run,<br/>checkpoints")]
+        worker["Agent worker<br/>LangGraph"]
+        policy["Policy service<br/>.NET 10 MCP"]
+    end
+    browser([Ana / Adrian / Ioana / Radu]) -- "Bearer dev-name" --> web
+    web -- "/api (proxy, SSE unbuffered)" --> api
+    api -- "PDF upload: pypdf reads the estimate" --> db
+    api --> db
+    worker --> db
+    worker -- MCP --> policy
+    worker -- "chat + embeddings" --> llm["Ollama on your PC<br/>(Azure OpenAI later)"]
+    worker -. "traces, if keys set" .-> lf["Langfuse"]
 
     subgraph graph["Workflow inside the worker"]
         direction LR
-        intake --> coverage & fraud --> payout --> review --> decision["person decides"]
+        intake --> coverage & fraud --> payout --> review["review: code checks,<br/>then review agent"] --> decision["person decides"]
     end
 ```
+
+| Who | Token | May |
+| --- | --- | --- |
+| Customer (Ana, Mihai, Elena, Radu Ilie) | `dev-ana` ... | Create, upload PDFs, submit and answer, on own policies only. Sees the customer status and the letter. |
+| Handler (Adrian) | `dev-adrian` | See every claim, its files, recommendation, model calls and history; decide up to 5,000 EUR. |
+| Team lead (Ioana) | `dev-ioana` | Same as a handler, and claims above 5,000 EUR. |
+| Fraud specialist (Radu) | `dev-radu` | Give a finding on claims with a fraud score of 0.5 or more. |
+
+Every step is explained in [the week 4 walkthrough](walkthrough/week-4.md).
 
 ## Folder map
 
@@ -137,5 +155,6 @@ flowchart LR
 | `data/policies` | Invented policy wordings, 2025 and 2026 (loaded by `claims_worker.retrieval.loader`) | 1, 2 |
 | `infra/local` | Files used by Docker Compose | 1 |
 | `evals` | Test claims with expected results | 2 |
-| `web` | React handler screen | 4 |
+| `web` | React claims screen (customer and staff) | 4 |
+| `data/samples` | Sample PDFs (Ana's estimate and police report) and the script that makes them | 4 |
 | `docs` | This page, the week walkthroughs, design decisions | 1 |
