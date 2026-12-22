@@ -264,6 +264,7 @@ Customers, policies and past claims belong to the .NET policy service. It reads 
 | The model or the policy service, for a moment | The step is tried once more |
 | It keeps failing | The job is tried 3 times in all, waiting 30 s and then 60 s. Then the claim is `needs_attention` and a person can press *Run again* |
 | The worker stops in the middle of a claim | On restart it continues from the last finished step |
+| The API is away for a moment, such as during a restart | An open claim page keeps asking every 3 seconds, then its live updates continue |
 | The fraud check | The claim continues with "no score", shown to the handler |
 | The review agent | The claim continues with "Not reviewed by the model", shown to the handler |
 | The same answer or decision arrives twice | It belongs to one pause of the workflow and is used once |
@@ -305,6 +306,7 @@ Customers, policies and past claims belong to the .NET policy service. It reads 
 | `data/policies` | Invented policy wordings, 2025 and 2026 | Week 2 |
 | `data/samples` | Sample PDFs (Ana's estimate and police report) and the script that makes them | Week 4 |
 | `evals` | Test claims with expected results | Week 2 |
+| `e2e` | Browser tests of the whole platform, with a scripted model in place of Ollama | [Testing](testing.md) |
 | `infra/local` | SQL that creates the test database when PostgreSQL first starts | Week 1 |
 | `.github/workflows` | Checks on every pull request, ending in the release gate | Week 4 |
-| `docs` | This page, the walkthroughs and the decision records | |
+| `docs` | This page, the testing page, the walkthroughs and the decision records | |
