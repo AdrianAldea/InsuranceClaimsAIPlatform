@@ -59,11 +59,12 @@ describe("DecisionPanel", () => {
     expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
   });
 
-  it("offers Change and Reject, not Approve, when the claim is not covered", () => {
+  it("offers Change and Reject, not Approve, and starts on Reject, when the claim is not covered", () => {
     const notCovered = { answer: "not_covered" as const, policy_status: "active" };
     panel([], handler, { ...recommendation, coverage: notCovered });
     expect(screen.queryByLabelText("Approve as proposed")).toBeNull();
-    expect(screen.getByLabelText("Change lines")).toBeChecked();
+    expect(screen.getByLabelText("Change lines")).not.toBeChecked();
+    expect(screen.getByLabelText("Reject")).toBeChecked();
   });
 
   it("offers only Reject when the policy was cancelled", () => {

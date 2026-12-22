@@ -17,6 +17,15 @@ export function allowedActions(coverage: {
   return ["change", "reject"];
 }
 
+// The action selected when the form opens. A claim that is not covered starts on "Reject":
+// a change with no lines ticked pays the claim, so paying it must be a deliberate choice.
+export function defaultAction(coverage: {
+  answer?: string;
+  policy_status?: string | null;
+}): Action {
+  return coverage.answer === "not_covered" ? "reject" : allowedActions(coverage)[0];
+}
+
 interface Props {
   claim: Claim;
   user: User;
@@ -28,7 +37,7 @@ interface Props {
 
 export function DecisionPanel({ claim, user, recommendation, estimate, opened, onDone }: Props) {
   const allowed = allowedActions(recommendation.coverage);
-  const [action, setAction] = useState<Action>(allowed[0]);
+  const [action, setAction] = useState<Action>(defaultAction(recommendation.coverage));
   const [reasonCode, setReasonCode] = useState("");
   const [reason, setReason] = useState("");
   const proposed = recommendation.coverage.removed_items?.map((i) => i.line_id) ?? [];
