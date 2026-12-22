@@ -25,10 +25,17 @@ incident date, so a 2026 claim can never be answered from the 2025 wording.
 from __future__ import annotations
 
 import re
+import sys
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import psycopg
 from langchain_core.embeddings import Embeddings
+from psycopg.rows import class_row
+
+from claims_worker.llm import embedding_model_id, get_embeddings
+from claims_worker.settings import get_settings
 
 RRF_K = 60
 CANDIDATES = 20  # taken from each list before fusing
@@ -45,7 +52,16 @@ class SearchHit:
     kind: str
     body: str
     score: float
-    found_by: str  # "meaning #1, words #3" or "linked from 4.2": shown to handlers
+    found_by: str  # "meaning #1, words #3" or "linked from 4.2": saved with the answer
+
+
+@dataclass(frozen=True)
+class _Clause:
+    clause_no: str
+    title: str
+    kind: str
+    body: str
+    refers_to: list[str]
 
 
 def hybrid_search(
@@ -56,85 +72,110 @@ def hybrid_search(
     query: str,
     max_results: int = MAX_RESULTS,
 ) -> list[SearchHit]:
+    """The clauses of one wording that fit ``query``, best first, then the cover clauses."""
     vector = embeddings.embed_query(query)
-    by_meaning = [
-        row[0]
-        for row in conn.execute(
-            """
-            SELECT clause_no FROM policy_clause
-            WHERE wording_version = %s AND embedding_model = %s
-            ORDER BY embedding <=> %s::vector  -- cosine distance
-            LIMIT %s
-            """,
-            (wording_version, embedding_model, vector, CANDIDATES),
+    ranked = {
+        "meaning": _by_meaning(conn, wording_version, embedding_model, vector),
+        "words": _by_words(conn, wording_version, query),
+    }
+    scores = _fuse(ranked.values())
+    best_first = sorted(scores, key=lambda c: (-scores[c], c))
+    clauses = _load_clauses(conn, wording_version)
+    return [
+        SearchHit(
+            clause_no=clause_no,
+            title=clauses[clause_no].title,
+            kind=clauses[clause_no].kind,
+            body=clauses[clause_no].body,
+            score=round(scores.get(clause_no, 0.0), 5),
+            found_by=found_by or _ranks(ranked, clause_no),
         )
+        for clause_no, found_by in _choose(best_first, clauses, max_results).items()
     ]
+
+
+def _by_meaning(
+    conn: psycopg.Connection, wording_version: str, embedding_model: str, vector: list[float]
+) -> list[str]:
+    rows = conn.execute(
+        """
+        SELECT clause_no FROM policy_clause
+        WHERE wording_version = %s AND embedding_model = %s
+        ORDER BY embedding <=> %s::vector  -- cosine distance
+        LIMIT %s
+        """,
+        (wording_version, embedding_model, vector, CANDIDATES),
+    )
+    return [row[0] for row in rows]
+
+
+def _by_words(conn: psycopg.Connection, wording_version: str, query: str) -> list[str]:
     words = _any_word_query(query)
-    by_words: list[str] = []
-    if words:  # a query of only stop words or symbols has nothing to match
-        by_words = [
-            row[0]
-            for row in conn.execute(
-                """
-                SELECT clause_no FROM policy_clause, to_tsquery('english', %s) AS q
-                WHERE wording_version = %s AND words @@ q
-                ORDER BY ts_rank_cd(words, q) DESC, clause_no
-                LIMIT %s
-                """,
-                (words, wording_version, CANDIDATES),
-            )
-        ]
+    if not words:  # a query of only symbols has nothing to match
+        return []
+    rows = conn.execute(
+        """
+        SELECT clause_no FROM policy_clause, to_tsquery('english', %s) AS q
+        WHERE wording_version = %s AND words @@ q
+        ORDER BY ts_rank_cd(words, q) DESC, clause_no
+        LIMIT %s
+        """,
+        (words, wording_version, CANDIDATES),
+    )
+    return [row[0] for row in rows]
 
-    scores: dict[str, float] = {}
-    reasons: dict[str, list[str]] = {}
-    for name, ranked in (("meaning", by_meaning), ("words", by_words)):
+
+def _fuse(ranked_lists: Iterable[list[str]]) -> dict[str, float]:
+    """Reciprocal Rank Fusion: the score of every clause that is in at least one list."""
+    scores: dict[str, float] = defaultdict(float)
+    for ranked in ranked_lists:
         for rank, clause_no in enumerate(ranked, start=1):
-            scores[clause_no] = scores.get(clause_no, 0.0) + 1 / (RRF_K + rank)
-            reasons.setdefault(clause_no, []).append(f"{name} #{rank}")
-    fused = sorted(scores, key=lambda c: (-scores[c], c))
+            scores[clause_no] += 1 / (RRF_K + rank)
+    return dict(scores)
 
-    clauses = {
-        row[0]: row[1:]
-        for row in conn.execute(
+
+def _load_clauses(conn: psycopg.Connection, wording_version: str) -> dict[str, _Clause]:
+    with conn.cursor(row_factory=class_row(_Clause)) as cursor:
+        rows = cursor.execute(
             """
             SELECT clause_no, title, kind, body, refers_to FROM policy_clause
             WHERE wording_version = %s
             """,
             (wording_version,),
         )
-    }
+        return {clause.clause_no: clause for clause in rows}
 
-    # Keep the best few, then add the clauses they point to ("see 8.3"): a cover clause
-    # is often only correct together with the condition or exclusion it names.
-    chosen = fused[: min(TOP, max_results)]
-    found_by = {c: ", ".join(reasons[c]) for c in chosen}
+
+def _choose(
+    best_first: list[str], clauses: dict[str, _Clause], max_results: int
+) -> dict[str, str | None]:
+    """The clauses to return, in order, each with why it was added. None: it ranked well.
+
+    Keeps the best few, then adds the clauses they point to ("see 8.3"): a cover clause is
+    often only correct together with the condition or exclusion it names. ``setdefault``
+    leaves a clause that is already in where it is (like ``TryAdd`` on a C# dictionary).
+    """
+    chosen: dict[str, str | None] = dict.fromkeys(best_first[: min(TOP, max_results)])
     for clause_no in list(chosen):
-        for linked in clauses[clause_no][3]:
-            if linked not in found_by and len(chosen) < max_results:
-                chosen.append(linked)
-                found_by[linked] = f"linked from {clause_no}"
-    for clause_no in fused[TOP:]:
-        if len(chosen) >= max_results:
-            break
-        if clause_no not in found_by:
-            chosen.append(clause_no)
-            found_by[clause_no] = ", ".join(reasons[clause_no])
+        for linked in clauses[clause_no].refers_to:
+            if len(chosen) < max_results:
+                chosen.setdefault(linked, f"linked from {clause_no}")
+    for clause_no in best_first[TOP:]:
+        if len(chosen) < max_results:
+            chosen.setdefault(clause_no, None)
     for clause_no in sorted(clauses):
-        if clauses[clause_no][1] == "cover" and clause_no not in found_by:
-            chosen.append(clause_no)
-            found_by[clause_no] = "always included (cover clause)"
+        if clauses[clause_no].kind == "cover":
+            chosen.setdefault(clause_no, "always included (cover clause)")
+    return chosen
 
-    return [
-        SearchHit(
-            clause_no=c,
-            title=clauses[c][0],
-            kind=clauses[c][1],
-            body=clauses[c][2],
-            score=round(scores.get(c, 0.0), 5),
-            found_by=found_by[c],
-        )
-        for c in chosen
-    ]
+
+def _ranks(ranked: dict[str, list[str]], clause_no: str) -> str:
+    """For example ``meaning #1, words #3``."""
+    return ", ".join(
+        f"{name} #{found.index(clause_no) + 1}"
+        for name, found in ranked.items()
+        if clause_no in found
+    )
 
 
 def _any_word_query(text: str) -> str:
@@ -152,11 +193,6 @@ def main() -> None:
 
     uv run python -m claims_worker.retrieval.search COMP-2026 "someone hit my parked car"
     """
-    import sys
-
-    from claims_worker.llm import embedding_model_id, get_embeddings
-    from claims_worker.settings import get_settings
-
     version, query = sys.argv[1], " ".join(sys.argv[2:])
     settings = get_settings()
     with psycopg.connect(settings.psycopg_url) as conn:

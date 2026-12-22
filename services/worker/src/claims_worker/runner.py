@@ -314,7 +314,7 @@ def finish_job(conn: psycopg.Connection[Any], job: Job, error: Exception | None)
             (repr(error), RETRY_DELAY_SECONDS * job.attempts, job.id),
         )
     else:
-        # Give up: a person (an administrator) can retry it. The plan's "Needs attention".
+        # Give up. A handler or team lead can press "Run again" (status "Needs attention").
         conn.execute(
             "UPDATE claim_job SET status = 'failed', last_error = %s WHERE id = %s",
             (repr(error), job.id),
@@ -370,7 +370,6 @@ def main() -> None:
         embedding_model=embedding_model_id(settings),
         policy=McpPolicyService(settings.policy_service_url),
         database_url=settings.psycopg_url,
-        today=date.today(),  # noqa: DTZ011  a date without a time is enough here
     )
     # The checkpointer needs its own connection in autocommit mode (LangGraph's rule).
     with (

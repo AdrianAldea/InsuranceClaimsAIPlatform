@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any
 
 import psycopg
+from langgraph.graph import END
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
@@ -27,7 +28,7 @@ from claims_worker.agents.review import review_assessment
 from claims_worker.llm import describe_failure
 from claims_worker.pipeline import find_clauses
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
-from claims_worker.rules.payout import EstimateLine, calculate_payout
+from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
 from claims_worker.workflow.state import ClaimState
@@ -66,6 +67,23 @@ def claim_facts(state: ClaimState) -> ClaimFacts:
         lines=estimate_lines(state),
         documents=tuple(state.get("documents", [])),
     )
+
+
+def payout_without(
+    removed: list[str], state: ClaimState, ctx: WorkflowContext
+) -> tuple[PayoutResult, dict[str, Any]]:
+    """The amount when ``removed`` lines are not paid, and the policy limits it used."""
+    limits = ctx.policy.get_limits(
+        state["policy_number"], date.fromisoformat(state["incident_date"])
+    )
+    result = calculate_payout(
+        estimate_lines(state),
+        removed,
+        limit=Decimal(limits["coverLimit"]),
+        excess=Decimal(limits["excess"]),
+        covered=True,
+    )
+    return result, limits
 
 
 def coverage_record(assessment: CoverageAssessment) -> dict[str, Any]:
@@ -173,8 +191,11 @@ def fraud(state: ClaimState, runtime: Ctx) -> Update:
             policy=state["policy"],
             history=history,
         )
-    except Exception as error:  # noqa: BLE001  the plan: continue with "no score" shown
-        return {"fraud": {"score": None, "reasons": [f"fraud check failed: {error}"]}}
+    except Exception:
+        # The claim goes on without a score; the technical error is for the log only.
+        log.exception("fraud check failed for claim %s", state["claim_id"])
+        reason = "The fraud check did not run, so there is no score."
+        return {"fraud": {"score": None, "reasons": [reason]}}
     return {"fraud": {"score": result.score, "reasons": list(result.reasons)}}
 
 
@@ -182,16 +203,8 @@ def payout(state: ClaimState, runtime: Ctx) -> Update:
     cover = state["coverage"]
     if cover["answer"] != "covered" or not cover["passed_checks"]:
         return {"payout": None}  # a person decides; no amount is proposed
-    limits = runtime.context.policy.get_limits(
-        state["policy_number"], date.fromisoformat(state["incident_date"])
-    )
-    result = calculate_payout(
-        estimate_lines(state),
-        [item["line_id"] for item in cover["removed_items"]],
-        limit=Decimal(limits["coverLimit"]),
-        excess=Decimal(limits["excess"]),
-        covered=True,
-    )
+    removed = [item["line_id"] for item in cover["removed_items"]]
+    result, limits = payout_without(removed, state, runtime.context)
     return {
         "payout": {
             "amount": str(result.amount),
@@ -237,7 +250,7 @@ def review(state: ClaimState, runtime: Ctx) -> Update:
             )
             problems += [p.model_dump() for p in found.problems]
             update["prompt_versions"] = {**state.get("prompt_versions", {}), "review": version}
-        except Exception as error:  # noqa: BLE001  the review is advice; never block a claim
+        except Exception as error:  # the review is advice; never block a claim
             log.warning("review agent failed", exc_info=error)
             note = (
                 f"Not reviewed by the model: {describe_failure(error)}. "
@@ -279,7 +292,7 @@ def specialist_review(state: ClaimState) -> Update:
 
 
 def after_finalize(state: ClaimState) -> str:
-    return "decision" if state["outcome"]["status"] == "needs_team_lead" else "__end__"
+    return "decision" if state["outcome"]["status"] == "needs_team_lead" else END
 
 
 def decision(state: ClaimState) -> Update:
@@ -307,16 +320,7 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
         removed = list(choice.get("removed_line_ids", []))
     else:
         removed = [item["line_id"] for item in state.get("coverage", {}).get("removed_items", [])]
-    limits = runtime.context.policy.get_limits(
-        state["policy_number"], date.fromisoformat(state["incident_date"])
-    )
-    result = calculate_payout(
-        estimate_lines(state),
-        removed,
-        limit=Decimal(limits["coverLimit"]),
-        excess=Decimal(limits["excess"]),
-        covered=True,
-    )
+    result, limits = payout_without(removed, state, runtime.context)
     if result.amount > TEAM_LEAD_ABOVE and choice.get("role") != "team_lead":
         # The person kept lines the agents removed and the payout is now above the
         # handler's limit: a team lead decides instead. Checked on the FINAL amount.

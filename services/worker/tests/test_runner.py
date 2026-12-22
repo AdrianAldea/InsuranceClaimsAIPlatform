@@ -2,89 +2,20 @@
 
 This is the plan's "done when" test for the workflow: a text claim goes from report to
 decision even if the worker restarts in between, with one audit row per step.
-Each "process" below has its own database connections and its own compiled graph, as a
+Each ``worker_process`` has its own database connections and its own compiled graph, as a
 new worker process would; only PostgreSQL connects them.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import contextmanager
-from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from langgraph.checkpoint.postgres import PostgresSaver
-from psycopg.rows import dict_row
-from workflow_helpers import ANA_LINES, COVERED, context, intake_answer
+from workflow_helpers import COVERED, STAFF, intake_answer, new_claim, status, worker_process
 
 from claims_worker import runner
-from claims_worker.runner import work_once
-from claims_worker.workflow.graph import build_graph
-
-
-@contextmanager
-def worker_process(url: str, answers: list[Any]) -> Iterator[Any]:
-    """A fresh worker: new connections, new checkpointer, new graph."""
-    ctx, _ = context(answers, url)
-    with (
-        psycopg.connect(url, autocommit=True, prepare_threshold=0, row_factory=dict_row) as sc,
-        psycopg.connect(url) as conn,
-    ):
-        saver = PostgresSaver(sc)
-        saver.setup()
-        graph = build_graph(saver)
-        yield lambda: work_once(graph, ctx, conn)
-
-
-@pytest.fixture(autouse=True)
-def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Failed jobs wait 30 s before the next attempt; tests don't."""
-    monkeypatch.setattr(runner, "RETRY_DELAY_SECONDS", 0)
-
-
-@pytest.fixture
-def api(wordings_loaded: str) -> Iterator[TestClient]:
-    with psycopg.connect(wordings_loaded) as conn:
-        conn.execute("TRUNCATE claim CASCADE")  # jobs, lines, decisions of earlier runs
-    from claims_api.main import app  # DATABASE_URL was set by the migrated fixture
-
-    # Signed in as Ana, the customer. Staff calls pass STAFF or LEAD headers.
-    with TestClient(app, headers={"Authorization": "Bearer dev-ana"}) as client:
-        yield client
-
-
-STAFF = {"Authorization": "Bearer dev-adrian"}  # claims handler
-
-
-def new_claim(api: TestClient) -> str:
-    estimate = [
-        {"line_id": line["id"], "description": line["description"], "net": line["net"],
-         "vat": line["vat"]}
-        for line in ANA_LINES
-    ]  # fmt: skip
-    response = api.post(
-        "/claims",
-        json={
-            "policy_number": "POL-2026-0042",
-            "incident_date": "2026-11-14",
-            "description": "My parked car was hit overnight and the driver drove off.",
-            "amount_claimed": "1840.00",
-            "documents": ["repair_estimate"],
-            "estimate": estimate,
-        },
-    )
-    assert response.status_code == 201, response.text
-    claim_id: str = response.json()["id"]
-    assert api.post(f"/claims/{claim_id}/submit").status_code == 202
-    return claim_id
-
-
-def status(api: TestClient, claim_id: str) -> str:
-    result: str = api.get(f"/claims/{claim_id}", headers=STAFF).json()["status"]
-    return result
 
 
 def test_claim_survives_worker_restarts(api: TestClient, wordings_loaded: str) -> None:

@@ -1,8 +1,8 @@
 """Assess one claim from start to finish: policy, search, coverage agent, payout.
 
-This is the straight-line version of the workflow. In week 3 each step below becomes a
-node of the LangGraph graph (with routing to a handler, retries and saved state), but the
-steps and their order stay the same:
+This is the straight-line version of the workflow, used by ``evals.py`` to measure a model.
+The platform itself runs ``workflow/graph.py``: the same steps, with routing to people,
+retries and saved state. The steps in order:
 
 1. ``get_policy`` / ``get_limits`` over MCP: which wording applies on the incident date,
    and the limit and excess. Code, not the model, decides this.
@@ -14,7 +14,7 @@ steps and their order stay the same:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 import psycopg
@@ -68,13 +68,7 @@ async def assess_claim(
         # No cover on that date: nothing for the model to decide.
         return ClaimAssessment(policy.get("wordingVersion"), policy["status"], None, None)
 
-    claim = ClaimFacts(
-        description=claim.description,
-        incident_date=claim.incident_date,
-        wording_version=policy["wordingVersion"],
-        lines=claim.lines,
-        documents=claim.documents,
-    )
+    claim = replace(claim, wording_version=policy["wordingVersion"])
     clauses = find_clauses(conn, embeddings, embedding_model, claim)
     coverage = assess_coverage(model, claim, clauses)
     payout = await _payout(

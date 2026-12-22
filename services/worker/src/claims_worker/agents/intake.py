@@ -15,9 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from claims_worker.agents.coverage import PROMPT_FILE, prompt_version
-
-INTAKE_PROMPT = PROMPT_FILE.parent / "intake.md"
+from claims_worker.agents.prompts import ask, load_prompt
 
 IncidentType = Literal["collision", "parked_damage", "hail_storm_flood", "theft", "glass", "other"]
 
@@ -36,13 +34,10 @@ def extract_facts(
     model: BaseChatModel, description: str, answers: Sequence[str] = ()
 ) -> tuple[IntakeFacts, str]:
     """Return the facts and the version of the prompt that produced them."""
-    system = INTAKE_PROMPT.read_text(encoding="utf-8")
+    prompt = load_prompt("intake")
     text = description + "".join(f"\n\nLater answer from the customer:\n{a}" for a in answers)
-    raw = model.with_structured_output(IntakeFacts).invoke(
-        [SystemMessage(system), HumanMessage(f"<<<\n{text}\n>>>")]
-    )
-    facts = raw if isinstance(raw, IntakeFacts) else IntakeFacts.model_validate(raw)
-    return facts, prompt_version(system)
+    messages = [SystemMessage(prompt.text), HumanMessage(f"<<<\n{text}\n>>>")]
+    return ask(model, IntakeFacts, messages), prompt.version
 
 
 # Documents each wording asks for, by incident type. The 2026 wording added the police

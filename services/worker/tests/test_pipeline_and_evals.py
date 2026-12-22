@@ -71,7 +71,7 @@ def test_c01_end_to_end(conn: psycopg.Connection, fake_policy_service: dict[str,
         )
     )
     assert result.payout is not None and result.payout.amount == Decimal("1400.00")
-    assert compare(claim.expected, result.wording_version, result) == []
+    assert compare(claim.expected, result) == []
 
 
 def test_inactive_policy_skips_the_model(

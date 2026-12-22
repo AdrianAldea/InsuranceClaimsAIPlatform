@@ -12,18 +12,14 @@ from typing import Any
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from langgraph.types import Command
-from test_runner import api, new_claim
-from test_workflow import Run
-from workflow_helpers import COVERED, claim, intake_answer, lines
+from workflow_helpers import COVERED, Run, claim, intake_answer, lines, new_claim
 
 from claims_worker import runner
 from claims_worker.agents.intake import IntakeFacts, missing_items
 from claims_worker.rules.fraud import score_claim
 from claims_worker.workflow import nodes
-
-__all__ = ["api"]  # pytest fixture used below
-
 
 # --- fraud score ------------------------------------------------------------------------
 
@@ -69,6 +65,8 @@ def test_a_failed_fraud_check_shows_no_score_and_does_not_stop_the_claim(
     monkeypatch.setattr(run.ctx.policy, "get_claim_history", broken)
     assert run.go(claim()) == {"type": "approval", "role": "handler"}
     assert run.state["fraud"]["score"] is None
+    # The handler reads what it means; the technical error stays in the worker's log.
+    assert run.state["fraud"]["reasons"] == ["The fraud check did not run, so there is no score."]
     assert {"source": "fraud", "text": "No fraud score"} in run.state["review"]["problems"]
 
 
@@ -116,7 +114,9 @@ def test_a_new_estimate_in_an_answer_replaces_the_old_one(wordings_loaded: str) 
 # --- the job queue ----------------------------------------------------------------------
 
 
-def test_a_job_is_taken_over_only_after_its_10_minutes(api: Any, wordings_loaded: str) -> None:
+def test_a_job_is_taken_over_only_after_its_10_minutes(
+    api: TestClient, wordings_loaded: str
+) -> None:
     new_claim(api)
     with psycopg.connect(wordings_loaded) as conn:
         assert runner.take_job(conn) is not None
@@ -128,7 +128,9 @@ def test_a_job_is_taken_over_only_after_its_10_minutes(api: Any, wordings_loaded
         assert again is not None and again.attempts == 2
 
 
-def test_two_jobs_of_one_claim_never_run_at_the_same_time(api: Any, wordings_loaded: str) -> None:
+def test_two_jobs_of_one_claim_never_run_at_the_same_time(
+    api: TestClient, wordings_loaded: str
+) -> None:
     first, second = new_claim(api), new_claim(api)
     with psycopg.connect(wordings_loaded) as conn:
         conn.execute("UPDATE claim_job SET run_after = now() + interval '1 hour'")

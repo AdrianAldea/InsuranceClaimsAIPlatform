@@ -20,9 +20,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from claims_worker.agents.coverage import PROMPT_FILE, prompt_version
-
-REVIEW_PROMPT = PROMPT_FILE.parent / "review.md"
+from claims_worker.agents.prompts import ask, load_prompt
 
 
 class ReviewProblem(BaseModel):
@@ -41,7 +39,7 @@ def review_assessment(
     coverage: dict[str, Any],
 ) -> tuple[ReviewResult, str]:
     """Return the reviewer's problems and the version of the prompt that produced them."""
-    system = REVIEW_PROMPT.read_text(encoding="utf-8")
+    prompt = load_prompt("review")
     assessment = {
         key: coverage.get(key)
         for key in ("answer", "explanation", "citations", "removed_items", "missing_information")
@@ -52,8 +50,5 @@ def review_assessment(
         f"Estimate lines:\n<<<\n{json.dumps(lines, indent=1)}\n>>>\n\n"
         f"Assessment:\n<<<\n{json.dumps(assessment, indent=1)}\n>>>"
     )
-    raw = model.with_structured_output(ReviewResult).invoke(
-        [SystemMessage(system), HumanMessage(message)]
-    )
-    result = raw if isinstance(raw, ReviewResult) else ReviewResult.model_validate(raw)
-    return result, prompt_version(system)
+    messages = [SystemMessage(prompt.text), HumanMessage(message)]
+    return ask(model, ReviewResult, messages), prompt.version

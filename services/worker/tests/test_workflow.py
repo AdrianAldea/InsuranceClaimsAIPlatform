@@ -3,9 +3,6 @@ service. State is kept in memory here; test_runner.py uses PostgreSQL and restar
 
 from __future__ import annotations
 
-from typing import Any
-
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from workflow_helpers import (
     BIG_LINES,
@@ -13,38 +10,13 @@ from workflow_helpers import (
     COVERED_NO_REMOVALS,
     COVERED_TWO_LINES,
     INVENTED,
+    Run,
     claim,
-    context,
     intake_answer,
     lines,
 )
 
-from claims_worker.workflow.graph import build_graph
-
 APPROVE = {"action": "approve", "user": "ana.handler", "role": "handler"}
-
-
-class Run:
-    """Drives one claim through the graph, like the worker does, and records the steps."""
-
-    def __init__(self, answers: list[Any], database_url: str) -> None:
-        self.graph = build_graph(InMemorySaver())
-        self.ctx, self.model = context(answers, database_url)
-        self.config: Any = {"configurable": {"thread_id": "t1"}}
-        self.steps: list[str] = []
-
-    def go(self, graph_input: Any) -> dict[str, Any] | None:
-        """Run until the next pause; return what the pause asks for, or None at the end."""
-        for chunk in self.graph.stream(
-            graph_input, self.config, context=self.ctx, stream_mode="updates"
-        ):
-            self.steps += [step for step in chunk if step != "__interrupt__"]
-        snapshot = self.graph.get_state(self.config)
-        return snapshot.interrupts[0].value if snapshot.interrupts else None
-
-    @property
-    def state(self) -> dict[str, Any]:
-        return dict(self.graph.get_state(self.config).values)
 
 
 def test_ana_reaches_a_handler_and_is_approved(wordings_loaded: str) -> None:

@@ -418,7 +418,6 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
-    { name = "pypdf" },
     { name = "pyyaml" },
 ]
 
@@ -434,7 +433,6 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.10" },
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pydantic-settings", specifier = "==2.16.4" },
-    { name = "pypdf", specifier = "==7.4.2" },
     { name = "pyyaml", specifier = "==6.0.5" },
 ]
 

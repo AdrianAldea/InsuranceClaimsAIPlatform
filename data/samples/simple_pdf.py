@@ -26,8 +26,7 @@ def make_pdf(pages: list[list[str]]) -> bytes:
             f"/Resources << /Font << /F1 {font_id} 0 R >> >> /Contents {content_id} 0 R >>".encode()
         )
         ops = ["BT", "/F1 11 Tf", "14 TL", "50 790 Td"]
-        for line in lines:
-            ops.append(f"({_escape(line)}) Tj T*")
+        ops += [f"({_escape(line)}) Tj T*" for line in lines]
         ops.append("ET")
         stream = "\n".join(ops).encode("latin-1")
         objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")

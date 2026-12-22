@@ -1,4 +1,4 @@
-"""The review agent (week 4): a model reads the coverage assessment after the code checks.
+"""The review agent: a model reads the coverage assessment after the code checks.
 
 Its "coverage" problems send the claim back to the coverage agent once; its other
 problems, and a review that failed, are shown to the handler. It never blocks a claim.
@@ -6,24 +6,7 @@ problems, and a review that failed, are shown to the handler. It never blocks a 
 
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import Any
-
-from test_workflow import Run
-from workflow_helpers import COVERED, claim, intake_answer
-
-from claims_worker.agents.fake import ScriptedChatModel
-
-
-def reviewed_run(answers: list[Any], reviews: list[Any], database_url: str) -> Run:
-    run = Run(answers, database_url)
-    run.ctx = replace(run.ctx, review_model=ScriptedChatModel(answers=reviews))
-    return run
-
-
-def problems(run: Run) -> list[dict[str, str]]:
-    result: list[dict[str, str]] = run.state["review"]["problems"]
-    return result
+from workflow_helpers import COVERED, claim, intake_answer, problems, reviewed_run
 
 
 def test_a_clean_review_adds_nothing(wordings_loaded: str) -> None:

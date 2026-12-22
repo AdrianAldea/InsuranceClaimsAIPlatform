@@ -45,22 +45,13 @@ class McpPolicyService:
         self.url = url
 
     def get_policy(self, policy_number: str, on_date: date) -> dict[str, Any]:
-        result: dict[str, Any] = asyncio.run(
-            policy_client.get_policy(policy_number, on_date, self.url)
-        )
-        return result
+        return asyncio.run(policy_client.get_policy(policy_number, on_date, self.url))
 
     def get_limits(self, policy_number: str, on_date: date) -> dict[str, Any]:
-        result: dict[str, Any] = asyncio.run(
-            policy_client.get_limits(policy_number, on_date, self.url)
-        )
-        return result
+        return asyncio.run(policy_client.get_limits(policy_number, on_date, self.url))
 
     def get_claim_history(self, policy_number: str) -> dict[str, Any]:
-        result: dict[str, Any] = asyncio.run(
-            policy_client.get_claim_history(policy_number, self.url)
-        )
-        return result
+        return asyncio.run(policy_client.get_claim_history(policy_number, self.url))
 
 
 class InMemoryPolicyService:
