@@ -9,6 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,6 +35,12 @@ class WorkerSettings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434/v1"
     ollama_chat_model: str = "qwen3:8b"
     ollama_embedding_model: str = "nomic-embed-text"
+
+    # Limits on one model call. The worker does one job at a time, so a call without limits
+    # can hold up every claim: qwen3:8b once wrote for 7 minutes without stopping. Normal
+    # answers have at most about 1,500 tokens and take 15 s on a GPU, thinking included.
+    llm_timeout_seconds: PositiveFloat = 120
+    llm_max_output_tokens: PositiveInt = 4000
 
     # The review agent (a model call after the code checks). Off: code checks only.
     review_agent: bool = True

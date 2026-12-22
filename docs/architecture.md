@@ -266,7 +266,8 @@ Customers, policies and past claims belong to the .NET policy service. It reads 
 | The worker stops in the middle of a claim | On restart it continues from the last finished step |
 | The API is away for a moment, such as during a restart | An open claim page keeps asking every 3 seconds, then its live updates continue |
 | The fraud check | The claim continues with "no score", shown to the handler |
-| The review agent | The claim continues with "Not reviewed by the model", shown to the handler |
+| A model call that does not end | It is stopped after 120 s or 4,000 output tokens (`LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`) and counts as failed. Without this, one call held up every claim for 7 minutes |
+| The review agent | The claim continues with "Not reviewed by the model" and the reason in plain words, shown to the handler. The technical error is in the *Model calls* table and the worker's log |
 | The same answer or decision arrives twice | It belongs to one pause of the workflow and is used once |
 
 ## 9. Known limits

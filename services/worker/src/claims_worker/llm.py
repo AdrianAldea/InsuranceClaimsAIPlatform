@@ -8,6 +8,10 @@ from Microsoft.Extensions.AI. Which provider stands behind them is a setting:
 * ``ollama``: a model on your own PC, through Ollama's OpenAI-compatible API. Free, private.
 * ``fake`` / ``hashing``: no network at all. Tests and CI use these, so they never cost
   money and always give the same answer.
+
+Every call has two limits, from the settings: ``LLM_TIMEOUT_SECONDS`` (like
+``HttpClient.Timeout``) and, for chat, ``LLM_MAX_OUTPUT_TOKENS``. The second one matters
+because a model can repeat itself without end; it then stops with an error, not an answer.
 """
 
 from __future__ import annotations
@@ -19,9 +23,16 @@ import re
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import AzureChatOpenAI, AzureOpenAIEmbeddings, ChatOpenAI, OpenAIEmbeddings
+from openai import APIConnectionError, APITimeoutError, LengthFinishReasonError
 from pydantic import SecretStr
 
 from claims_worker.settings import WorkerSettings
+
+# The OpenAI client sends a failed request again by itself, twice, and each try gets the full
+# time limit: 3 x 120 s. The workflow already repeats a failed step and a failed job, so for
+# the model on your own PC the client does not. Azure keeps the client's default, because
+# "too many requests, wait a moment" is a normal answer there.
+OLLAMA_CLIENT_RETRIES = 0
 
 _WORD = re.compile(r"[a-z0-9]+")
 # Very common words carry no meaning for search, so the hashing embedder skips them.
@@ -98,6 +109,7 @@ def get_embeddings(settings: WorkerSettings) -> Embeddings:
                 deployment=settings.azure_openai_embedding_deployment,
                 openai_api_version=settings.azure_openai_api_version,
                 openai_api_key=SecretStr(settings.azure_openai_api_key),
+                request_timeout=settings.llm_timeout_seconds,
             )
         case "ollama":
             return OpenAIEmbeddings(
@@ -106,6 +118,8 @@ def get_embeddings(settings: WorkerSettings) -> Embeddings:
                 openai_api_key=SecretStr("ollama"),  # Ollama ignores the key, the client needs one
                 # Ollama takes plain text; skip OpenAI's tokenizer-based splitting.
                 check_embedding_ctx_length=False,
+                request_timeout=settings.llm_timeout_seconds,
+                max_retries=OLLAMA_CLIENT_RETRIES,
             )
 
 
@@ -119,6 +133,8 @@ def get_chat_model(settings: WorkerSettings) -> BaseChatModel:
                 api_version=settings.azure_openai_api_version,
                 api_key=SecretStr(settings.azure_openai_api_key),
                 temperature=0,
+                timeout=settings.llm_timeout_seconds,
+                max_tokens=settings.llm_max_output_tokens,
             )
         case "ollama":
             return ChatOpenAI(
@@ -126,9 +142,28 @@ def get_chat_model(settings: WorkerSettings) -> BaseChatModel:
                 model=settings.ollama_chat_model,
                 api_key=SecretStr("ollama"),
                 temperature=0,
+                timeout=settings.llm_timeout_seconds,
+                max_tokens=settings.llm_max_output_tokens,
+                max_retries=OLLAMA_CLIENT_RETRIES,
             )
         case "fake":
             raise ValueError(
                 "LLM_PROVIDER=fake has no general chat model. Tests pass a scripted model "
                 "to the agent directly; set LLM_PROVIDER=azure or ollama to run agents."
             )
+
+
+def describe_failure(error: Exception) -> str:
+    """Why a model call failed, in words for the claims handler.
+
+    The technical error stays in the worker's log and in the "Model calls" table.
+    """
+    match error:
+        case APITimeoutError():  # before APIConnectionError: it is a kind of connection error
+            return "it gave no answer within the time limit"
+        case LengthFinishReasonError():
+            return "its answer became too long and was cut off"
+        case APIConnectionError():
+            return "the model could not be reached"
+        case _:
+            return "the model call failed"

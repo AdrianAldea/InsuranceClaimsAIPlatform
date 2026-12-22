@@ -12,6 +12,7 @@ Rules every step follows (from the plan, "Rules that prevent common bugs"):
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -23,6 +24,7 @@ from langgraph.types import interrupt
 from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment, assess_coverage
 from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
+from claims_worker.llm import describe_failure
 from claims_worker.pipeline import find_clauses
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
 from claims_worker.rules.payout import EstimateLine, calculate_payout
@@ -30,6 +32,7 @@ from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
 from claims_worker.workflow.state import ClaimState
 
+log = logging.getLogger(__name__)
 MAX_QUESTIONS = 2
 MAX_RECHECKS = 1
 TEAM_LEAD_ABOVE = Decimal("5000.00")
@@ -235,7 +238,12 @@ def review(state: ClaimState, runtime: Ctx) -> Update:
             problems += [p.model_dump() for p in found.problems]
             update["prompt_versions"] = {**state.get("prompt_versions", {}), "review": version}
         except Exception as error:  # noqa: BLE001  the review is advice; never block a claim
-            problems.append({"source": "open_point", "text": f"Not reviewed by the model: {error}"})
+            log.warning("review agent failed", exc_info=error)
+            note = (
+                f"Not reviewed by the model: {describe_failure(error)}. "
+                "Check the coverage answer and the lines not paid yourself."
+            )
+            problems.append({"source": "open_point", "text": note})
     return {**update, "review": {"problems": problems}}
 
 
