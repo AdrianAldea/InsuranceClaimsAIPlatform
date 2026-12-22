@@ -104,7 +104,7 @@ flowchart LR
     worker["Worker<br/>runner.py + LangGraph"] -- "take job<br/>FOR UPDATE SKIP LOCKED" --> db
     worker -- "state after every step" --> db
     worker -- MCP --> policy["Policy service"]
-    worker -- "chat + embeddings" --> llm["Ollama or Azure OpenAI"]
+    worker -- "chat + embeddings" --> llm["Ollama (default) or Azure OpenAI (optional)"]
 ```
 
 The full graph and every step are explained in
@@ -127,7 +127,7 @@ flowchart LR
     api --> db
     worker --> db
     worker -- MCP --> policy
-    worker -- "chat + embeddings" --> llm["Ollama on your PC<br/>(Azure OpenAI later)"]
+    worker -- "chat + embeddings" --> llm["Ollama on your PC<br/>(Azure OpenAI optional)"]
     worker -. "traces, if keys set" .-> lf["Langfuse"]
 
     subgraph graph["Workflow inside the worker"]
