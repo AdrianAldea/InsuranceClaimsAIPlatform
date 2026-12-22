@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from claims_api.auth import actor_name
 from claims_api.models import ClaimStatus
 
 
@@ -130,6 +131,7 @@ class ClaimRead(BaseModel):
     updated_at: datetime
 
     question: list[str] | None = None  # what the customer was asked for, while waiting
+    last_error: str | None = None  # why the worker gave up, while the claim needs attention
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -232,7 +234,8 @@ class AuditEventRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    actor: str
+    # Stored with the user's id, shown with the name.
+    actor: Annotated[str, AfterValidator(actor_name)]
     action: str
     detail: dict[str, Any]
     created_at: datetime

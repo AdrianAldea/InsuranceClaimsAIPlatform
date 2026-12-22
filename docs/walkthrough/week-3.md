@@ -48,7 +48,9 @@ with it.
 or a person with SQL access cannot rewrite history; they get
 `audit_event rows cannot be changed or deleted`. It has no foreign key to `claim` on
 purpose: claim files are deleted after 90 days, the history is kept with IDs only. (That is the
-plan. Neither part is built yet; see [known limits](../architecture.md#9-known-limits).)
+plan. IDs only is built since then, see
+[what the history keeps](../architecture.md#what-the-permanent-history-keeps); deleting after
+90 days is not.)
 
 LangGraph creates its own tables (`checkpoints`, `checkpoint_writes`, ...). Alembic is
 told to ignore them in `migrations/env.py`, otherwise `alembic check` would want to drop

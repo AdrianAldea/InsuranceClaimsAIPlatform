@@ -27,6 +27,7 @@ export interface Claim {
   amount_approved: string | null;
   decision_letter: string | null;
   question?: string[] | null; // what the workflow asked the customer for, while waiting
+  last_error?: string | null; // staff only: why the worker gave up on the claim
   created_at: string;
   updated_at?: string;
 }
@@ -114,7 +115,7 @@ export interface AuditEvent {
   id: number;
   actor: string;
   action: string;
-  detail: Record<string, unknown>;
+  detail: Record<string, unknown>; // IDs, versions and codes: never what a person wrote
   created_at: string;
 }
 

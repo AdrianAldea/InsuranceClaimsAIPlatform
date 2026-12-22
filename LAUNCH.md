@@ -168,7 +168,7 @@ $rec.payout; $rec.coverage.citations
 $decision = @{ recommendation_version = $rec.version; action = "approve" } | ConvertTo-Json
 Invoke-RestMethod -Method Post "$api/claims/$($claim.id)/decision" -Headers $adrian -ContentType "application/json" -Body $decision
 
-# The whole history, one row per step
+# The whole history, one row per step. It holds IDs only, never what a person wrote.
 Invoke-RestMethod "$api/claims/$($claim.id)/audit" -Headers $adrian | Format-Table id, actor, action, created_at
 # Every model call: step, model, tokens, time
 Invoke-RestMethod "$api/claims/$($claim.id)/agent-runs" -Headers $adrian | Format-Table

@@ -33,5 +33,8 @@ survive worker restarts. Every step must be explainable later (requirement F10).
   or team lead can press *Run again*, which continues from the last finished step.
 * An answer carries the id of the pause it answers, so a repeated job cannot answer a later
   question by mistake.
-* Not built yet: the log should hold IDs only, but today it also holds the customer's answers
-  and the letter (see *Known limits* in `docs/architecture.md`).
+* The log holds IDs, versions and fixed codes only. At first it held each step's full result,
+  with the customer's answers and the letter, in rows that nobody can delete. A database
+  constraint now refuses that (migration 0007), because two services write to the table. The
+  texts stay in tables that are deleted with the claim. Details in `docs/architecture.md`,
+  section 7.

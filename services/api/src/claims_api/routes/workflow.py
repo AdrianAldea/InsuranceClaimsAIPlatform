@@ -120,7 +120,10 @@ def decide(
     )
     claim.status = ClaimStatus.IN_PROGRESS
     payload = {**body.model_dump(), "user": user.name, "role": user.role}
-    queue_job(session, claim, "resume", payload, user, action=f"decision_{body.action}")
+    codes = body.model_dump(include={"recommendation_version", "reason_code", "removed_line_ids"})
+    queue_job(
+        session, claim, "resume", payload, user, action=f"decision_{body.action}", codes=codes
+    )
     return present(session, claim, user)
 
 

@@ -74,7 +74,8 @@ Rules from the plan that the screen enforces:
 
 * **Approve stays disabled until every quoted clause has been opened.** The handler must
   read the clause, not only the model's summary (`DecisionPanel.tsx`).
-* **Reject or change needs a reason code and a reason**, which go into the audit log.
+* **Reject or change needs a reason code and a reason.** Both are kept with the decision; the
+  audit log gets only the code.
 * **Money is never calculated in the browser** except the cents sum in the new-claim form,
   which is only shown; the API and `rules/payout.py` decide the amounts.
 * **Customers never see internal steps**: no scores, no recommendation, no history.
@@ -197,6 +198,8 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
 * Browser tests click through the whole platform ([testing.md](../testing.md)).
 * A claim that is not covered opens on *Reject*, so that paying it is a deliberate choice.
 * Every model call has a time limit and an output limit.
+* The audit log holds IDs only, and the database checks it
+  ([architecture.md, section 7](../architecture.md#what-the-permanent-history-keeps)).
 
 ## What is left after the first release
 

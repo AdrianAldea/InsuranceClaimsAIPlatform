@@ -73,7 +73,9 @@ def upload_file(
         if claim.status == ClaimStatus.DRAFT:
             claim.amount_claimed = sum((line.net + line.vat for line in lines), Decimal(0))
     claim.documents = sorted({*claim.documents, kind})
-    detail = {"kind": kind, "file": stored.file_name, "pages": pdf.pages, "lines": len(lines)}
+    session.flush()  # gets the file's id, still inside the transaction
+    # Not the file's name: people put their own names in it, and this row is permanent.
+    detail = {"file_id": stored.id, "kind": kind, "pages": pdf.pages, "lines": len(lines)}
     record(session, claim_id, user, "file_uploaded", detail)
     session.commit()
     session.refresh(stored)
