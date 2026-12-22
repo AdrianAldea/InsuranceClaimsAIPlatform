@@ -44,8 +44,12 @@ def api(wordings_loaded: str) -> Iterator[TestClient]:
         conn.execute("TRUNCATE claim CASCADE")  # jobs, lines, decisions of earlier runs
     from claims_api.main import app  # DATABASE_URL was set by the migrated fixture
 
-    with TestClient(app) as client:
+    # Signed in as Ana, the customer. Staff calls pass STAFF or LEAD headers.
+    with TestClient(app, headers={"Authorization": "Bearer dev-ana"}) as client:
         yield client
+
+
+STAFF = {"Authorization": "Bearer dev-adrian"}  # claims handler
 
 
 def new_claim(api: TestClient) -> str:
@@ -72,7 +76,7 @@ def new_claim(api: TestClient) -> str:
 
 
 def status(api: TestClient, claim_id: str) -> str:
-    result: str = api.get(f"/claims/{claim_id}").json()["status"]
+    result: str = api.get(f"/claims/{claim_id}", headers=STAFF).json()["status"]
     return result
 
 
@@ -93,15 +97,16 @@ def test_claim_survives_worker_restarts(api: TestClient, wordings_loaded: str) -
     with worker_process(wordings_loaded, [intake_answer(), COVERED]) as work:
         work()
     assert status(api, claim_id) == "ready_for_decision"
-    recommendation = api.get(f"/claims/{claim_id}/recommendation").json()
+    recommendation = api.get(f"/claims/{claim_id}/recommendation", headers=STAFF).json()
     assert recommendation["version"] == 1
     assert recommendation["payout"]["amount"] == "1400.00"
 
-    decision = {"recommendation_version": 2, "user": "ana.h", "role": "handler",
-                "action": "approve"}  # fmt: skip
-    assert api.post(f"/claims/{claim_id}/decision", json=decision).status_code == 409
+    decision: dict[str, object] = {"recommendation_version": 2, "action": "approve"}
+    url = f"/claims/{claim_id}/decision"
+    assert api.post(url, json=decision).status_code == 403  # Ana is a customer
+    assert api.post(url, json=decision, headers=STAFF).status_code == 409  # stale version
     decision["recommendation_version"] = 1
-    assert api.post(f"/claims/{claim_id}/decision", json=decision).status_code == 202
+    assert api.post(url, json=decision, headers=STAFF).status_code == 202
 
     # Process 3: finishes the claim.
     with worker_process(wordings_loaded, []) as work:
@@ -111,11 +116,11 @@ def test_claim_survives_worker_restarts(api: TestClient, wordings_loaded: str) -
     final = api.get(f"/claims/{claim_id}").json()
     assert final["amount_approved"] == "1400.00"
     assert "We will pay 1400.00 EUR" in final["decision_letter"]
-    clauses = api.get("/wordings/COMP-2026/clauses").json()
+    clauses = api.get("/wordings/COMP-2026/clauses", headers=STAFF).json()
     assert [c["clause_no"] for c in clauses][:3] == ["1.1", "1.2", "2.1"]
-    assert api.get("/wordings/NOPE/clauses").status_code == 404
+    assert api.get("/wordings/NOPE/clauses", headers=STAFF).status_code == 404
 
-    actions = [e["action"] for e in api.get(f"/claims/{claim_id}/audit").json()]
+    actions = [e["action"] for e in api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()]
     assert actions.index("waiting_question") < actions.index("answered")
     assert actions.index("waiting_approval") < actions.index("decision_approve")
     counts = Counter(actions)
@@ -143,7 +148,9 @@ def test_a_crash_mid_way_continues_from_the_last_finished_step(
     with worker_process(wordings_loaded, [COVERED]) as work:  # no intake answer needed
         work()
     assert status(api, claim_id) == "ready_for_decision"
-    counts = Counter(e["action"] for e in api.get(f"/claims/{claim_id}/audit").json())
+    counts = Counter(
+        e["action"] for e in api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()
+    )
     assert counts["intake"] == 2 and counts["coverage"] == 1 and counts["fraud"] == 1
 
 
@@ -164,5 +171,6 @@ def test_wrong_status_and_wrong_role_are_refused(api: TestClient, wordings_loade
     claim_id = new_claim(api)
     answer = {"text": "hello"}
     assert api.post(f"/claims/{claim_id}/answers", json=answer).status_code == 409
-    reject = {"recommendation_version": 1, "user": "x1", "role": "handler", "action": "reject"}
-    assert api.post(f"/claims/{claim_id}/decision", json=reject).status_code == 422  # no reason
+    reject = {"recommendation_version": 1, "action": "reject"}
+    url = f"/claims/{claim_id}/decision"
+    assert api.post(url, json=reject, headers=STAFF).status_code == 422  # no reason

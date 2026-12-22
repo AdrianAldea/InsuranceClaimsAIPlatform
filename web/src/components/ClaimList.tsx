@@ -33,7 +33,7 @@ export function ClaimList({ user }: { user: User }) {
 
   const staff = isStaff(user);
   let shown = staff ? claims : claims.filter((c) => user.policies?.includes(c.policy_number));
-  if (staff && onlyMine) shown = shown.filter((c) => MINE[user.role]?.includes(c.status));
+  if (staff && onlyMine) shown = shown.filter((c) => c.status !== undefined && MINE[user.role]?.includes(c.status));
 
   return (
     <section>
@@ -75,7 +75,7 @@ export function ClaimList({ user }: { user: User }) {
                 <td>
                   <a href={`#/claims/${c.id}`}>{c.reference}</a>
                 </td>
-                <td>{staff ? <StatusBadge status={c.status} /> : c.customer_status}</td>
+                <td>{staff ? <StatusBadge status={c.status ?? "draft"} /> : c.customer_status}</td>
                 <td>{c.policy_number}</td>
                 <td>{c.incident_date}</td>
                 <td className="num">{c.amount_claimed}</td>

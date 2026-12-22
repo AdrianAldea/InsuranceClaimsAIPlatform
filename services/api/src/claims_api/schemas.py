@@ -56,7 +56,9 @@ class ClaimCreate(BaseModel):
     policy_number: str = Field(min_length=3, max_length=32, examples=["POL-2026-0042"])
     incident_date: date = Field(examples=["2026-11-14"])
     description: str = Field(min_length=10, max_length=5000)
-    amount_claimed: Money = Field(examples=["1840.00"])
+    # 0.00 is allowed for a draft whose estimate comes as a PDF: the upload sets the amount
+    # from the PDF's total, and a claim with no amount cannot be submitted.
+    amount_claimed: Amount = Field(examples=["1840.00"])
     documents: list[DocumentType] = Field(default_factory=list)
     estimate: list[EstimateLineIn] = Field(default_factory=list, max_length=200)
 
@@ -96,10 +98,55 @@ class ClaimRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    question: list[str] | None = None  # what the customer was asked for, while waiting
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def customer_status(self) -> str:
         return CUSTOMER_STATUS[self.status]
+
+
+class CustomerClaimRead(BaseModel):
+    """What a customer sees: no internal status, so a claim under fraud review looks like
+    any other claim being assessed (requirement F12)."""
+
+    id: uuid.UUID
+    reference: str
+    customer_status: str
+    policy_number: str
+    incident_date: date
+    description: str
+    amount_claimed: Decimal
+    documents: list[str]
+    amount_approved: Decimal | None = None
+    decision_letter: str | None = None
+    question: list[str] | None = None
+    created_at: datetime
+
+
+class FileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kind: str
+    file_name: str
+    size_bytes: int
+    page_count: int
+    sha256: str
+    created_at: datetime
+
+
+class AgentRunRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    step: str
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    duration_ms: int
+    ok: bool
+    error: str | None
+    created_at: datetime
 
 
 class AnswersIn(BaseModel):
@@ -111,7 +158,6 @@ class AnswersIn(BaseModel):
 
 
 class SpecialistIn(BaseModel):
-    user: str = Field(min_length=2, max_length=64)
     finding: Literal["clear", "suspicious"]
     notes: str = Field(default="", max_length=5000)
 
@@ -121,11 +167,10 @@ ReasonCode = Literal["wrong_clause", "missed_exclusion", "wrong_amount", "missin
 
 class DecisionIn(BaseModel):
     """A person's decision. "change" means choosing which lines are not paid; code then
-    recalculates the amount. There is no field for typing an amount."""
+    recalculates the amount. There is no field for typing an amount, and none for the user
+    or role: the API takes those from the signed-in user."""
 
     recommendation_version: int = Field(ge=1)
-    user: str = Field(min_length=2, max_length=64)
-    role: Literal["handler", "team_lead"]
     action: Literal["approve", "reject", "change"]
     reason_code: ReasonCode | None = None
     reason: str = Field(default="", max_length=5000)

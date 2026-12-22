@@ -1,13 +1,22 @@
 // A thin client for the claims API. Every call goes to /api, which nginx (in Docker) or
 // Vite (in development) forwards to FastAPI. Like a typed HttpClient wrapper in .NET.
 import type {
+  AgentRun,
   AuditEvent,
   Claim,
   Clause,
   DocumentType,
   EstimateLine,
+  FileInfo,
   Recommendation,
 } from "./types";
+
+// The signed-in test user's token. The API checks it on every call (claims_api/auth.py);
+// a real sign-in (Entra ID) would put a JWT here instead.
+let token = "";
+export const setToken = (name: string | null) => {
+  token = name ? `dev-${name}` : "";
+};
 
 export class ApiError extends Error {
   constructor(
@@ -19,10 +28,10 @@ export class ApiError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
+  // A FormData body (file upload) sets its own Content-Type with the multipart boundary.
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (typeof init?.body === "string") headers["Content-Type"] = "application/json";
+  const response = await fetch(`/api${path}`, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText;
     try {
@@ -50,8 +59,6 @@ export interface NewClaim {
 
 export interface DecisionBody {
   recommendation_version: number;
-  user: string;
-  role: "handler" | "team_lead";
   action: "approve" | "reject" | "change";
   reason_code?: string;
   reason?: string;
@@ -69,8 +76,18 @@ export const api = {
   submit: (id: string) => post<Claim>(`/claims/${id}/submit`),
   answer: (id: string, text: string, documents: DocumentType[]) =>
     post<Claim>(`/claims/${id}/answers`, { text, documents }),
-  specialist: (id: string, user: string, finding: "clear" | "suspicious", notes: string) =>
-    post<Claim>(`/claims/${id}/specialist`, { user, finding, notes }),
+  specialist: (id: string, finding: "clear" | "suspicious", notes: string) =>
+    post<Claim>(`/claims/${id}/specialist`, { finding, notes }),
   decide: (id: string, body: DecisionBody) => post<Claim>(`/claims/${id}/decision`, body),
-  eventsUrl: (id: string) => `/api/claims/${id}/events`,
+  uploadFile: (id: string, kind: DocumentType, file: File) => {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    return call<FileInfo>(`/claims/${id}/files`, { method: "POST", body: form });
+  },
+  listFiles: (id: string) => call<FileInfo[]>(`/claims/${id}/files`),
+  getAgentRuns: (id: string) => call<AgentRun[]>(`/claims/${id}/agent-runs`),
+  // EventSource and <a href> cannot send headers, so these carry the token in the URL.
+  fileUrl: (id: string, fileId: number) => `/api/claims/${id}/files/${fileId}?token=${token}`,
+  eventsUrl: (id: string) => `/api/claims/${id}/events?token=${token}`,
 };

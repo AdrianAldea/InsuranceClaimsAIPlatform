@@ -1,8 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
-import type { Claim, User } from "../types";
+import type { Claim } from "../types";
 
-export function SpecialistPanel({ claim, user, onDone }: { claim: Claim; user: User; onDone: () => void }) {
+export function SpecialistPanel({ claim, onDone }: { claim: Claim; onDone: () => void }) {
   const [finding, setFinding] = useState<"clear" | "suspicious">("clear");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
@@ -10,7 +10,7 @@ export function SpecialistPanel({ claim, user, onDone }: { claim: Claim; user: U
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     try {
-      await api.specialist(claim.id, user.name, finding, notes);
+      await api.specialist(claim.id, finding, notes);
       onDone();
     } catch (e) {
       setError((e as Error).message);

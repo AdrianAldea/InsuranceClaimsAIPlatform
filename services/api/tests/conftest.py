@@ -39,10 +39,22 @@ def migrated_database() -> Iterator[None]:
     yield
 
 
+def as_user(name: str) -> dict[str, str]:
+    """The header a test user sends (see claims_api/auth.py)."""
+    return {"Authorization": f"Bearer dev-{name}"}
+
+
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    """An HTTP client that calls the app in-process, without a real server."""
-    with TestClient(app) as test_client:
+    """An HTTP client that calls the app in-process, signed in as Ana (customer)."""
+    with TestClient(app, headers=as_user("ana")) as test_client:
         yield test_client
     with db.get_engine().begin() as conn:
         conn.execute(text("TRUNCATE claim CASCADE"))
+
+
+@pytest.fixture
+def staff() -> Iterator[TestClient]:
+    """Signed in as Adrian (claims handler)."""
+    with TestClient(app, headers=as_user("adrian")) as test_client:
+        yield test_client

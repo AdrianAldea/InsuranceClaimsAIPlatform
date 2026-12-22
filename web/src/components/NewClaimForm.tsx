@@ -36,9 +36,14 @@ export function NewClaimForm({ user }: { user: User }) {
   const [date, setDate] = useState("");
   const [description, setDescription] = useState("");
   const [documents, setDocuments] = useState<DocumentType[]>([]);
-  const [lines, setLines] = useState<Line[]>([{ line_id: "L1", description: "", net: "", vat: "" }]);
+  const [lines, setLines] = useState<Line[]>([
+    { line_id: "L1", description: "", net: "", vat: "" },
+  ]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Optional PDFs. With an estimate PDF the lines are read from it, not typed in.
+  const [estimatePdf, setEstimatePdf] = useState<File | null>(null);
+  const [policePdf, setPolicePdf] = useState<File | null>(null);
 
   const valid = lines.filter((l) => l.description && /^\d+(\.\d{1,2})?$/.test(l.net));
   const total = valid.reduce((sum, l) => sum + cents(l.net) + (l.vat ? cents(l.vat) : 0), 0);
@@ -54,21 +59,27 @@ export function NewClaimForm({ user }: { user: User }) {
   const addLine = () =>
     setLines([...lines, { line_id: `L${lines.length + 1}`, description: "", net: "", vat: "" }]);
   const toggle = (doc: DocumentType) =>
-    setDocuments(documents.includes(doc) ? documents.filter((d) => d !== doc) : [...documents, doc]);
+    setDocuments(
+      documents.includes(doc) ? documents.filter((d) => d !== doc) : [...documents, doc],
+    );
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
+      // 1. A draft claim. 2. The PDFs (the API reads the estimate lines and the amount).
+      // 3. Submit, which starts the agents.
       const claim = await api.createClaim({
         policy_number: policy,
         incident_date: date,
         description,
-        amount_claimed: euros(total),
+        amount_claimed: estimatePdf ? "0.00" : euros(total),
         documents,
-        estimate: valid.map((l) => ({ ...l, vat: l.vat || "0" })),
+        estimate: estimatePdf ? [] : valid.map((l) => ({ ...l, vat: l.vat || "0" })),
       });
+      if (estimatePdf) await api.uploadFile(claim.id, "repair_estimate", estimatePdf);
+      if (policePdf) await api.uploadFile(claim.id, "police_report", policePdf);
       await api.submit(claim.id);
       window.location.hash = `#/claims/${claim.id}`;
     } catch (e) {
@@ -119,56 +130,77 @@ export function NewClaimForm({ user }: { user: User }) {
         ))}
       </fieldset>
       <fieldset>
-        <legend>Repair estimate lines (amounts in EUR)</legend>
-        <table>
-          <thead>
-            <tr>
-              <th>Line</th>
-              <th>Description</th>
-              <th className="num">Net</th>
-              <th className="num">VAT</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line, i) => (
-              <tr key={i}>
-                <td>{line.line_id}</td>
-                <td>
-                  <input
-                    aria-label={`Description of ${line.line_id}`}
-                    value={line.description}
-                    onChange={(e) => setLine(i, "description", e.target.value)}
-                  />
-                </td>
-                <td>
-                  <input
-                    aria-label={`Net amount of ${line.line_id}`}
-                    inputMode="decimal"
-                    value={line.net}
-                    onChange={(e) => setLine(i, "net", e.target.value)}
-                  />
-                </td>
-                <td>
-                  <input
-                    aria-label={`VAT of ${line.line_id}`}
-                    inputMode="decimal"
-                    value={line.vat}
-                    onChange={(e) => setLine(i, "vat", e.target.value)}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <button type="button" className="secondary" onClick={addLine}>
-          Add a line
-        </button>
-        <p>
-          Amount claimed: <strong>{euros(total)} EUR</strong>
-        </p>
+        <legend>PDF documents (optional)</legend>
+        <label>
+          Repair estimate PDF: the lines and the amount are read from it
+          <input
+            type="file"
+            accept="application/pdf"
+            onChange={(e) => setEstimatePdf(e.target.files?.[0] ?? null)}
+          />
+        </label>
+        <label>
+          Police report PDF
+          <input
+            type="file"
+            accept="application/pdf"
+            onChange={(e) => setPolicePdf(e.target.files?.[0] ?? null)}
+          />
+        </label>
       </fieldset>
+      {!estimatePdf && (
+        <fieldset>
+          <legend>Repair estimate lines (amounts in EUR)</legend>
+          <table>
+            <thead>
+              <tr>
+                <th>Line</th>
+                <th>Description</th>
+                <th className="num">Net</th>
+                <th className="num">VAT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line, i) => (
+                <tr key={i}>
+                  <td>{line.line_id}</td>
+                  <td>
+                    <input
+                      aria-label={`Description of ${line.line_id}`}
+                      value={line.description}
+                      onChange={(e) => setLine(i, "description", e.target.value)}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Net amount of ${line.line_id}`}
+                      inputMode="decimal"
+                      value={line.net}
+                      onChange={(e) => setLine(i, "net", e.target.value)}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`VAT of ${line.line_id}`}
+                      inputMode="decimal"
+                      value={line.vat}
+                      onChange={(e) => setLine(i, "vat", e.target.value)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button type="button" className="secondary" onClick={addLine}>
+            Add a line
+          </button>
+          <p>
+            Amount claimed: <strong>{euros(total)} EUR</strong>
+          </p>
+        </fieldset>
+      )}
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy || total === 0}>
+      <button type="submit" disabled={busy || (total === 0 && !estimatePdf)}>
         {busy ? "Sending..." : "Submit the claim"}
       </button>
     </form>

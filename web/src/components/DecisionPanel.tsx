@@ -42,8 +42,6 @@ export function DecisionPanel({ claim, user, recommendation, estimate, opened, o
     try {
       await api.decide(claim.id, {
         recommendation_version: recommendation.version,
-        user: user.name,
-        role: user.role as "handler" | "team_lead",
         action,
         ...(needsReason ? { reason_code: reasonCode, reason } : {}),
         ...(action === "change" ? { removed_line_ids: removed } : {}),

@@ -366,6 +366,8 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "pypdf" },
+    { name = "python-multipart" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -378,6 +380,8 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.10" },
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pydantic-settings", specifier = "==2.16.4" },
+    { name = "pypdf", specifier = "==7.4.2" },
+    { name = "python-multipart", specifier = "==0.0.37" },
     { name = "sqlalchemy", specifier = "==2.1.10" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.58.0" },
 ]

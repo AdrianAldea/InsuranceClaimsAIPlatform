@@ -6,6 +6,7 @@ import { ClaimList } from "./components/ClaimList";
 import { ClaimPage } from "./components/ClaimPage";
 import { NewClaimForm } from "./components/NewClaimForm";
 import { SignIn } from "./components/SignIn";
+import { setToken } from "./api";
 import type { User } from "./types";
 import { USERS } from "./users";
 
@@ -22,17 +23,21 @@ function useHash(): string {
 export function App() {
   const [user, setUser] = useState<User | null>(() => {
     const name = sessionStorage.getItem("user");
-    return USERS.find((u) => u.name === name) ?? null;
+    const found = USERS.find((u) => u.name === name) ?? null;
+    setToken(found?.name ?? null);
+    return found;
   });
   const hash = useHash();
 
   const signIn = (next: User) => {
     sessionStorage.setItem("user", next.name);
+    setToken(next.name);
     setUser(next);
     window.location.hash = "#/";
   };
   const signOut = () => {
     sessionStorage.removeItem("user");
+    setToken(null);
     setUser(null);
   };
 

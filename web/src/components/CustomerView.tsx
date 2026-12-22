@@ -2,6 +2,8 @@ import { type FormEvent, useState } from "react";
 import { api } from "../api";
 import { DOCUMENT_TYPES, type DocumentType } from "../types";
 import type { ClaimData } from "./ClaimPage";
+import { EstimateTable } from "./EstimateTable";
+import { FileList, UploadPdf } from "./Files";
 
 const NAMES: Record<string, string> = {
   police_report: "a police report",
@@ -10,13 +12,13 @@ const NAMES: Record<string, string> = {
 
 // What a customer sees: the customer-facing status only, never internal steps or scores.
 export function CustomerView({ data, onChange }: { data: ClaimData; onChange: () => void }) {
-  const { claim, audit } = data;
+  const { claim, estimate, files } = data;
   const [text, setText] = useState("");
   const [documents, setDocuments] = useState<DocumentType[]>([]);
   const [error, setError] = useState("");
 
-  const question = [...audit].reverse().find((e) => e.action === "waiting_question");
-  const missing = (question?.detail.missing as string[] | undefined) ?? [];
+  // The API sends the open question with the claim (CustomerClaimRead.question).
+  const missing = claim.question ?? [];
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
@@ -30,7 +32,9 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
     }
   };
   const toggle = (doc: DocumentType) =>
-    setDocuments(documents.includes(doc) ? documents.filter((d) => d !== doc) : [...documents, doc]);
+    setDocuments(
+      documents.includes(doc) ? documents.filter((d) => d !== doc) : [...documents, doc],
+    );
 
   return (
     <article>
@@ -40,16 +44,27 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
       <h1>{claim.reference}</h1>
       <p className="status-line">{claim.customer_status}</p>
       <p className="quote-box">{claim.description}</p>
+      <FileList claimId={claim.id} files={files} />
+      {estimate.length > 0 && <EstimateTable lines={estimate} removed={new Set()} />}
 
-      {claim.status === "waiting_for_customer" && (
+      {claim.question && (
         <form className="card decision" onSubmit={send}>
           <h2>We need something from you</h2>
           <p>Please send {missing.map((m) => NAMES[m] ?? m.replace("_", " ")).join(" and ")}.</p>
+          <UploadPdf
+            claimId={claim.id}
+            kinds={["police_report", "repair_estimate", "other"]}
+            onUploaded={onChange}
+          />
           <fieldset>
-            <legend>Documents you are sending now</legend>
+            <legend>Documents you are sending now (tick the ones you send another way)</legend>
             {DOCUMENT_TYPES.map((doc) => (
               <label key={doc} className="inline">
-                <input type="checkbox" checked={documents.includes(doc)} onChange={() => toggle(doc)} />{" "}
+                <input
+                  type="checkbox"
+                  checked={documents.includes(doc)}
+                  onChange={() => toggle(doc)}
+                />{" "}
                 {doc.replace("_", " ")}
               </label>
             ))}

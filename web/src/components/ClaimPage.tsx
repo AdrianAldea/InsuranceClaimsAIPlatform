@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "../api";
 import { useClaimEvents } from "../hooks";
-import type { AuditEvent, Claim, EstimateLine, Recommendation, User } from "../types";
+import type {
+  AgentRun,
+  AuditEvent,
+  Claim,
+  EstimateLine,
+  FileInfo,
+  Recommendation,
+  User,
+} from "../types";
 import { isStaff } from "../users";
+import { AgentRuns } from "./AgentRuns";
 import { AuditTimeline } from "./AuditTimeline";
 import { CustomerView } from "./CustomerView";
 import { DecisionPanel } from "./DecisionPanel";
 import { EstimateTable } from "./EstimateTable";
+import { FileList } from "./Files";
 import { RecommendationView } from "./RecommendationView";
 import { SpecialistPanel } from "./SpecialistPanel";
 import { StatusBadge } from "./StatusBadge";
@@ -16,6 +26,8 @@ export interface ClaimData {
   estimate: EstimateLine[];
   recommendation: Recommendation | null;
   audit: AuditEvent[];
+  files: FileInfo[];
+  runs: AgentRun[];
 }
 
 export function ClaimPage({ id, user }: { id: string; user: User }) {
@@ -28,11 +40,17 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
 
   const load = useCallback(async () => {
     try {
-      const [claim, estimate, audit] = await Promise.all([
+      const [claim, estimate, files] = await Promise.all([
         api.getClaim(id),
         api.getEstimate(id),
-        api.getAudit(id),
+        api.listFiles(id),
       ]);
+      if (!isStaff(user)) {
+        // Customers get no audit, recommendation or model calls: the API refuses them (403).
+        setData({ claim, estimate, files, audit: [], runs: [], recommendation: null });
+        return;
+      }
+      const [audit, runs] = await Promise.all([api.getAudit(id), api.getAgentRuns(id)]);
       // A recommendation exists once the agents reached a person; skip the request before.
       const assessed = audit.some((e) => e.action === "recommendation");
       const recommendation = assessed
@@ -41,11 +59,11 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
             throw e;
           })
         : null;
-      setData({ claim, estimate, audit, recommendation });
+      setData({ claim, estimate, files, audit, runs, recommendation });
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [id]);
+  }, [id, user]);
 
   useEffect(() => {
     void load();
@@ -54,7 +72,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p>Loading...</p>;
-  const { claim, estimate, recommendation, audit } = data;
+  const { claim, estimate, recommendation, audit, files, runs } = data;
 
   if (!isStaff(user)) return <CustomerView data={data} onChange={load} />;
 
@@ -70,7 +88,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
       </p>
       <div className="row">
         <h1>{claim.reference}</h1>
-        <StatusBadge status={claim.status} />
+        <StatusBadge status={claim.status ?? "draft"} />
       </div>
       <dl className="facts">
         <dt>Policy</dt>
@@ -86,12 +104,13 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
         <h2>Customer's description</h2>
         <p className="quote-box">{claim.description}</p>
       </section>
+      <FileList claimId={claim.id} files={files} />
       <EstimateTable lines={estimate} removed={removed} />
       {recommendation && (
         <RecommendationView recommendation={recommendation} opened={opened} onOpen={open} />
       )}
       {claim.status === "with_specialist" && user.role === "specialist" && (
-        <SpecialistPanel claim={claim} user={user} onDone={load} />
+        <SpecialistPanel claim={claim} onDone={load} />
       )}
       {claim.status === "ready_for_decision" && recommendation && (
         <DecisionPanel
@@ -109,6 +128,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
           <pre className="letter">{claim.decision_letter}</pre>
         </section>
       )}
+      <AgentRuns runs={runs} />
       <AuditTimeline events={audit} />
     </article>
   );

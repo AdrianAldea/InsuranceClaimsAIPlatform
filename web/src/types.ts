@@ -17,7 +17,7 @@ export type ClaimStatus =
 export interface Claim {
   id: string;
   reference: string;
-  status: ClaimStatus;
+  status?: ClaimStatus; // staff only: customers never see the internal status
   customer_status: string;
   policy_number: string;
   incident_date: string;
@@ -26,8 +26,30 @@ export interface Claim {
   documents: string[];
   amount_approved: string | null;
   decision_letter: string | null;
+  question?: string[] | null; // what the workflow asked the customer for, while waiting
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
+}
+
+export interface FileInfo {
+  id: number;
+  kind: string;
+  file_name: string;
+  size_bytes: number;
+  page_count: number;
+  sha256: string;
+  created_at: string;
+}
+
+export interface AgentRun {
+  step: string;
+  model: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number;
+  ok: boolean;
+  error: string | null;
+  created_at: string;
 }
 
 export interface EstimateLine {

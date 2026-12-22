@@ -41,15 +41,15 @@ known-first-party = ["claims_api", "claims_worker"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests"]
+mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "data/samples"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["tests.*", "conftest", "workflow_helpers"]
+module = ["tests.*", "conftest", "workflow_helpers", "simple_pdf", "make_samples"]
 disallow_untyped_defs = false
 
 [tool.pytest.ini_options]
 testpaths = ["services/api/tests", "services/worker/tests"]
 addopts = "--import-mode=importlib"
 # Lets worker tests import their shared helpers (workflow_helpers.py).
-pythonpath = ["services/worker/tests"]
+pythonpath = ["services/worker/tests", "data/samples"]

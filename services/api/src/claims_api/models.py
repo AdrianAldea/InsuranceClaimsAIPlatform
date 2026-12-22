@@ -15,6 +15,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     BigInteger,
+    Boolean,
     CheckConstraint,
     Computed,
     Date,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     Sequence,
     String,
@@ -59,7 +61,8 @@ class ClaimStatus(enum.StrEnum):
 
 class Claim(Base):
     __tablename__ = "claim"
-    __table_args__ = (CheckConstraint("amount_claimed > 0", name="ck_claim_amount_positive"),)
+    # A draft may have 0.00 until its estimate PDF is uploaded; submitting needs an amount.
+    __table_args__ = (CheckConstraint("amount_claimed >= 0", name="ck_claim_amount_not_negative"),)
 
     # Mapped[...] gives the Python type; mapped_column(...) gives the database column.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -274,4 +277,46 @@ class AuditEvent(Base):
     actor: Mapped[str] = mapped_column(String(64))  # "worker", "customer", "handler:ana"
     action: Mapped[str] = mapped_column(String(64))  # a step name or an API action
     detail: Mapped[dict[str, object]] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- Files and model calls (week 4) ---------------------------------------------------
+
+
+class ClaimFile(Base):
+    """An uploaded PDF. Stored in the database for the first release; Blob Storage with
+    short-lived upload links replaces this later (see the plan's API table)."""
+
+    __tablename__ = "claim_file"
+    __table_args__ = (UniqueConstraint("claim_id", "sha256", name="uq_claim_file_content"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("claim.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32))  # repair_estimate, police_report, ...
+    file_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    page_count: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))  # the same file twice is refused
+    text: Mapped[str] = mapped_column(Text)  # what pypdf read, for the handler and agents
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentRun(Base):
+    """One model call: which step, which model, tokens and time. Written by the worker."""
+
+    __tablename__ = "agent_run"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    step: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(128))
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
