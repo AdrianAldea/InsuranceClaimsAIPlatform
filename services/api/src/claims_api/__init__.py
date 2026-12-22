@@ -2,10 +2,14 @@
 
 Layers, from the outside in:
 
-* ``main.py``    builds the app, like ``Program.cs`` in a .NET Minimal API.
-* ``routes/``    endpoints. Like Minimal API route handlers or controllers.
-* ``schemas.py`` request and response shapes (Pydantic). Like DTO records with validation.
-* ``models.py``  database tables (SQLAlchemy). Like Entity Framework entities.
-* ``db.py``      engine and session per request. Like ``DbContext`` registration.
-* ``config.py``  settings from environment variables. Like ``IOptions<T>``.
+* ``main.py``          builds the app, like ``Program.cs`` in a .NET Minimal API.
+* ``routes/``          endpoints, one file per subject. Like controllers.
+* ``auth.py``          who is asking and which role they have. Like an authentication handler
+  with ``[Authorize(Roles = ...)]``.
+* ``claim_service.py`` what the claim endpoints share. Like an application service.
+* ``documents.py``     reads uploaded PDFs.
+* ``schemas.py``       request and response shapes (Pydantic). Like DTO records with validation.
+* ``models.py``        database tables (SQLAlchemy). Like Entity Framework entities.
+* ``db.py``            engine and session per request. Like ``DbContext`` registration.
+* ``config.py``        settings from environment variables. Like ``IOptions<T>``.
 """

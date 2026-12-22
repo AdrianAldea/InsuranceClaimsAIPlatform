@@ -1,5 +1,5 @@
 """Test users for the first release (the plan: "Test users with customer, handler and
-team-lead roles"). Microsoft Entra ID replaces this later; the endpoints keep the same
+team-lead roles"). Keycloak replaces this later (Phase 5); the endpoints keep the same
 checks, only where the user comes from changes.
 
 Each request carries ``Authorization: Bearer <token>``. The tokens are fixed and public on
@@ -13,7 +13,7 @@ In .NET terms: ``current_user`` is the authentication handler, and ``require(...
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException, Query, status
@@ -27,11 +27,16 @@ STAFF: frozenset[str] = frozenset({"handler", "team_lead", "specialist"})
 class User:
     name: str
     role: Role
-    policies: tuple[str, ...] = field(default=())  # customers: the policies they hold
+    policies: tuple[str, ...] = ()  # customers: the policies they hold
 
     @property
     def is_staff(self) -> bool:
         return self.role in STAFF
+
+    @property
+    def actor(self) -> str:
+        """How this person appears in the audit log, for example ``handler:adrian``."""
+        return f"{self.role}:{self.name}"
 
 
 TEST_USERS: dict[str, User] = {
@@ -46,7 +51,6 @@ TEST_USERS: dict[str, User] = {
         User("radu", "specialist"),
     )
 }
-
 
 # Declares the Bearer scheme in OpenAPI, so Swagger UI (/docs) shows an "Authorize" button
 # where you paste dev-ana, dev-adrian, ... auto_error=False: we raise our own 401 below.
@@ -82,3 +86,9 @@ def require(*roles: Role) -> Callable[[User], User]:
         return user
 
     return check
+
+
+# Shorthand for the endpoints: ``user: Staff`` both checks the role and passes the user in.
+Staff = Annotated[User, Depends(require("handler", "team_lead", "specialist"))]
+Decider = Annotated[User, Depends(require("handler", "team_lead"))]
+Specialist = Annotated[User, Depends(require("specialist"))]

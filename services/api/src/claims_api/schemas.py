@@ -34,7 +34,6 @@ def _no_nul(value: str) -> str:
 # A str that PostgreSQL can store. Used for every free-text field a person types.
 Text = Annotated[str, AfterValidator(_no_nul)]
 
-Money = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 Amount = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 DocumentType = Literal[
     "police_report", "repair_estimate", "photos", "accident_report", "invoice", "other"
@@ -58,7 +57,7 @@ CUSTOMER_STATUS = {
 
 
 class EstimateLineIn(BaseModel):
-    """One line of the repair estimate, typed in for now (PDF reading comes later)."""
+    """One line of a repair estimate."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -100,15 +99,7 @@ class ClaimCreate(BaseModel):
     # from the PDF's total, and a claim with no amount cannot be submitted.
     amount_claimed: Amount = Field(examples=["1840.00"])
     documents: list[DocumentType] = Field(default_factory=list)
-    estimate: list[EstimateLineIn] = Field(default_factory=list, max_length=200)
-
-    @field_validator("estimate")
-    @classmethod
-    def unique_line_ids(cls, value: list[EstimateLineIn]) -> list[EstimateLineIn]:
-        ids = [line.line_id for line in value]
-        if len(ids) != len(set(ids)):
-            raise ValueError("estimate line ids must be unique")
-        return value
+    estimate: EstimateIn
 
     @field_validator("incident_date")
     @classmethod

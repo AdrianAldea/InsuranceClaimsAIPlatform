@@ -1,7 +1,7 @@
-"""Database tables.
+"""Database tables: claims, policy wordings, the workflow's tables, files and model calls.
 
-Week 1: ``claim``. Week 2: ``policy_wording`` and ``policy_clause``. Week 3: estimate
-lines, the job table, recommendations, decisions and the audit log.
+Alembic compares this module with the database, so every table has its class here, also the
+ones that only the worker writes.
 """
 
 from __future__ import annotations
@@ -78,11 +78,11 @@ class Claim(Base):
     description: Mapped[str] = mapped_column(Text)
     # Numeric(12, 2) stores exact money, like decimal(12,2) in SQL Server. Never a float.
     amount_claimed: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    # Documents the customer says they sent, e.g. "police_report". Files arrive in week 4.
+    # The kinds of documents sent, e.g. "police_report"; the PDFs are in ``claim_file``.
     documents: Mapped[list[str]] = mapped_column(
         ARRAY(String(32)), default=list, server_default="{}"
     )
-    # Set by the worker when a person has decided (week 4).
+    # Set by the worker when a person has decided.
     amount_approved: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     decision_letter: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -96,7 +96,7 @@ class Claim(Base):
         return f"CLM-{self.number}"
 
 
-# --- Policy wordings and clauses (week 2) -------------------------------------------
+# --- Policy wordings and clauses ------------------------------------------------------
 #
 # The worker loads these tables from data/policies/*.md and searches them. They live in
 # the API's models because Alembic, which owns the schema, reads this module.
@@ -166,7 +166,7 @@ class PolicyClause(Base):
     )
 
 
-# --- The claim workflow (week 3) -----------------------------------------------------
+# --- The claim workflow ---------------------------------------------------------------
 
 
 class EstimateLine(Base):
@@ -194,13 +194,13 @@ class ClaimJob(Base):
     """The job table: work for the worker, a simple queue inside PostgreSQL.
 
     The API inserts a row; the worker takes the oldest queued row with
-    ``FOR UPDATE SKIP LOCKED``, so two workers never take the same job. Azure Service Bus
-    replaces this later behind the same idea (see the plan, "job table first").
+    ``FOR UPDATE SKIP LOCKED``, so two workers never take the same job. Decision 5 in
+    docs/decisions says why this is not a message broker.
     """
 
     __tablename__ = "claim_job"
     __table_args__ = (
-        # continue: run again from the last finished step (a person's retry, week 4)
+        # continue: run again from the last finished step (a person's retry)
         CheckConstraint("kind IN ('start', 'resume', 'continue')", name="ck_job_kind"),
         CheckConstraint("status IN ('queued', 'running', 'done', 'failed')", name="ck_job_status"),
         Index("ix_claim_job_queued", "id", postgresql_where=text("status = 'queued'")),
@@ -278,18 +278,18 @@ class AuditEvent(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     claim_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    actor: Mapped[str] = mapped_column(String(64))  # "worker", "customer", "handler:ana"
+    actor: Mapped[str] = mapped_column(String(64))  # "worker", "customer:ana", "handler:adrian"
     action: Mapped[str] = mapped_column(String(64))  # a step name or an API action
     detail: Mapped[dict[str, object]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-# --- Files and model calls (week 4) ---------------------------------------------------
+# --- Files and model calls ------------------------------------------------------------
 
 
 class ClaimFile(Base):
-    """An uploaded PDF. Stored in the database for the first release; Blob Storage with
-    short-lived upload links replaces this later (see the plan's API table)."""
+    """An uploaded PDF. Stored in the database for the first release; the files move to a
+    Docker volume in Phase 3 (see the plan)."""
 
     __tablename__ = "claim_file"
     __table_args__ = (UniqueConstraint("claim_id", "sha256", name="uq_claim_file_content"),)

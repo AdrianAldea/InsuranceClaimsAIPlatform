@@ -2,7 +2,9 @@
 
 from collections.abc import Iterator
 from functools import lru_cache
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -36,3 +38,8 @@ def get_session() -> Iterator[Session]:
         yield session
     finally:
         session.close()
+
+
+# FastAPI's dependency injection: an endpoint parameter ``session: SessionDep`` is filled by
+# calling ``get_session`` for every request.
+SessionDep = Annotated[Session, Depends(get_session)]

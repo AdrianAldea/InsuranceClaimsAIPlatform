@@ -1,17 +1,19 @@
 """Who may see and do what, for every endpoint with a claim id.
 
-These rules are one line each in routes/claims.py. A review of the tests deleted those lines
-one by one and no test failed; now each one has a test here.
+These rules are one line each in the files under routes/. A review of the tests deleted those
+lines one by one and no test failed; now each one has a test here.
 """
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader, PdfWriter
 from simple_pdf import make_pdf
 from sqlalchemy import text
 
@@ -133,15 +135,19 @@ def test_run_again_is_for_stopped_claims_and_not_for_the_specialist(
 
 
 def encrypted_pdf() -> bytes:
-    import io
-
-    from pypdf import PdfReader, PdfWriter
-
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(make_pdf([["Secret"]]))))
     writer.encrypt("password", algorithm="RC4-128")
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def damaged_pdf() -> bytes:
+    """The text's length is a name instead of a number. pypdf then fails with a TypeError, not
+    with its own PdfReadError, which used to give a 500."""
+    pdf = make_pdf([["Hello"]])
+    assert b"/Length 45" in pdf
+    return pdf.replace(b"/Length 45", b"/Length /X")
 
 
 @pytest.mark.parametrize(
@@ -154,8 +160,9 @@ def encrypted_pdf() -> bytes:
             lambda: make_pdf([["L1 A 1.00 0.00", "L1 B 1.00 0.00", "Total 2.00 0.00 2.00"]]),
             "appears twice",
         ),
+        (damaged_pdf, "could not be read"),
     ],
-    ids=["too big", "too long", "password", "line number twice"],
+    ids=["too big", "too long", "password", "line number twice", "damaged"],
 )
 def test_pdf_limits(client: TestClient, make: Any, message: str) -> None:
     response = upload(client, new_claim(client), make(), "repair_estimate")

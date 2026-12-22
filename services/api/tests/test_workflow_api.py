@@ -3,11 +3,10 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from simple_pdf import make_pdf
+from sqlalchemy import text
 
-
-def as_user(name: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer dev-{name}"}
-
+from claims_api import db
 
 SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples"
 
@@ -87,7 +86,7 @@ def test_who_may_do_what(client: TestClient, staff: TestClient) -> None:
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
     other = {**CLAIM, "policy_number": "POL-2025-0117"}
     assert client.post("/claims", json=other).status_code == 403  # not Ana's policy
-    mihai = as_user("mihai")
+    mihai = {"Authorization": "Bearer dev-mihai"}
     assert client.get(f"/claims/{claim_id}", headers=mihai).status_code == 404
     assert client.get(f"/claims/{claim_id}/audit").status_code == 403  # staff only
     assert staff.post(f"/claims/{claim_id}/submit").status_code == 403  # customer only
@@ -122,8 +121,6 @@ def test_pdf_estimate_replaces_the_lines(client: TestClient, staff: TestClient) 
 
 
 def test_bad_files_are_refused_with_a_reason(client: TestClient) -> None:
-    from simple_pdf import make_pdf
-
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
     url = f"/claims/{claim_id}/files"
 
@@ -141,16 +138,9 @@ def test_bad_files_are_refused_with_a_reason(client: TestClient) -> None:
     assert "total says 999.00" in send(wrong_total)
 
 
-# --- Regression tests from the review of the first release --------------------------
-
-
-def test_11_live_updates_resume_after_the_last_event_and_end_on_a_final_status(
+def test_live_updates_resume_after_the_last_event_and_end_on_a_final_status(
     client: TestClient, staff: TestClient
 ) -> None:
-    from sqlalchemy import text
-
-    from claims_api import db
-
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
     client.post(f"/claims/{claim_id}/submit")
     last = staff.get(f"/claims/{claim_id}/audit").json()[-1]["id"]
@@ -165,7 +155,7 @@ def test_11_live_updates_resume_after_the_last_event_and_end_on_a_final_status(
     assert "event: end" in body  # the browser closes the stream instead of reconnecting
 
 
-def test_12_a_customer_can_delete_a_draft_but_not_a_submitted_claim(client: TestClient) -> None:
+def test_a_customer_can_delete_a_draft_but_not_a_submitted_claim(client: TestClient) -> None:
     draft = client.post("/claims", json={**CLAIM, "estimate": [], "amount_claimed": "0"}).json()
     assert client.delete(f"/claims/{draft['id']}").status_code == 204
     assert client.get(f"/claims/{draft['id']}").status_code == 404
@@ -174,7 +164,7 @@ def test_12_a_customer_can_delete_a_draft_but_not_a_submitted_claim(client: Test
     assert client.delete(f"/claims/{submitted}").status_code == 409
 
 
-def test_14_bad_input_gets_422_not_500(client: TestClient) -> None:
+def test_bad_input_gets_422_not_500(client: TestClient) -> None:
     nul = {**CLAIM, "description": "Hit\x00 overnight."}
     assert client.post("/claims", json=nul).status_code == 422
     line = {"line_id": "L1", "description": "Rear bumper", "net": "661.16", "vat": "138.84"}
@@ -185,7 +175,7 @@ def test_14_bad_input_gets_422_not_500(client: TestClient) -> None:
     assert client.post(f"/claims/{claim_id}/answers", json=twice).status_code == 422
 
 
-def test_14_file_names_with_accents_download(client: TestClient, staff: TestClient) -> None:
+def test_file_names_with_accents_download(client: TestClient, staff: TestClient) -> None:
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
     pdf = (SAMPLES / "ana-police-report.pdf").read_bytes()
     files = {"file": ("declarație.pdf", pdf, "application/pdf")}
@@ -195,9 +185,7 @@ def test_14_file_names_with_accents_download(client: TestClient, staff: TestClie
     assert "filename*=UTF-8''declara%C8%9Bie.pdf" in response.headers["content-disposition"]
 
 
-def test_15_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClient) -> None:
-    from simple_pdf import make_pdf
-
+def test_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClient) -> None:
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
 
     def refused(rows: list[str]) -> str:

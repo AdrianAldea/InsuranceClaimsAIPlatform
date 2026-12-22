@@ -15,9 +15,6 @@ class Settings(BaseSettings):
 
     # postgresql+psycopg:// tells SQLAlchemy to use the psycopg 3 driver.
     database_url: str = "postgresql+psycopg://claims:claims@localhost:5432/claims"
-    # Where the .NET policy service listens. Not called by the API in week 1.
-    policy_service_url: str = "http://localhost:5080/mcp"
-    environment: str = "development"
 
 
 @lru_cache
