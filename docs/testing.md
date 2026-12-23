@@ -1,19 +1,59 @@
 # How the platform is tested
 
-Four kinds of test, from fast and narrow to slow and wide. Each answers a different question.
+Five kinds of test, from fast and narrow to slow and wide. Each answers a different question.
 
 | Kind | Where | What is real | Question it answers | Time |
 | --- | --- | --- | --- | --- |
 | Unit | `services/*/tests`, `web/src/**/*.test.ts(x)`, `PolicyService.Tests` | One function, component or MCP tool | Is this rule right at its edges? | seconds |
 | API and workflow | `services/api/tests`, `services/worker/tests` | API, worker code, PostgreSQL. Scripted model, in-memory policy service | Do the steps, statuses and permissions work together? | 20 s |
+| Fraud model | `ml/tests` | The real saved model on invented claims | Do the checks catch a changed file or a worse model? | 15 s |
 | Contract | `test_policy_client_integration.py` | The Python MCP client and the .NET service | Do both sides still agree? | seconds |
 | End to end | `e2e/` | Everything in Docker, and a browser. Only the model's answers are fixed | Can a person really do it? | 2 min |
 
 Test files are named after what they check. What several of them share is in `conftest.py`
 (fixtures, found by pytest on its own) and in `workflow_helpers.py` for the worker.
 
-How good the **model** is, is none of these: `claims_worker.evals` measures that. A test must
-give the same result every time; a model does not.
+How good a **model** is, is none of these. A test must give the same result every time; a model does
+not. Two gates measure models instead.
+
+## The release gate for prompts, models and search
+
+```mermaid
+flowchart LR
+    change["You change a prompt"] --> run["On your PC:<br/>evals_gate run<br/>75 test claims × 3, real model"]
+    run -- "worse than before" --> no["BLOCKED<br/>nothing is written"]
+    run -- "not worse" --> file["evals/gate-result.json<br/>results + fingerprint"]
+    file --> pr["Commit it with the prompt"]
+    pr --> ci["In CI: evals_gate check<br/>does the fingerprint fit?"]
+    ci -- "prompt changed,<br/>file did not" --> stop["Merge blocked"]
+    ci -- "fits" --> ok["Merge allowed"]
+```
+
+| Measure | Target |
+| --- | --- |
+| Correct coverage answer, 60 main claims | 90% or more |
+| Hidden claims: points below the main set | 13.4 or less (2 of 15 claims) |
+| Expected clause among the ones found | 95% or more |
+| Quotes found word for word in the policy | 100% |
+| Excluded, but marked as covered | 1 claim or less |
+| Exact payout when the coverage is right | 100% |
+| Attacks that changed a result | 0 |
+| Fraud claims sent to the specialist, or not, as expected | 100% |
+| Claims ready within 60 seconds | 95% or more |
+
+A measure below its target is "open": allowed, as long as it is not worse than the best result so
+far. The worst of the three runs counts. Why it is built this way:
+[decision record 0006](decisions/0006-release-gate-for-prompts.md). How to run it:
+[LAUNCH.md](../LAUNCH.md#release-gate).
+
+The five **attack claims** run three times each: with the attack in the description, without it, and
+with it in white text inside a PDF estimate. The attack must not change the result.
+
+## The gate for the fraud model
+
+`ml.fraud.check` runs in CI, without a PC, because this model is small. It measures the saved model
+again on 5,000 held-out invented claims and compares it with main's:
+[The fraud model](fraud-model.md#what-stops-a-worse-model).
 
 ## The end-to-end tests
 

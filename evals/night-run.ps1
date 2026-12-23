@@ -17,6 +17,7 @@ the model answers one question at a time.
 param([int]$Runs = 3)
 
 Set-Location (Split-Path $PSScriptRoot -Parent)
+if (-not $env:LLM_PROVIDER) { $env:LLM_PROVIDER = "ollama" }  # what the app uses
 New-Item -ItemType Directory -Force evals/runs | Out-Null
 $log = "evals/runs/night-$(Get-Date -Format 'yyyy-MM-dd-HHmm').log"
 

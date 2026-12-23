@@ -19,7 +19,7 @@ could not solve. A recheck after the review goes to the stronger model at once, 
 small one has already been wrong about that claim.
 
 Both extra steps are off by default. Each is kept only if the test claims get better with it
-(``evals_gate.py``, docs/decisions/0006-search-and-cascade.md).
+(``evals_gate.py``, docs/decisions/0007-search-and-cascade.md).
 """
 
 from __future__ import annotations
