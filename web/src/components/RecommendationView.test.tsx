@@ -39,6 +39,15 @@ describe("RecommendationView", () => {
     expect(screen.getByText("clear")).toBeInTheDocument();
   });
 
+  it("warns that the agent's text can't be trusted when its answer failed the checks", () => {
+    const refused: Recommendation = {
+      ...incomplete,
+      coverage: { answer: "unclear", passed_checks: false, explanation: "Covered under 4.1." },
+    };
+    render(<RecommendationView recommendation={refused} opened={new Set()} onOpen={() => {}} />);
+    expect(screen.getByText(/did not pass the checks/)).toBeInTheDocument();
+  });
+
   it("names the limit for stolen parts when the payout stops there", () => {
     const stolen: Recommendation = {
       ...incomplete,
