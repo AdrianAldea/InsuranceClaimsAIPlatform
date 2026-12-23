@@ -1,10 +1,10 @@
 id: C14
 title: Ana, collision reported after 45 days
-group: missing
+group: simple
 status: draft
 why: >
-  8.1 asks for notice within 30 days, but does not say what happens after that. The clauses do
-  not settle it, so a person decides.
+  8.1 asks for notice within 30 days, but does not say what happens after that. So the damage is
+  assessed as usual (4.1), and code tells the person who decides that the report was late.
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-09-09
@@ -17,7 +17,8 @@ input:
     - {id: L1, description: Repair and paint front right wing, net: "578.51", vat: "121.49"}
 expected:
   wording_version: COMP-2026
-  answer: unclear
-  must_cite: ["8.1"]
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
   removed_lines: []
-  payout: null  # nothing is paid until a person decides
+  payout: "500.00"  # 700.00 - 200.00 excess, if the person accepts the late report

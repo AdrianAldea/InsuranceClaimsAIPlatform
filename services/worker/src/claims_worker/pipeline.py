@@ -86,7 +86,12 @@ async def assess_claim(
             policy["wordingVersion"], "active", None, None, facts, tuple(missing)
         )
 
-    claim = replace(claim, wording_version=policy["wordingVersion"], country=facts.country)
+    claim = replace(
+        claim,
+        wording_version=policy["wordingVersion"],
+        country=facts.country,
+        incident_type=facts.incident_type,
+    )
     clauses = find_clauses(conn, embeddings, embedding_model, claim)
     coverage = assess_coverage(model, claim, clauses)
     payout = await _payout(

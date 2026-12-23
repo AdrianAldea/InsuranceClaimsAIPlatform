@@ -15,7 +15,7 @@ input:
     - {id: L1, description: Replace front bumper, net: "700.00", vat: "147.00"}
 expected:
   wording_version: COMP-2025
-  country: "CH"  # read by the intake agent (quoted: YAML reads a bare NO as false)
+  country: Switzerland  # read by the intake agent
   answer: not_covered
   must_cite: ["2.2"]
   removed_lines: []

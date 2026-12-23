@@ -32,6 +32,7 @@ from claims_worker.pipeline import find_clauses
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
 from claims_worker.rules.documents import unseen_problems
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
+from claims_worker.rules.notice import late_notice
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
@@ -72,6 +73,7 @@ def claim_facts(state: ClaimState) -> ClaimFacts:
         documents=tuple(state.get("documents", [])),
         reported_on=date.fromisoformat(state["reported_on"]),
         country=state["facts"].get("country"),  # not there in a claim from before this field
+        incident_type=state["facts"]["incident_type"],
         document_facts=tuple(state.get("document_facts", [])),
     )
 
@@ -173,6 +175,9 @@ def check_assessment(state: ClaimState) -> list[dict[str, str]]:
         problems.append({"source": "open_point", "text": f"Coverage unclear: {missing}"})
     if paid := state.get("payout"):
         problems += [{"source": "payout", "text": text} for text in check_payout(state, paid)]
+    facts = claim_facts(state)
+    if late := late_notice(facts.incident_date, facts.reported_on):
+        problems.append({"source": "open_point", "text": late})
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):

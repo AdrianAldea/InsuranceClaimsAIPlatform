@@ -23,7 +23,7 @@ from typing import Any
 import yaml
 from langchain_core.language_models import BaseChatModel
 
-from claims_worker.agents.coverage import ClaimFacts, CoverageResult, check_result
+from claims_worker.agents.coverage import CoverageResult, check_result
 from claims_worker.llm import get_chat_model
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval.loader import DEFAULT_DIR
@@ -33,7 +33,7 @@ from claims_worker.rules.cover_types import payout_terms
 from claims_worker.rules.documents import Photo, check_incident_date, check_photos
 from claims_worker.rules.payout import calculate_payout
 from claims_worker.settings import get_settings
-from claims_worker.workflow.nodes import estimate_lines, review_claim
+from claims_worker.workflow.nodes import claim_facts, estimate_lines, review_claim
 from claims_worker.workflow.state import ClaimState, EstimateLineState
 
 CASES_FILE = Path(__file__).resolve().parents[4] / "evals" / "review" / "cases.yaml"
@@ -151,21 +151,14 @@ def _state(claim: dict[str, Any]) -> ClaimState:
             for line in claim["lines"]
         ],
         "policy": {"status": "active", "wordingVersion": claim["wording_version"]},
-        "facts": {"country": claim.get("country")},
+        "facts": {"incident_type": claim["incident_type"], "country": claim.get("country")},
         "fraud": {"score": 0, "reasons": []},
         "document_checks": _document_checks(claim, incident),
     }
     lines = estimate_lines(state)
     state["amount_claimed"] = str(sum((line.payable for line in lines), Decimal(0)))
-    facts = ClaimFacts(
-        description=state["description"],
-        incident_date=incident,
-        wording_version=claim["wording_version"],
-        lines=lines,
-        country=claim.get("country"),
-    )
     answer = CoverageResult.model_validate(claim["coverage"])
-    wrong = check_result(answer, _clauses(claim["wording_version"]), facts)
+    wrong = check_result(answer, _clauses(claim["wording_version"]), claim_facts(state))
     state["coverage"] = {
         **answer.model_dump(),
         "passed_checks": not wrong,

@@ -40,7 +40,8 @@ The wording does not settle these on its own, so another answer is possible:
 
 * **C13, 2025 glass.** The 2025 wording says "the excess applies to every glass claim", so the
   normal excess of 300 EUR is taken, although Mihai's schedule also lists a glass excess of 150.
-* **C14, reported after 45 days.** Clause 8.1 asks for notice within 30 days but not what
-  happens after that, so the answer is "unclear" and a person decides.
+* **C14, reported after 45 days.** Clause 8.1 asks for notice within 30 days but does not say
+  what happens after that. The claim is assessed as usual, and the person who decides is told
+  that the report was late. The stricter choice is to answer "unclear" for every late report.
 * **C08 and C28, stolen parts.** The 3,000 EUR limit is applied before the excess, like the
   cover limit (5.1). The most a customer gets is therefore 3,000 minus the excess.

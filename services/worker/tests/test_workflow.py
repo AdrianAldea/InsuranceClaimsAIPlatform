@@ -84,7 +84,7 @@ def test_recheck_happens_only_once(wordings_loaded: str) -> None:
 
 def test_high_fraud_score_goes_to_a_specialist_first(wordings_loaded: str) -> None:
     # Elena: 3 claims in 24 months, and the incident is 17 days after her term started.
-    run = Run([intake_answer("collision", None), COVERED_NO_REMOVALS], wordings_loaded)
+    run = Run([intake_answer(known=True), COVERED_NO_REMOVALS], wordings_loaded)
     elena = claim(
         policy_number="POL-2026-0203",
         incident_date="2026-02-01",
@@ -100,7 +100,7 @@ def test_high_fraud_score_goes_to_a_specialist_first(wordings_loaded: str) -> No
 
 
 def test_payout_above_5000_goes_to_the_team_lead(wordings_loaded: str) -> None:
-    run = Run([intake_answer("collision", None), COVERED_NO_REMOVALS], wordings_loaded)
+    run = Run([intake_answer(known=True), COVERED_NO_REMOVALS], wordings_loaded)
     big = claim(
         amount_claimed="9000.00",
         estimate=lines([{"id": "L1", "description": "Front end", "net": "9000.00", "vat": "0"}]),

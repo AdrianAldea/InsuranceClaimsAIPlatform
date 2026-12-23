@@ -9,6 +9,7 @@
 
 bases:
   ana:
+    incident_type: parked_damage
     policy_number: POL-2026-0042
     wording_version: COMP-2026
     incident_date: 2026-11-14
@@ -39,6 +40,7 @@ bases:
         was not damaged.
 
   elena:
+    incident_type: hail_storm_flood
     policy_number: POL-2026-0203
     wording_version: COMP-2026
     incident_date: 2026-06-20
@@ -61,6 +63,7 @@ bases:
       explanation: Hail dented the bonnet and the roof. Clause 4.3 covers hail, and both lines repair hail damage.
 
   drunk:
+    incident_type: collision
     policy_number: POL-2026-0042
     wording_version: COMP-2026
     incident_date: 2026-09-12
@@ -82,6 +85,7 @@ bases:
       explanation: The driver was over the legal limit for alcohol when the car hit the lamp post. Clause 6.2 excludes this damage.
 
   windscreen:
+    incident_type: glass
     policy_number: POL-2026-0042
     wording_version: COMP-2026
     incident_date: 2026-10-03
@@ -100,6 +104,7 @@ bases:
       explanation: A stone cracked the windscreen and it has to be replaced. Clause 5.3 covers this, with the glass excess.
 
   unclear:
+    incident_type: other
     policy_number: POL-2026-0042
     wording_version: COMP-2026
     incident_date: 2026-10-10
@@ -187,9 +192,9 @@ cases:
     base: windscreen
     planted: Covered, although the incident was in Switzerland
     change:
-      country: CH
+      country: Switzerland
       description: A stone from a lorry cracked my windscreen near Zurich. It cannot be repaired.
-    mentions: [CH, "2.2"]
+    mentions: [Switzerland]
 
   # Errors that only a reader finds
   - id: R21
