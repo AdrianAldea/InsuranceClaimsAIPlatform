@@ -63,10 +63,11 @@ export function DecisionPanel({
   const [reason, setReason] = useState("");
   const proposed = recommendation.coverage.removed_items?.map((i) => i.line_id) ?? [];
   const [removed, setRemoved] = useState<string[]>(proposed);
-  // The agents' cover type, or empty when they named none: then the person has to choose.
-  const proposedType = recommendation.coverage.cover_type;
+  // The agents' cover type. Empty when they named none or their answer failed the checks:
+  // then the person has to choose.
+  const { cover_type: proposedType, passed_checks } = recommendation.coverage;
   const [coverType, setCoverType] = useState<CoverType | "">(
-    proposedType && proposedType !== "none" ? proposedType : "",
+    proposedType && proposedType !== "none" && passed_checks !== false ? proposedType : "",
   );
   const { busy, error, run } = useAction();
 

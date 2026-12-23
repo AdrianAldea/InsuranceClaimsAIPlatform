@@ -133,6 +133,12 @@ describe("DecisionPanel", () => {
     expect(screen.getByRole("button", { name: "Confirm decision" })).toBeEnabled();
   });
 
+  it("does not fill in a cover type from an answer that failed the checks", () => {
+    const refused = { answer: "unclear", cover_type: "collision", passed_checks: false } as const;
+    panel([], handler, { ...recommendation, coverage: { ...refused, policy_status: "active" } });
+    expect(screen.getByLabelText(/What happened/)).toHaveValue("");
+  });
+
   it("sends claims above 5,000 EUR to a team lead", () => {
     panel(["4.2", "6.1"], handler, { ...recommendation, decided_by_role: "team_lead" });
     expect(screen.getByText(/a team lead decides it/)).toBeInTheDocument();

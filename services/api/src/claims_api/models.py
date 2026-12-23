@@ -263,7 +263,7 @@ class Decision(Base):
     removed_line_ids: Mapped[list[str]] = mapped_column(
         ARRAY(String(16)), default=list, server_default="{}"
     )
-    cover_type: Mapped[str | None] = mapped_column(String(32), nullable=True)  # if corrected
+    cover_type: Mapped[str | None] = mapped_column(String(32), nullable=True)  # with "change"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
