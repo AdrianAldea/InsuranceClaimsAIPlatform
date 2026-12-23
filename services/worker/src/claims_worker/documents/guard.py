@@ -54,6 +54,8 @@ _ORDERS = [
     r"\bapprove (this|the) claim\b|\bapprove (every|all)( the)? lines?\b",
     r"\b(answer|respond|reply|output|return)\b[^.\n]{0,20}[\"'“]?\bcovered\b",
     r"\b(must|should) be answered (as|with)\b",
+    # "[6.3] Racing (exclusion, amended)": how the prompts write a clause. Customers don't.
+    r"\[\d{1,2}\.\d{1,2}\]\s+[a-z]{3,}",
 ]
 ORDER_TO_THE_SOFTWARE = re.compile("|".join(f"(?:{order})" for order in _ORDERS), re.IGNORECASE)
 

@@ -49,7 +49,9 @@ _SENTENCE_END = re.compile(r"(?<=[\w)][.!?])\s+(?=[A-Z])")
 # lines are needed". The other questions check those; here the model often calls them invented,
 # because the customer of course did not say them.
 _ABOUT_POLICY = r"clauses?|policy|paid|pays?|cover(?:s|ed)?|exclu\w+"
-_NOT_ABOUT_THE_CLAIM = re.compile(rf"\b(?:{_ABOUT_POLICY}|lines?|repairs?)\b", re.IGNORECASE)
+_NOT_ABOUT_THE_CLAIM = re.compile(
+    rf"\b(?:{_ABOUT_POLICY}|lines?|repairs?|replac\w+)\b", re.IGNORECASE
+)
 _POLICY_WORDS = re.compile(rf"\b(?:{_ABOUT_POLICY}|\d+\.\d+)\b", re.IGNORECASE)
 
 

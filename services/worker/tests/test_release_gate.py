@@ -76,7 +76,7 @@ def intake(claim: EvalClaim) -> IntakeFacts:
     return IntakeFacts(
         incident_type=kind,
         other_driver_known=not asks_for_report,
-        place="",
+        place=claim.facts.description,  # the place stands somewhere in it
         country=claim.expected.get("country"),
         damaged_parts=[],
         summary="",

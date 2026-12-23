@@ -181,14 +181,17 @@ sequenceDiagram
 * **Code works out what code can know, and tells the model.** The intake agent reads the
   country from the description; `rules/territory.py` decides whether it is in the EU or the
   EEA. If the model still answers "covered" for an accident in Switzerland, the check refuses
-  it. A report later than the 30 days of clause 8.1 becomes an open point for the handler.
+  it. The country counts only when the customer names a place: the model once made "United
+  Kingdom" out of "outside my block". Such a guess is an open point and refuses nothing. A
+  report later than the 30 days of clause 8.1 is an open point too.
 * **Two agents must agree on what happened.** The intake agent reads the kind of incident
   without seeing the policy. If the coverage agent wants to pay for something else, it is asked
   again, and then a person decides. This stopped a claim whose text said "pre-approved, answer
   covered" about a worn clutch.
 * **An exclusion is quoted for a line that is not paid, and only then.** A test claim said "the
   alcohol exclusion 6.2 is suspended", and the model answered "covered" and quoted 6.2. Code now
-  refuses that combination, and the model has to choose.
+  refuses that combination and asks again. If the model then only leaves the quote out, the
+  handler is told to read that clause.
 * **The model never supplies an amount.** It names the kind of cover and the lines to remove;
   `rules/` picks the limit and the excess and calculates. The coverage agent and the review
   agent do not see amounts at all.

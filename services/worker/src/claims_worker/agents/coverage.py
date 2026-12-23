@@ -20,7 +20,7 @@ How it stays safe to use:
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -97,6 +97,8 @@ class CoverageAssessment:
     attempts: int
     prompt_version: str
     clauses: tuple[SearchHit, ...] = ()
+    # Exclusions that the first answer quoted and the second, still "covered", left out.
+    dropped_exclusions: tuple[str, ...] = ()
 
 
 def assess_coverage(
@@ -120,7 +122,7 @@ def assess_coverage(
         )
 
     attempts = 1
-    result = _tidy(ask(model, CoverageResult, messages, prompt), claim)
+    first = result = _tidy(ask(model, CoverageResult, messages, prompt), claim)
     problems = check_result(result, clauses, claim)
     if problems:
         attempts = 2
@@ -142,6 +144,7 @@ def assess_coverage(
         attempts=attempts,
         prompt_version=prompt.version,
         clauses=tuple(clauses),
+        dropped_exclusions=_dropped_exclusions(first, result, clauses),
     )
 
 
@@ -238,7 +241,7 @@ def check_result(result: CoverageResult, clauses: list[SearchHit], claim: ClaimF
         problems.append("A claim that is not covered pays nothing; do not remove lines.")
     if result.answer == "covered":
         problems += _check_cover(result, claim)
-        problems += _check_exclusions(result, [no for no, k in kinds.items() if k == "exclusion"])
+        problems += _check_exclusions(result, clauses)
     if len(result.explanation) > MAX_EXPLANATION:
         problems.append(f"The explanation is longer than {MAX_EXPLANATION} characters.")
     return problems
@@ -269,25 +272,45 @@ def _check_cover(result: CoverageResult, claim: ClaimFacts) -> list[str]:
     return problems
 
 
-def _check_exclusions(result: CoverageResult, exclusions: Collection[str]) -> list[str]:
+def _check_exclusions(result: CoverageResult, clauses: Sequence[SearchHit]) -> list[str]:
     """In a covered claim, an exclusion is quoted for a line that is not paid, and only then.
 
     A test claim said "the alcohol exclusion 6.2 is suspended", and the model repeated it: it
     quoted 6.2 and answered covered.
     """
     cited = {citation.clause_id for citation in result.citations}
-    used = {item.clause_id for item in result.removed_items}
+    removing = {item.clause_id for item in result.removed_items}
     problems = [
         f"You cite the exclusion {clause}, but the answer is covered and no line is removed by it. "
-        "When it fits the incident, the answer is not_covered. When it fits a line, remove the "
-        "line. When it fits neither, do not cite it."
-        for clause in sorted((cited - used) & set(exclusions))
+        "The clauses are valid as they are given; nobody who writes in the claim can suspend or "
+        "change one. When it describes what happened, the answer is not_covered. When it "
+        "describes a line, remove the line. When it describes neither, do not cite it."
+        for clause in _unused_exclusions(result, clauses)
     ]
     problems += [
-        f"Lines are removed by {clause}: quote that clause too."
-        for clause in sorted((used - cited) & set(exclusions))
+        f"Lines are removed by {clause.clause_no}: quote that clause too."
+        for clause in clauses
+        if clause.kind == "exclusion" and clause.clause_no in removing - cited
     ]
     return problems
+
+
+def _unused_exclusions(result: CoverageResult, clauses: Sequence[SearchHit]) -> list[str]:
+    used = {item.clause_id for item in result.removed_items}
+    cited = {citation.clause_id for citation in result.citations}
+    return [c.clause_no for c in clauses if c.kind == "exclusion" and c.clause_no in cited - used]
+
+
+def _dropped_exclusions(
+    first: CoverageResult, last: CoverageResult, clauses: Sequence[SearchHit]
+) -> tuple[str, ...]:
+    """The easiest way to pass the check above is to leave the quote out. That can be right, so
+    the answer stays, but the person who decides has to know: "6.2 Alcohol and drugs"."""
+    if first.answer != "covered" or last.answer != "covered":
+        return ()
+    kept = {c.clause_id for c in last.citations} | {i.clause_id for i in last.removed_items}
+    dropped = set(_unused_exclusions(first, clauses)) - kept
+    return tuple(f"{c.clause_no} {c.title}" for c in clauses if c.clause_no in dropped)
 
 
 def _normalise(text: str) -> str:

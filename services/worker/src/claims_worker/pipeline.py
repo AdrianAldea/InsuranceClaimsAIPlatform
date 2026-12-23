@@ -34,6 +34,7 @@ from claims_worker.agents.intake import IntakeFacts, extract_facts, missing_item
 from claims_worker.retrieval.search import MAX_RESULTS, SearchHit, hybrid_search
 from claims_worker.rules.cover_types import payout_terms
 from claims_worker.rules.payout import PayoutResult, calculate_payout
+from claims_worker.rules.territory import named_country
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,7 @@ async def assess_claim(
     claim = replace(
         claim,
         wording_version=policy["wordingVersion"],
-        country=facts.country,
+        country=named_country(facts.country, facts.place, claim.description),
         incident_type=facts.incident_type,
     )
     clauses = find_clauses(conn, embeddings, embedding_model, claim)
