@@ -205,6 +205,7 @@ def test_anas_claim_with_scans_and_a_photo(api: TestClient, wordings_loaded: str
 def test_what_does_not_fit_is_shown_to_the_handler(api: TestClient, wordings_loaded: str) -> None:
     """Another car, another day, another part, an old photo and a photo from another claim."""
     first = draft(api)
+    upload(api, first, "repair_estimate", ESTIMATE)
     upload(api, first, "photos", photo())
     claim_id = draft(api)
     upload(api, claim_id, "repair_estimate", ESTIMATE)
@@ -215,6 +216,7 @@ def test_what_does_not_fit_is_shown_to_the_handler(api: TestClient, wordings_loa
     upload(api, claim_id, "photos", smaller.getvalue())
     upload(api, claim_id, "photos", photo(shade=90, taken="2026:11:01 10:00:00"))
     submit(api, claim_id)
+    submit(api, first)  # the worker reads it after the claim above
 
     facts = [
         {"name": "incident_date", "value": "2026-10-02", "quote": "On 2026-10-02"},
@@ -237,6 +239,29 @@ def test_what_does_not_fit_is_shown_to_the_handler(api: TestClient, wordings_loa
         "(the date the camera wrote in the file).",
         "No photo shows damage to the rear bumper (L1, L2).",
     ]
+
+
+def test_a_photo_in_a_draft_was_not_used_yet(api: TestClient, wordings_loaded: str) -> None:
+    """A customer whose connection broke has a draft with the same photos. Reporting the damage
+    again must not send them to the fraud specialist."""
+    abandoned = draft(api)
+    upload(api, abandoned, "photos", photo())
+    claim_id = draft(api)
+    upload(api, claim_id, "repair_estimate", ESTIMATE)
+    upload(api, claim_id, "photos", photo())
+    submit(api, claim_id)
+    reused = "Photo 1 was also sent with claim"
+    answers = [intake_answer(known=True), COVERED]  # a known driver: no police report needed
+    with worker_process(wordings_loaded, answers, tools(photos=[REAR_BUMPER])) as work:
+        work()
+    assert not [text for text in problems(api, claim_id, "photos") if reused in text]
+
+    # Submitted after all, the draft is a second claim for the same damage. That is noticed.
+    upload(api, abandoned, "repair_estimate", ESTIMATE)
+    submit(api, abandoned)
+    with worker_process(wordings_loaded, answers, tools(photos=[REAR_BUMPER])) as work:
+        work()
+    assert [text for text in problems(api, abandoned, "photos") if reused in text]
 
 
 def test_a_document_with_orders_is_not_given_to_the_agents(

@@ -91,6 +91,14 @@ def document_problems(state: ClaimState) -> list[dict[str, str]]:
     return [*checks.get("problems", []), *unseen]
 
 
+def late_report(state: ClaimState) -> list[dict[str, str]]:
+    """The open point for a claim that was reported later than the policy asks, if it was."""
+    late = late_notice(
+        date.fromisoformat(state["incident_date"]), date.fromisoformat(state["reported_on"])
+    )
+    return [{"source": "open_point", "text": late}] if late else []
+
+
 def payout_without(
     removed: list[str], cover_type: str | None, state: ClaimState, ctx: WorkflowContext
 ) -> tuple[PayoutResult, PayoutTerms]:
@@ -178,9 +186,7 @@ def check_assessment(state: ClaimState) -> list[dict[str, str]]:
         problems.append({"source": "open_point", "text": f"Coverage unclear: {missing}"})
     if paid := state.get("payout"):
         problems += [{"source": "payout", "text": text} for text in check_payout(state, paid)]
-    facts = claim_facts(state)
-    if late := late_notice(facts.incident_date, facts.reported_on):
-        problems.append({"source": "open_point", "text": late})
+    problems += late_report(state)
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):
@@ -251,13 +257,14 @@ def ask_customer(state: ClaimState) -> Update:
 
 def incomplete(state: ClaimState, runtime: Ctx) -> Update:
     """Documents still missing after the questions: no coverage assessment, but the fraud
-    score is still worked out (it can send the claim to the specialist), and the note
-    reaches the person deciding through the review problems."""
+    score is still worked out (it can send the claim to the specialist), and what the person
+    deciding must know reaches them through the review problems."""
     note = f"Still missing after {MAX_QUESTIONS} questions: {', '.join(state['missing'])}"
+    problems = [{"source": "open_point", "text": note}, *late_report(state)]
     return {
         **fraud(state, runtime),
         "status_note": note,
-        "review": {"problems": [{"source": "open_point", "text": note}, *document_problems(state)]},
+        "review": {"problems": [*problems, *document_problems(state)]},
     }
 
 

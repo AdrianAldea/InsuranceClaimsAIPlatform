@@ -60,6 +60,10 @@ class Job:
     attempts: int
 
 
+class WorkerStoppedError(RuntimeError):
+    """The reason in the job table when the worker stopped in every attempt of a job."""
+
+
 def take_job(conn: psycopg.Connection[Any]) -> Job | None:
     """Lock and return the next job, or None. Jobs of one claim run one at a time."""
     row = conn.execute(
@@ -88,21 +92,36 @@ def take_job(conn: psycopg.Connection[Any]) -> Job | None:
 def requeue_interrupted_jobs(conn: psycopg.Connection[Any]) -> None:
     """At start-up: jobs left 'running' by a stopped worker are queued again at once,
     instead of after the 10-minute lease. Compose runs one worker; with several, each
-    would need a heartbeat so one worker's start does not take another's running job."""
-    count = conn.execute(
-        "UPDATE claim_job SET status = 'queued', run_after = now(), attempts = attempts - 1"
-        " WHERE status = 'running'"
-    ).rowcount
+    would need a heartbeat so one worker's start does not take another's running job.
+
+    The attempt that was cut off counts. A claim can be what stops the worker, for example a
+    file that needs more memory than there is. Without a limit the worker would start, take
+    the same job and stop again for ever, and every other claim would wait."""
+    rows = conn.execute(
+        "SELECT id, claim_id, kind, payload, attempts FROM claim_job"
+        " WHERE status = 'running' ORDER BY id"
+    ).fetchall()
+    for row in rows:
+        job = Job(row[0], str(row[1]), row[2], row[3], row[4])
+        if job.attempts < MAX_ATTEMPTS:
+            conn.execute(
+                "UPDATE claim_job SET status = 'queued', run_after = now() WHERE id = %s", (job.id,)
+            )
+            log.info("job %s: a stopped worker left it running, queued again", job.id)
+        else:
+            log.error("job %s: the worker stopped in all %s attempts", job.id, job.attempts)
+            finish_job(conn, job, WorkerStoppedError(f"stopped in {job.attempts} attempts"))
     conn.commit()
-    if count:
-        log.info("queued %s job(s) again that a stopped worker left running", count)
 
 
 def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
     claim = conn.execute(
         """
         SELECT number, policy_number, incident_date, description, amount_claimed,
-               documents, created_at::date
+               documents,
+               -- The day the customer pressed "Submit", not the day the draft was made.
+               coalesce((SELECT min(j.created_at) FROM claim_job j WHERE j.claim_id = claim.id),
+                        created_at)::date
         FROM claim WHERE id = %s
         """,
         (claim_id,),

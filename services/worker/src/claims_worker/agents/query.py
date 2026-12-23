@@ -14,7 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment
-from claims_worker.agents.prompts import ask, load_prompt
+from claims_worker.agents.prompts import as_data, ask, load_prompt, one_line
 
 
 class SearchQuery(BaseModel):
@@ -24,15 +24,15 @@ class SearchQuery(BaseModel):
 def rewrite_query(model: BaseChatModel, claim: ClaimFacts, answer: CoverageAssessment) -> str:
     """A new query from the claim and from what the coverage agent could not settle."""
     given = "\n".join(f"- {c.clause_no} {c.title}" for c in answer.clauses)
-    lines = "\n".join(f"- {line.description}" for line in claim.lines)
+    lines = "\n".join(f"- {one_line(line.description)}" for line in claim.lines)
     open_points = "\n".join(
         f"- {text}" for text in (*answer.result.missing_information, answer.result.explanation)
     )
     message = (
         f"Clauses already given:\n{given}\n\n"
-        f"Customer's description:\n<<<\n{claim.description}\n>>>\n\n"
-        f"Repair estimate lines:\n<<<\n{lines}\n>>>\n\n"
-        f"What the assistant could not settle:\n<<<\n{open_points}\n>>>"
+        f"Customer's description:\n{as_data(claim.description)}\n\n"
+        f"Repair estimate lines:\n{as_data(lines)}\n\n"
+        f"What the assistant could not settle:\n{as_data(open_points)}"
     )
     prompt = load_prompt("query")
     messages = [SystemMessage(prompt.text), HumanMessage(message)]

@@ -183,12 +183,17 @@ def facts_of(conn: Connection, claim_id: str) -> list[tuple[str, str, str]]:
 
 
 def other_claim_with(conn: Connection, claim_id: str, photo_hash: str | None) -> str | None:
-    """The number of another claim that has the same photo, also when it was saved again."""
+    """The number of another claim that has the same photo, also when it was saved again.
+
+    A draft does not count: nobody has asked for money with it. Customers leave drafts behind,
+    for example after a lost connection, and then report the same damage again with the same
+    photos. When such a draft is submitted after all, its own check finds this claim."""
     if photo_hash is None or not 4 <= int(photo_hash, 16).bit_count() <= 60:
         return None  # an even surface, such as a dark photo, looks like any other
     rows = conn.execute(
         "SELECT f.photo_hash, c.number FROM claim_file f JOIN claim c ON c.id = f.claim_id"
-        " WHERE f.claim_id <> %s AND f.photo_hash IS NOT NULL ORDER BY c.number",
+        " WHERE f.claim_id <> %s AND f.photo_hash IS NOT NULL AND c.status <> 'draft'"
+        " ORDER BY c.number",
         (claim_id,),
     ).fetchall()
     return next(
