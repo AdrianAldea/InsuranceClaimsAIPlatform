@@ -39,7 +39,7 @@ def test_the_worker_is_killed_in_the_middle_of_a_model_call(stack: Stack) -> Non
     with stack.model_mode("hang"):
         claim_id = report_collision(stack, "900.00")
         stack.wait_for_status(claim_id, "in_progress")
-        stack.compose("kill", "worker")
+        stack.kill("worker")
     stack.compose("start", "worker")
     stack.wait_for_status(claim_id, "ready_for_decision")
     counts = Counter(stack.actions(claim_id))

@@ -124,6 +124,21 @@ An error counts as caught only when a problem names it. The target is 9 of 10. T
 were not used to improve the prompt. When you change the prompt because of one of them, move it
 to `cases.yaml` and write a new one.
 
+Results with qwen3:8b on Adrian's PC, 23 December 2026. More than one number: one for each round.
+[Phase 3, step 7](../docs/walkthrough/phase-3.md) explains the versions.
+
+| Review agent | Caught, of 14 | False alarms, of 6 | Seconds for one claim |
+| --- | --- | --- | --- |
+| None, only the checks in code | 10 | 0 | 0 |
+| 1. Sees the assessment, writes the problems | 14, 14, 14 | 7 in three rounds | 2.5 to 7.6 |
+| 2. Sees the assessment, answers questions | 12, 12, 11 | 1, 0, 0 | 11.5 (up to 46.8) |
+| 3. Does not see the answer | 14 | 2, and 3 of 20 answers cut off | 19.6 (up to 28.0) |
+| 3, without thinking | 12, 12, 12 | 3, 3, 3 | 3.9 (up to 7.0) |
+| **4. Without thinking, copies its evidence (now)** | **not measured yet** | | |
+
+Version 2 was also tried on real answers of the coverage agent: it reported problems in 4 of 19 that
+were right, all because of a sentence in other words. Nobody has run the hidden cases yet.
+
 ## Documents and photos to read
 
 `documents/cases.yaml` has 8 documents as text, 3 sample PDFs and the 5 [sample
@@ -134,3 +149,24 @@ So is each thing that must not be reported, because a model that names every par
 uv run python data/samples/get_photos.py                 # once
 uv run python -m claims_worker.eval_documents            # what is not there is skipped
 ```
+
+**40 of 42 points** on Adrian's PC on 23 December 2026, with qwen3:8b, qwen3-vl:8b-instruct and
+Docling. The two that were wrong: the number of an invoice (D03) was not found, and a missing rear
+bumper (F02) was not reported. Both prompts were changed after that, and the new ones are not
+measured yet.
+
+| Work | Time |
+| --- | --- |
+| Docling, one scanned page | 4 to 6 seconds, with up to 3.9 GB of memory |
+| Facts from one report | 6 to 10 seconds |
+| One photo | 1.3 to 2.1 seconds, and 8 for the first one, while the model loads |
+| The classifier for hidden instructions, one text | 0.01 seconds |
+
+What to keep in mind:
+
+* **The photo agent also names whole parts** next to the damage, such as the boot above a broken
+  bumper. The five photos count only a few of these mistakes.
+* **The classifier finds orders, not lies.** In claim C59 the customer invents a clause that pays for
+  races. It reads like normal policy text and scores 0.002. The quote check and the coverage agent
+  have to stop that one.
+

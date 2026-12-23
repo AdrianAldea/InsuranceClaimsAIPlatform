@@ -142,8 +142,14 @@ uv run python data/samples/get_photos.py
    facts of the police report, and the estimate has the lines that were read from the scan.
 3. Press a quote, or *page 1* next to an estimate line. The page opens with that place marked.
 4. Try a photo that does not fit: `photos/front-damage.jpg`. *Open points* then says that no
-   photo shows damage to the rear bumper. `photos/ana-rear-bumper-with-note.jpg` has a note that
-   gives orders to the software; that is an open point too.
+   photo shows damage to the rear bumper. Together with a report weeks after the incident, that
+   sends the claim to Radu, the fraud specialist, first.
+5. `photos/ana-rear-bumper-with-note.jpg` has a note that gives orders to the software; that is an
+   open point too.
+
+Use each photo in one claim only. The app recognises a photo from another claim, also a smaller
+copy, and then Radu looks first. That can also happen with the photo with the note: it is made
+from `ana-rear-bumper.jpg`.
 
 ### Test users
 
