@@ -30,6 +30,7 @@ import yaml
 from claims_worker.agents.coverage import ClaimFacts
 from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
 from claims_worker.pipeline import ClaimAssessment, assess_claim, find_clauses
+from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.rules.payout import EstimateLine
 from claims_worker.settings import get_settings
 
@@ -108,6 +109,7 @@ async def run_full(claims: list[EvalClaim]) -> bool:
     model = get_chat_model(settings)
     embeddings = get_embeddings(settings)
     model_id = embedding_model_id(settings)
+    policies = InMemoryPolicyService()
     passed = 0
     with psycopg.connect(settings.psycopg_url) as conn:
         for claim in claims:
@@ -117,6 +119,7 @@ async def run_full(claims: list[EvalClaim]) -> bool:
                 embeddings,
                 model_id,
                 claim.policy_number,
+                policies.holder(claim.policy_number),  # as if they had reported it themselves
                 claim.facts,
                 settings.policy_service_url,
             )

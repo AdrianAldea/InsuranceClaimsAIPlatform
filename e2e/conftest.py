@@ -7,14 +7,13 @@ Playwright's pytest plugin gives the ``browser`` fixture and the options ``--hea
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
-from screen import SignIn
+from screen import SignIn, sign_in_on_keycloak
 from stack import REPO, WEB, Stack
 
 RESULTS = REPO / "test-results"
@@ -59,7 +58,8 @@ def sign_in(stack: Stack, browser: Browser, request: pytest.FixtureRequest) -> I
         page = browser.new_context(base_url=WEB).new_page()
         page.on("pageerror", lambda error: errors.append(f"{name}: {error}"))
         page.goto("/")
-        page.get_by_role("button", name=re.compile(rf"^{name}\b")).click()
+        sign_in_on_keycloak(page, name.lower())
+        expect(page.get_by_role("button", name="Sign out")).to_be_visible()
         windows[name] = page
         return page
 

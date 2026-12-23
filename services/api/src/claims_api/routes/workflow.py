@@ -25,6 +25,7 @@ from claims_api.claim_service import (
     replace_estimate,
     require_customer,
     require_status,
+    with_names,
 )
 from claims_api.db import SessionDep
 from claims_api.models import (
@@ -62,6 +63,7 @@ def submit_claim(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
     if claim.amount_claimed <= 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "add the repair estimate first")
     claim.status = ClaimStatus.SUBMITTED
+    claim.customer_id = user.id
     queue_job(session, claim, "start", {}, user, action="submitted")
     return present(session, claim, user)
 
@@ -151,11 +153,11 @@ def get_recommendation(claim_id: uuid.UUID, user: Staff, session: SessionDep) ->
 
 
 @router.get("/{claim_id}/audit", response_model=list[AuditEventRead])
-def get_audit(claim_id: uuid.UUID, user: Staff, session: SessionDep) -> list[AuditEvent]:
+def get_audit(claim_id: uuid.UUID, user: Staff, session: SessionDep) -> list[AuditEventRead]:
     """The full history, oldest first. Staff only: it shows internal steps."""
     find_claim(session, claim_id, user)
     query = select(AuditEvent).where(AuditEvent.claim_id == claim_id).order_by(AuditEvent.id)
-    return list(session.scalars(query))
+    return with_names(session, session.scalars(query))
 
 
 @router.get("/{claim_id}/agent-runs", response_model=list[AgentRunRead])

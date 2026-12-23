@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import HTTPException, status
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from claims_api.auth import User
@@ -23,9 +24,10 @@ from claims_api.models import (
     ClaimJob,
     ClaimStatus,
     EstimateLine,
+    Person,
     Recommendation,
 )
-from claims_api.schemas import ClaimRead, CustomerClaimRead
+from claims_api.schemas import AuditEventRead, ClaimRead, CustomerClaimRead
 
 AnyClaimRead = ClaimRead | CustomerClaimRead
 
@@ -90,7 +92,20 @@ def record(
     """One audit row, saved with the rest of the caller's transaction. ``detail`` holds IDs
     and fixed codes only, never what a person typed: the row can never be deleted, and the
     database refuses any other key (migration 0007)."""
+    _remember_name(session, user)
     session.add(AuditEvent(claim_id=claim_id, actor=user.actor, action=action, detail=detail))
+
+
+def _remember_name(session: Session, user: User) -> None:
+    """The history stores the person's id; this keeps the name that goes with it."""
+    query = insert(Person).values(id=user.id, name=user.name)
+    session.execute(
+        query.on_conflict_do_update(
+            index_elements=[Person.id],
+            set_={"name": query.excluded.name},
+            where=Person.name.is_distinct_from(query.excluded.name),  # no write when unchanged
+        )
+    )
 
 
 def queue_job(
@@ -133,6 +148,20 @@ def _latest_pause(session: Session, claim: Claim) -> dict[str, Any]:
 
 
 # --- showing a claim ------------------------------------------------------------------
+
+
+def with_names(session: Session, events: Iterable[AuditEvent]) -> list[AuditEventRead]:
+    """History rows as people read them: ``handler:EMP-001`` becomes ``handler:adrian``. The
+    worker, and a person whose name was removed, stay as they are stored."""
+    rows = [AuditEventRead.model_validate(event) for event in events]
+    ids = {row.actor.partition(":")[2] for row in rows}
+    people = session.scalars(select(Person).where(Person.id.in_(ids)))
+    names = {person.id: person.name for person in people}
+    for row in rows:
+        role, _, person_id = row.actor.partition(":")
+        if person_id in names:
+            row.actor = f"{role}:{names[person_id]}"
+    return rows
 
 
 def present(session: Session, claim: Claim, user: User) -> AnyClaimRead:

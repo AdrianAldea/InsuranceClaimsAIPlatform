@@ -1,0 +1,18 @@
+# The claims database, read with a user that sees no personal data
+# (services/api/src/claims_api/grafana_user.py). Grafana fills in the password.
+apiVersion: 1
+datasources:
+  - uid: claims-db
+    name: Claims database
+    type: grafana-postgresql-datasource
+    url: db:5432
+    user: grafana
+    isDefault: true
+    editable: false
+    jsonData:
+      database: claims
+      sslmode: disable # inside Docker or the cluster
+      maxOpenConns: 5
+      postgresVersion: 1600
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

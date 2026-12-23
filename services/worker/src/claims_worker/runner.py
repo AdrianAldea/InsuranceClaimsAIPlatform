@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import psycopg
@@ -133,6 +133,13 @@ def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
             for line in lines
         ],
     }
+
+
+def customer_of(conn: psycopg.Connection[Any], claim_id: str) -> str:
+    """Who submitted the claim. Read from its row for every job, not from the saved state, so
+    a claim from before this column existed can go on too."""
+    row = conn.execute("SELECT customer_id FROM claim WHERE id = %s", (claim_id,)).fetchone()
+    return str(row[0] or "") if row else ""
 
 
 def audit(
@@ -249,6 +256,8 @@ def run_job(
         "callbacks": [recorder, *tracers],
         "metadata": {"claim_id": job.claim_id},
     }
+    # Every question to the policy service is about this claim's customer and nobody else.
+    context = replace(context, policy=context.policy.for_customer(customer_of(conn, job.claim_id)))
     snapshot = graph.get_state({"configurable": configurable})
 
     graph_input: Any = None

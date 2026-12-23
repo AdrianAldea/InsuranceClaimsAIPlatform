@@ -20,9 +20,12 @@ TEST_DATABASE_URL = os.environ.get(
 # Settings are read from the environment, so set it before the app is imported.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
+from fake_sign_in import use_fake_sign_in  # noqa: E402
+
 from claims_api import config, db  # noqa: E402
 from claims_api.main import app  # noqa: E402
 
+use_fake_sign_in()
 ALEMBIC_INI = os.path.join(os.path.dirname(__file__), "..", "alembic.ini")
 
 
@@ -40,7 +43,7 @@ def migrated_database() -> Iterator[None]:
 
 
 def as_user(name: str) -> dict[str, str]:
-    """The header a test user sends (see claims_api/auth.py)."""
+    """The header a test user sends (see support/fake_sign_in.py)."""
     return {"Authorization": f"Bearer dev-{name}"}
 
 

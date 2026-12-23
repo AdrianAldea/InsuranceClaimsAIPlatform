@@ -1,21 +1,21 @@
-// Live updates after the API was away. jsdom has no EventSource, so this uses a small fake.
+// Live updates after the API was away, with a small fake in place of the real connection.
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError, api } from "./api";
 import { useClaimEvents } from "./hooks";
 
 class FakeEventSource extends EventTarget {
-  static readonly CLOSED = 2;
+  readonly CLOSED = 2;
   static opened: FakeEventSource[] = [];
   readyState = 1;
-  constructor(public url: string) {
+  constructor() {
     super();
     FakeEventSource.opened.push(this);
   }
   close() {
     this.readyState = 2;
   }
-  // What a browser does on an answer that is not 200: it gives up.
+  // What an EventSource does on an answer that is not 200: it gives up.
   refuse() {
     this.readyState = 2;
     this.dispatchEvent(new Event("error"));
@@ -25,12 +25,11 @@ class FakeEventSource extends EventTarget {
 beforeEach(() => {
   vi.useFakeTimers();
   FakeEventSource.opened = [];
-  vi.stubGlobal("EventSource", FakeEventSource);
+  vi.spyOn(api, "openEvents").mockImplementation(() => new FakeEventSource() as never);
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -58,7 +57,7 @@ it("stops asking when the claim is not there for this person", async () => {
   expect(FakeEventSource.opened).toHaveLength(1);
 });
 
-it("leaves the stream to the browser when only the connection was lost", async () => {
+it("leaves the stream to the EventSource when only the connection was lost", async () => {
   const getClaim = vi.spyOn(api, "getClaim");
   renderHook(() => useClaimEvents("c1", vi.fn()));
   FakeEventSource.opened[0].dispatchEvent(new Event("error")); // readyState: still open

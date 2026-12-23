@@ -21,7 +21,7 @@ from pydantic import (
     model_validator,
 )
 
-from claims_api.auth import actor_name
+from claims_api.auth import Role
 from claims_api.models import ClaimStatus
 
 
@@ -241,12 +241,20 @@ class RecommendationRead(BaseModel):
     created_at: datetime
 
 
+class MeRead(BaseModel):
+    """The signed-in person."""
+
+    name: str
+    full_name: str
+    role: Role
+    policies: list[str]
+
+
 class AuditEventRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    # Stored with the user's id, shown with the name.
-    actor: Annotated[str, AfterValidator(actor_name)]
+    actor: str  # stored with the user's id, shown with the name (claim_service.actor_names)
     action: str
     detail: dict[str, Any]
     created_at: datetime

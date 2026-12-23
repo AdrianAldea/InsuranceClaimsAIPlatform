@@ -82,7 +82,7 @@ def test_customers_see_only_their_own_claims_and_no_internal_steps(
 
     mihai = sign_in("Mihai")
     expect(mihai.get_by_text("No claims yet.")).to_be_visible()
-    with mihai.expect_response("**/events?*") as live_updates:
+    with mihai.expect_response("**/events") as live_updates:
         mihai.goto(f"/#/claims/{claim_id}")
     assert live_updates.value.status == 404  # not a 200 that breaks off
     expect(mihai.get_by_text("claim not found")).to_be_visible()

@@ -9,4 +9,7 @@ RUN npm run build
 FROM nginx:1.29-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /web/dist /usr/share/nginx/html
+# Run as the image's normal user, not root: it may write only its cache and its process id.
+RUN chown -R nginx:nginx /var/cache/nginx /run
+USER nginx
 EXPOSE 8080

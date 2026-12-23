@@ -61,7 +61,7 @@ known-first-party = ["claims_api", "claims_worker"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "data/samples", "e2e"]
+mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "services/api/tests/support", "data/samples", "e2e"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -71,5 +71,5 @@ disallow_untyped_defs = false
 [tool.pytest.ini_options]
 testpaths = ["services/api/tests", "services/worker/tests"]
 addopts = "--import-mode=importlib"
-# Lets worker tests import their shared helpers (workflow_helpers.py).
-pythonpath = ["services/worker/tests", "data/samples", "e2e"]
+# Lets tests import their shared helpers (workflow_helpers.py, fake_sign_in.py).
+pythonpath = ["services/worker/tests", "services/api/tests/support", "data/samples", "e2e"]

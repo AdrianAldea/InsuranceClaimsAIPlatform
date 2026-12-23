@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { words } from "../helpers";
+import { useAction } from "../hooks";
 import type { DocumentType, FileInfo } from "../types";
 
 const kilobytes = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
@@ -14,9 +15,7 @@ export function FileList({ claimId, files }: { claimId: string; files: FileInfo[
       <ul className="plain">
         {files.map((f) => (
           <li key={f.id}>
-            <a href={api.fileUrl(claimId, f.id)} target="_blank" rel="noreferrer">
-              {f.file_name}
-            </a>{" "}
+            <FileLink claimId={claimId} file={f} />{" "}
             <span className="muted">
               {words(f.kind)}, {f.page_count} page(s), {kilobytes(f.size_bytes)}
             </span>
@@ -24,6 +23,32 @@ export function FileList({ claimId, files }: { claimId: string; files: FileInfo[
         ))}
       </ul>
     </section>
+  );
+}
+
+// Opens the file in a new tab. Not a plain <a href>: a link cannot send the access token, so
+// the app fetches the file and shows the tab its own copy.
+function FileLink({ claimId, file }: { claimId: string; file: FileInfo }) {
+  const { busy, error, run } = useAction();
+  const open = async () => {
+    // During the click itself: a tab that opens later is blocked as a pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const url = await api.fileUrl(claimId, file.id);
+      if (tab) tab.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000); // the tab has loaded it by then
+    } catch (e) {
+      tab?.close();
+      throw e;
+    }
+  };
+  return (
+    <>
+      <button type="button" className="link" disabled={busy} onClick={() => void run(open)}>
+        {file.file_name}
+      </button>
+      {error && <span className="error"> Could not open the file: {error}</span>}
+    </>
   );
 }
 

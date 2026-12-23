@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     # postgresql+psycopg:// tells SQLAlchemy to use the psycopg 3 driver.
     database_url: str = "postgresql+psycopg://claims:claims@localhost:5432/claims"
 
+    # Sign-in (Keycloak). The issuer is the address people's browsers use, and it is written
+    # inside every token. The API itself reads the public keys from Keycloak directly: inside
+    # Docker, "localhost:3000" would be the API's own container.
+    oidc_issuer: str = "http://localhost:3000/auth/realms/claims"
+    oidc_jwks_url: str = "http://localhost:8081/auth/realms/claims/protocol/openid-connect/certs"
+    oidc_audience: str = "claims-api"
+
 
 @lru_cache
 def get_settings() -> Settings:

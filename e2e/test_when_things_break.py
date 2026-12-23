@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections import Counter
 
+from platform_client import wait_until
 from playwright.sync_api import expect
 from screen import SignIn, expect_status, open_claim, report_collision
-from stack import Stack, wait_until
+from stack import Stack
 
 
 def test_the_model_is_down_and_adrian_runs_the_claim_again(stack: Stack, sign_in: SignIn) -> None:
@@ -68,11 +69,11 @@ def test_pages_recover_after_the_api_was_starting(stack: Stack, sign_in: SignIn)
     stack.wait_for_status(claim_id, "ready_for_decision")
     ana, adrian = sign_in("Ana"), sign_in("Adrian")
 
-    ana.route("**/events?*", lambda route: route.fulfill(status=502))
+    ana.route("**/events", lambda route: route.fulfill(status=502))
     adrian.route("**/api/claims/**", lambda route: route.fulfill(status=502))
-    with ana.expect_response("**/events?*"):
+    with ana.expect_response("**/events"):
         open_claim(ana, claim_id)
-    with adrian.expect_response("**/events?*"):
+    with adrian.expect_response("**/events"):
         adrian.goto(f"/#/claims/{claim_id}")
     expect(adrian.locator(".error")).to_be_visible()
     ana.unroute_all()
