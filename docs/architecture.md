@@ -1,8 +1,8 @@
 # Architecture
 
-How the platform works today. Everything runs on
-one PC with Docker and Ollama. The [week walkthroughs](#folder-map) explain how each part
-was built, and the [README](../README.md) has the plan for what comes later.
+How the platform works today. Everything runs on one PC with Docker and Ollama, or on a
+[Kubernetes cluster](kubernetes.md) on that PC. The [walkthroughs](#folder-map) explain how
+each part was built, and the [README](../README.md) has the plan for what comes later.
 
 The diagrams use Mermaid. GitHub draws them automatically. In VS Code, install the
 "Markdown Preview Mermaid Support" extension and open the preview (Ctrl+Shift+V).
@@ -14,7 +14,7 @@ The diagrams use Mermaid. GitHub draws them automatically. In VS Code, install t
 | [3](#3-python-asks-the-net-policy-service-a-question-over-mcp) | How does Python call the .NET service? |
 | [4](#4-assessing-coverage) | How does a model answer "is this covered?", and what stops a wrong answer? |
 | [5](#5-the-claim-workflow) | Which steps run, in which order, and where does a claim wait? |
-| [6](#6-who-may-do-what) | Who may do what? |
+| [6](#6-who-may-do-what) | How does somebody sign in, and who may do what? |
 | [7](#7-what-is-stored-and-who-writes-it) | Which data is stored, and who writes it? |
 | [8](#8-when-something-fails) | What happens when something fails? |
 | [9](#9-documents-and-photos) | How are scans and photos read, and how is a hidden instruction caught? |
@@ -32,6 +32,8 @@ flowchart TD
         db[("PostgreSQL 16 + pgvector<br/>localhost:5432")]
         worker["Agent worker<br/>Python, LangGraph<br/>no port"]
         policy["Policy service<br/>.NET 10, MCP server<br/>localhost:5080/mcp"]
+        keycloak["Keycloak<br/>sign-in, for people and services<br/>localhost:8081"]
+        grafana["Grafana<br/>dashboards and alerts<br/>localhost:3001"]
         files[("Volume claim-files<br/>PDFs, photos, page pictures")]
         docling["Docling, reads scans<br/>only with --profile scans<br/>no port, no internet"]
     end
@@ -39,25 +41,31 @@ flowchart TD
     ollama["Ollama on your PC<br/>chat model qwen3:8b<br/>vision model qwen3-vl:8b-instruct"]
     langfuse["Langfuse, optional<br/>localhost:3002"]
 
-    browser -- "page, and /api requests" --> web
+    browser -- "page, /api and /auth" --> web
     web -- "forwards /api" --> api
+    web -- "forwards /auth" --> keycloak
     api -- "claims, jobs" --> db
     api -- "saves uploads" --> files
     worker -- "takes jobs, saves results" --> db
-    worker -- "MCP over HTTP" --> policy
+    worker -- "MCP over HTTP,<br/>with its own token" --> policy
+    worker -- "gets that token" --> keycloak
+    grafana -- "reads numbers only" --> db
     worker -- "reads files, draws pages" --> files
     worker -- "scans, over HTTP" --> docling
     worker -- "chat and photos" --> ollama
     worker -. "only if keys are set" .-> langfuse
 ```
 
-One more container, `migrate`, is not in the drawing: it creates the database tables with
-Alembic, then stops. The API and the worker start after it.
+Two things are not in the drawing. The container `migrate` creates the database tables with
+Alembic and the read-only user for Grafana, then stops; the API and the worker start after
+it. And the API and the policy service read Keycloak's public keys, to check tokens.
 
 * **The API and the worker never call each other.** The API writes a job to PostgreSQL and
   the worker picks it up, like a .NET `BackgroundService` reading a queue. A slow model
   therefore never blocks a request.
 * **Only the worker talks to a model or to the policy service.**
+* **The browser sees one address.** The screen, the API and the sign-in page all come from
+  port 3000, so there are no cross-origin requests. Keycloak's admin pages are not forwarded.
 * **Search vectors are made inside the worker by default** (`EMBEDDING_PROVIDER=hashing`),
   with no model. Set it to `ollama` to use `nomic-embed-text`, which understands meaning.
 * **The worker loads the policy wordings** from `data/policies` each time it starts.
@@ -118,9 +126,11 @@ sequenceDiagram
     participant T as PolicyTools.cs
     participant St as InMemoryPolicyStore<br/>seed.json
 
+    Note over W: gets a token from Keycloak first,<br/>good for 5 minutes (section 6)
     W->>M: server/discover (which protocol versions?)
     M-->>W: 2026-07-28, tools capability
-    W->>M: tools/call get_policy {policyNumber, onDate}
+    W->>M: tools/call get_policy {policyNumber, onDate}<br/>_meta: the claim's customer, CUS-002
+    M->>M: CustomerCheck: is it this customer's policy?
     M->>T: GetPolicy("POL-2025-0117", 2026-02-10)
     T->>St: FindPolicy("POL-2025-0117")
     St-->>T: policy with its terms
@@ -129,8 +139,8 @@ sequenceDiagram
     M-->>W: structuredContent {"wordingVersion": "COMP-2025", ...}
 ```
 
-No session is kept between calls: each request carries its protocol version, so any copy
-of the policy service can answer it.
+No session is kept between calls: each request carries its protocol version and its token, so
+any copy of the policy service can answer it.
 
 | Tool | Used by the workflow for |
 | --- | --- |
@@ -275,17 +285,63 @@ What the claim's status says at each point:
 
 ## 6. Who may do what
 
-The API decides this from the token, never from the request body. Every request carries
-`Authorization: Bearer <token>`. The tokens are fixed and public: this is a demo sign-in.
+### Signing in
 
-| Who | Token | May |
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Ana
+    participant Web as Screen (React)
+    participant K as Keycloak
+    participant API as Claims API
+
+    Ana->>Web: Sign in
+    Web->>K: go to the sign-in page, with a hash of a secret (PKCE)
+    Ana->>K: user name and password
+    K-->>Web: back to the screen, with a code
+    Web->>K: the code and the secret
+    K-->>Web: access token, good for 5 minutes
+    Web->>API: every request: Authorization: Bearer (token)
+    API->>K: public keys (once, then every 5 minutes)
+    API->>API: signature, issuer, audience, time?
+    API-->>Web: the answer, for this person
+```
+
+* **The app never sees a password.** It is typed on Keycloak's own page.
+* **The token says who it is.** Keycloak signs it, so nobody can change it. It holds the
+  person's id (`CUS-001`), their role and, for a customer, their policies. The API decides from
+  the token only, never from the request body.
+* **The token stays in the page's memory**, not in the browser's storage and never in an
+  address, where it would end up in log files. After a reload the screen asks Keycloak
+  again, which knows the browser by its cookie. The screen renews the token while it is open.
+* **Signing out ends the session in Keycloak**, so every open tab is signed out too. A person
+  who does nothing with the app closed is signed out after 30 minutes, and everyone after 10
+  hours.
+* **A token must fit exactly.** One from another Keycloak, for another service, or too old is
+  refused with 401. An account without a role gets 403.
+
+### Services sign in too
+
+The worker has its own account in Keycloak, `claims-worker`, with a secret in place of a
+password. It gets a token for the policy service only. The policy service checks two things:
+
+1. **Who is calling?** A valid token with the role `policy_reader`. A customer's or a
+   handler's token does not work here.
+2. **For which customer?** Every call names the claim's customer, and the service answers
+   only about that customer's policies. The worker's code adds the customer, outside the
+   tool's arguments, so a model or a trick in a claim's text cannot choose another one.
+
+### Roles
+
+| Who | User name | May |
 | --- | --- | --- |
-| Customer (Ana, Mihai, Elena, Radu Ilie) | `dev-ana`, `dev-mihai`, `dev-elena`, `dev-radu.ilie` | Create claims, upload files, submit, answer questions and delete a draft, on own policies only. Sees the customer status and the letter. |
-| Handler (Adrian) | `dev-adrian` | See every claim with its files, recommendation, model calls and history. Create a claim for a customer, who then has to submit it. Decide up to 5,000 EUR. Run a stopped claim again. |
-| Team lead (Ioana) | `dev-ioana` | Same as a handler, and decide claims above 5,000 EUR. |
-| Fraud specialist (Radu) | `dev-radu` | See the same as a handler. Give a finding on claims with a fraud score of 0.5 or more. Cannot decide. |
+| Customer (Ana, Mihai, Elena, Radu Ilie) | `ana`, `mihai`, `elena`, `radu.ilie` | Create claims, upload files, submit, answer questions and delete a draft, on own policies only. Sees the customer status and the letter. |
+| Handler (Adrian) | `adrian` | See every claim with its files, recommendation, model calls and history. Create a claim for a customer, who then has to submit it. Decide up to 5,000 EUR. Run a stopped claim again. |
+| Team lead (Ioana) | `ioana` | Same as a handler, and decide claims above 5,000 EUR. |
+| Fraud specialist (Radu) | `radu` | See the same as a handler. Give a finding on claims with a fraud score of 0.15 or more. Cannot decide. |
 
-Radu Ilie is not on the sign-in screen; use that token in Swagger UI (`/docs`).
+People, roles and services are described in one file,
+`infra/helm/claims/files/keycloak/claims-realm.json`.
 
 Which decisions are possible depends on the coverage answer:
 
@@ -311,6 +367,7 @@ and the excess; code then recalculates the amount.
 | `decision` | What a person decided, on which version | API |
 | `audit_event` | Permanent history: who did what and when, with IDs only. The database refuses changes, deletes and any other content | API and worker |
 | `agent_run` | One row per model call: model, tokens, time, cost | Worker |
+| `person` | The name behind each id, as it was at the last visit, for the history on the screen | API |
 | `policy_wording`, `policy_clause` | Policy wordings, search words and vectors | Worker, at start |
 | `checkpoints` and related | Saved workflow state | LangGraph, in the worker |
 
@@ -336,13 +393,32 @@ the claim's id, the time, the action, who did it, and a few details:
 | Pause | Pause id, missing documents or the role that decides | |
 | The worker gave up | Job id and the type of error | The message: `claim_job.last_error`, shown to staff on the claim page |
 
-* **People are stored as an id**, such as `customer:CUS-001`. The API puts the name back when
-  it shows the history, so the claim page still says `customer:ana`.
+* **People are stored as an id**, such as `customer:CUS-001`. The API puts the name back from
+  the table `person` when it shows the history, so the claim page still says `customer:ana`.
 * **The database checks it.** The constraint `ck_audit_ids_only` refuses a row with any other
   detail, whichever service writes it. A new detail needs a migration, on purpose.
 * **Older rows were cleaned once.** They held each step's full result, with the customer's
   answers and the letter. Migration 0007 removed those details and the names, and kept who,
   what and when. This was the only change ever made to existing rows, and it can't be undone.
+
+### What the dashboards may read
+
+Grafana has its own database user. It may read only listed columns: ids, times, statuses,
+tokens, reason codes. It cannot read a description, a file, a letter, a name or an error text,
+whatever somebody types in a dashboard, because PostgreSQL refuses it
+(`services/api/src/claims_api/grafana_user.py`).
+
+| Alert | Fires when |
+| --- | --- |
+| The queue is stuck | A job has waited more than 5 minutes |
+| A claim needs attention | The worker gave up on at least one claim |
+| Model calls fail | More than 2% failed in the last hour |
+| Recommendations are slow | More than 5% of the last day took over 60 seconds |
+| People disagree with the agents twice as often | This week, compared with the 4 weeks before |
+| The agents are unsure twice as often | The same, for the answer "unclear" |
+
+The alerts about shares need at least 10 cases. They are shown in Grafana; nobody gets an
+e-mail yet.
 
 ## 8. When something fails
 
@@ -355,6 +431,8 @@ the claim's id, the time, the action, who did it, and a few details:
 | The scan reader (Docling) does not run | A claim with a scanned **estimate** is tried 3 times and then `needs_attention`: without the lines there is no amount. Start Docling and press *Run again*. Any other scan becomes an open point and the claim goes on |
 | An estimate scan cannot be read, or its lines do not add up to its total | The customer is asked for the repair estimate again and sees why |
 | A photo cannot be described | An open point: the handler looks at the photo |
+| Keycloak | Nobody can sign in. People who are signed in can go on for up to 5 minutes, until their token ends. A step that needs the policy service fails and is tried again, as above |
+| Keycloak starts again, with new keys | People sign in again. The API and the policy service get the new keys and the worker gets a new token by themselves |
 | The fraud check | The claim continues with "no score", shown to the handler. The technical error is in the worker's log |
 | A model call that does not end | It is stopped after 120 s or 4,000 output tokens (`LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`) and counts as failed. Without this, one call held up every claim for 7 minutes |
 | The review agent | The claim continues with "Not reviewed by the model" and the reason in plain words, shown to the handler. The technical error is in the *Model calls* table and the worker's log |
@@ -436,8 +514,11 @@ zero.
 
 ## 10. Known limits
 
-* **The sign-in is not secure**, and the policy service has no sign-in at all. Do not make
-  the ports reachable from outside your PC.
+* **This is a set-up for one PC.** The test users share a password that is in the repository,
+  Keycloak runs in development mode, and there is no https. Do not make the ports reachable
+  from outside your PC. [What a real environment would change](kubernetes.md#8-what-a-real-environment-would-change).
+* **Which policies a customer holds is written in two places**: on their account in Keycloak
+  and in the policy service. A new policy has to be added to both.
 * **Nothing is deleted after 90 days yet.** The plan deletes a claim and its files 90 days
   after it closes. Only the permanent history is ready for that: it holds IDs only.
 * **Estimates must have the layout of the sample.** Rows such as `L1 Replace rear bumper 661.16
@@ -468,6 +549,7 @@ zero.
 | A release gate for prompts, although CI has no model | [0006](decisions/0006-release-gate-for-prompts.md) |
 | Better search and a second model: only what the test claims prove | [0007](decisions/0007-search-and-cascade.md) |
 | Documents and photos read on one's own PC, and compared by code | [0008](decisions/0008-documents-and-photos.md) |
+| Sign-in with Keycloak, for people and services | [0009](decisions/0009-keycloak-sign-in.md) |
 
 ## Folder map
 
@@ -488,4 +570,5 @@ its files are for.
 | `e2e` | Browser tests of the whole platform, with a scripted model in place of Ollama | [Testing](testing.md) |
 | `infra/local` | SQL that creates the test database when PostgreSQL first starts; Langfuse for your PC | Week 1, Phase 4 |
 | `.github/workflows` | Checks on every pull request, ending in the release gate | Week 4 |
-| `docs` | This page, the testing page, the fraud model card, the walkthroughs and the decision records | |
+| `infra/helm`, `infra/kind` | The platform on Kubernetes: chart, sign-in realm, dashboards, install script, smoke test | [Kubernetes](kubernetes.md), [phase 5](walkthrough/phase-5.md) |
+| `docs` | This page, the testing and Kubernetes pages, the fraud model card, the walkthroughs and the decision records | |

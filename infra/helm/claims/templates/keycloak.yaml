@@ -1,0 +1,63 @@
+# Sign-in. The realm (users, roles, clients) comes from files/keycloak and is read at every
+# start. Keycloak keeps its own data in memory here: after a restart people sign in again, and
+# accounts made by hand in its admin pages are gone. docs/kubernetes.md says what a real
+# environment changes: Keycloak's production mode with its own database, and no test users.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  labels: {{- include "claims.labels" (dict "root" . "name" "keycloak") | nindent 4 }}
+data: {{- (.Files.Glob "files/keycloak/*").AsConfig | nindent 2 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: {{- include "claims.labels" (dict "root" . "name" "keycloak") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two copies would not know each other's sessions
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "keycloak") | nindent 8 }}
+      annotations:
+        # Another realm file or password is another checksum, so Keycloak starts again.
+        checksum/realm: {{ (.Files.Glob "files/keycloak/*").AsConfig | sha256sum }}
+        checksum/secrets: {{ toJson .Values.secrets | sha256sum }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      containers:
+        - name: keycloak
+          image: {{ .Values.images.keycloak }}
+          args: [start-dev, --import-realm]
+          ports:
+            - { name: main, containerPort: 8080 }
+            - { name: health, containerPort: 9000 }
+          env:
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            {{- include "claims.secretEnv" (dict "name" "KC_BOOTSTRAP_ADMIN_PASSWORD" "key" "keycloak-admin-password") | nindent 12 }}
+            # The same settings as in compose.yaml, where each is explained.
+            - { name: KC_HOSTNAME, value: "{{ .Values.urls.keycloakAdmin }}/auth" }
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
+            - { name: KC_HTTP_RELATIVE_PATH, value: /auth }
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: CLAIMS_WEB_URL, value: "{{ .Values.urls.web }}" }
+            {{- include "claims.secretEnv" (dict "name" "TEST_USER_PASSWORD" "key" "test-user-password") | nindent 12 }}
+            {{- include "claims.secretEnv" (dict "name" "WORKER_CLIENT_SECRET" "key" "worker-client-secret") | nindent 12 }}
+          # The first start takes 20 to 60 seconds; the other checks begin after it.
+          startupProbe:
+            httpGet: { path: /auth/health/started, port: health }
+            periodSeconds: 3
+            failureThreshold: 100
+          readinessProbe: { httpGet: { path: /auth/health/ready, port: health }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /auth/health/live, port: health }, timeoutSeconds: 5 }
+          resources: {{- toYaml .Values.resources.keycloak | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }

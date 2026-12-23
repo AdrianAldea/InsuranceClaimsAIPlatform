@@ -5,8 +5,9 @@
 # It is a separate Compose project (claims-e2e) with its own database volume and its own
 # ports, so it runs next to your normal app and never touches your claims.
 #
-#   web    http://localhost:3100      (the app: 3000)
-#   model  http://localhost:11500     (scripted model, see model_server.py)
+#   web     http://localhost:3100      (the app: 3000)
+#   grafana http://localhost:3101     (dashboards: 3001)
+#   model   http://localhost:11500     (scripted model, see model_server.py)
 #
 # `!override` and `!reset` replace the list from compose.yaml; without them Compose adds the
 # two lists together and the ports would clash with the running app.
@@ -14,11 +15,25 @@ services:
   db:
     ports: !reset []
 
+  # The browser's address is another one here, so the issuer in the tokens is too.
+  keycloak:
+    ports: !reset []
+    environment:
+      CLAIMS_WEB_URL: http://localhost:3100
+
   api:
     ports: !reset []
+    environment:
+      OIDC_ISSUER: &issuer http://localhost:3100/auth/realms/claims
 
   policy-service:
     ports: !reset []
+    environment:
+      SignIn__Issuer: *issuer
+
+  grafana:
+    ports: !override
+      - "127.0.0.1:3101:3000"
 
   web:
     ports: !override

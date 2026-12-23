@@ -77,11 +77,14 @@ async def assess_claim(
     embeddings: Embeddings,
     embedding_model: str,
     policy_number: str,
+    customer_id: str,
     claim: ClaimFacts,
     policy_service_url: str | None = None,
 ) -> ClaimAssessment:
     """``claim.wording_version`` is ignored and replaced by what the policy service says."""
-    policy = await policy_client.get_policy(policy_number, claim.incident_date, policy_service_url)
+    policy = await policy_client.get_policy(
+        policy_number, claim.incident_date, customer_id, policy_service_url
+    )
     if policy["status"] != "active":
         # No cover on that date: nothing for the model to decide.
         return ClaimAssessment(policy.get("wordingVersion"), policy["status"], None, None)
@@ -102,13 +105,19 @@ async def assess_claim(
     clauses = find_clauses(conn, embeddings, embedding_model, claim)
     coverage = assess_coverage(model, claim, clauses)
     payout = await _payout(
-        policy_number, claim, coverage.result, coverage.passed_checks, policy_service_url
+        policy_number,
+        customer_id,
+        claim,
+        coverage.result,
+        coverage.passed_checks,
+        policy_service_url,
     )
     return ClaimAssessment(claim.wording_version, "active", coverage, payout, facts)
 
 
 async def _payout(
     policy_number: str,
+    customer_id: str,
     claim: ClaimFacts,
     result: CoverageResult,
     passed_checks: bool,
@@ -116,7 +125,7 @@ async def _payout(
 ) -> PayoutResult | None:
     if not passed_checks or result.answer == "unclear":
         return None
-    limits = await policy_client.get_limits(policy_number, claim.incident_date, url)
+    limits = await policy_client.get_limits(policy_number, claim.incident_date, customer_id, url)
     terms = payout_terms(result.cover_type, claim.wording_version, limits)
     return calculate_payout(
         claim.lines,

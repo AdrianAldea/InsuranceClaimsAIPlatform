@@ -7,7 +7,7 @@ import { NewClaimForm } from "./NewClaimForm";
 afterEach(cleanup);
 
 describe("NewClaimForm", () => {
-  const ana: User = { name: "ana", role: "customer", label: "Ana", policies: ["POL-2026-0042"] };
+  const ana: User = { name: "ana", role: "customer", full_name: "Ana Marin", policies: ["POL-2026-0042"] };
 
   it("reads 661,16 as 661.16", async () => {
     render(<NewClaimForm user={ana} />);

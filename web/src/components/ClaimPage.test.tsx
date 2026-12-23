@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 it("keeps a half-written answer when a refresh fails", async () => {
-  const ana: User = { name: "ana", role: "customer", label: "Ana" };
+  const ana: User = { name: "ana", role: "customer", full_name: "Ana Marin", policies: [] };
   const claim = {
     id: "c1",
     reference: "CLM-1001",
@@ -37,7 +37,7 @@ it("keeps a half-written answer when a refresh fails", async () => {
 });
 
 it("tells staff why the agents stopped, from the claim and not from the history", async () => {
-  const adrian: User = { name: "adrian", role: "handler", label: "Adrian" };
+  const adrian: User = { name: "adrian", role: "handler", full_name: "Adrian Pop", policies: [] };
   const claim = {
     id: "c1",
     reference: "CLM-1001",

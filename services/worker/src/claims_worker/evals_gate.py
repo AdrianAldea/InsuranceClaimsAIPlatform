@@ -78,10 +78,12 @@ from claims_worker.llm import (
     is_not_there,
 )
 from claims_worker.pipeline import ClaimAssessment, find_clauses
+from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval import search
 from claims_worker.retrieval.wordings import parse_wording
 from claims_worker.rules import cover_types, notice, territory
 from claims_worker.rules.payout import EstimateLine, PayoutResult
+from claims_worker.service_token import SignInError
 from claims_worker.settings import WorkerSettings, get_settings
 from claims_worker.tracing import ModelCallRecorder
 from claims_worker.workflow import cascade
@@ -267,6 +269,10 @@ def run_claim(start: ClaimState, context: WorkflowContext) -> dict[str, Any]:
     the seconds and the model calls it took."""
     recorder = ModelCallRecorder()
     graph = build_graph(InMemorySaver())
+    # The policy service answers only about the claim's own customer. A test claim has no
+    # customer row, so it counts as reported by the person who holds the policy.
+    customer_id = InMemoryPolicyService().holder(start["policy_number"])
+    context = replace(context, policy=context.policy.for_customer(customer_id))
     config: Any = {"configurable": {"thread_id": start["claim_id"]}, "callbacks": [recorder]}
     began = time.monotonic()
     state = dict(graph.invoke(start, config, context=context))
@@ -442,9 +448,9 @@ class Progress:
                 if not _nobody_there(error):
                     raise
                 raise SystemExit(
-                    f"STOPPED at {key}: the model, the policy service or the database cannot be "
-                    f"reached ({error}).\nThe {len(self.answers)} answers so far are kept. Run the "
-                    "same command to go on."
+                    f"STOPPED at {key}: the model, Keycloak, the policy service or the database "
+                    f"cannot be reached ({error}).\nThe {len(self.answers)} answers "
+                    "so far are kept. Run the same command to go on."
                 ) from error
             with self.path.open("a", encoding="utf-8") as file:
                 file.write(json.dumps(answer, ensure_ascii=False) + "\n")
@@ -484,9 +490,10 @@ def _answer(
 
 def _nobody_there(error: Exception) -> bool:
     """A timeout is different: the model was there and too slow, so it counts. The MCP client
-    reports a lost connection as a group of errors."""
+    reports a lost connection as a group of errors. Without Keycloak the worker gets no token,
+    so the policy service refuses it."""
     return is_not_there(error) or isinstance(
-        error, ConnectionError | ExceptionGroup | psycopg.OperationalError
+        error, ConnectionError | SignInError | ExceptionGroup | psycopg.OperationalError
     )
 
 

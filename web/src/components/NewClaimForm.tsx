@@ -26,7 +26,7 @@ const ANA_EXAMPLE = {
 };
 
 export function NewClaimForm({ user }: { user: User }) {
-  const policies = user.policies ?? [];
+  const policies = user.policies;
   const [policy, setPolicy] = useState(policies[0] ?? "");
   const [date, setDate] = useState("");
   const [description, setDescription] = useState("");

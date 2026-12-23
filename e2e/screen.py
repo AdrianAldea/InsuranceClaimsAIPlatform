@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from datetime import date, timedelta
 
+from platform_client import PASSWORD
 from playwright.sync_api import Page, expect
 from stack import Stack
 
@@ -19,6 +20,14 @@ SignIn = Callable[[str], Page]  # the sign_in fixture in conftest.py
 # later every day, and the fraud score would send a large one to the specialist one day. Ana's
 # policy ends on 28 February 2027 (seed.json).
 THREE_DAYS_AGO = min(date.today() - timedelta(days=3), date(2027, 2, 28)).isoformat()  # noqa: DTZ011
+
+
+def sign_in_on_keycloak(page: Page, username: str, password: str = PASSWORD) -> None:
+    """From the app's start page, through Keycloak's own page, and back."""
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_label("Username or email").fill(username)
+    page.get_by_label("Password", exact=True).fill(password)
+    page.get_by_role("button", name="Sign In").click()
 
 
 def open_claim(page: Page, claim_id: str) -> None:

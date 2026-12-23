@@ -1,0 +1,23 @@
+# The screen: nginx with the built React app. It also forwards /api and /auth, so the browser
+# sees one address (web/nginx.conf).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: {{- include "claims.labels" (dict "root" . "name" "web") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas.web }}
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "web") | nindent 8 }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 101) | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ .Values.images.web }}
+          ports: [{ name: main, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: main }, periodSeconds: 5 }
+          resources: {{- toYaml .Values.resources.web | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}

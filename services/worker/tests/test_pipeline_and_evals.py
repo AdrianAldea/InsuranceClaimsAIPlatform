@@ -77,7 +77,7 @@ def test_c01_end_to_end(conn: psycopg.Connection, fake_policy_service: dict[str,
     )
     result = asyncio.run(
         pipeline.assess_claim(
-            conn, model, embedder, embedder.model_id, claim.policy_number, claim.facts
+            conn, model, embedder, embedder.model_id, claim.policy_number, "CUS-001", claim.facts
         )
     )
     assert result.payout is not None and result.payout.amount == Decimal("1400.00")
@@ -92,7 +92,7 @@ def test_inactive_policy_skips_the_model(
     model = ScriptedChatModel(answers=[])  # would fail if called
     result = asyncio.run(
         pipeline.assess_claim(
-            conn, model, HashingEmbeddings(), "x", claim.policy_number, claim.facts
+            conn, model, HashingEmbeddings(), "x", claim.policy_number, "CUS-001", claim.facts
         )
     )
     assert result.policy_status == "cancelled" and result.coverage is None
@@ -106,7 +106,7 @@ def test_the_customer_is_asked_before_the_coverage_model(
     model = ScriptedChatModel(answers=[intake_answer()])  # no coverage answer: not asked
     result = asyncio.run(
         pipeline.assess_claim(
-            conn, model, HashingEmbeddings(), "x", claim.policy_number, claim.facts
+            conn, model, HashingEmbeddings(), "x", claim.policy_number, "CUS-001", claim.facts
         )
     )
     assert result.missing == ("police_report",)

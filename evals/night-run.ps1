@@ -28,6 +28,7 @@ $log = "evals/runs/night-$(Get-Date -Format 'yyyy-MM-dd-HHmm').log"
 
 # Fail now, with a clear reason, and not once per claim.
 foreach ($service in @{ Name = "Ollama"; Url = "http://localhost:11434/api/version" },
+                     @{ Name = "Keycloak"; Url = "http://localhost:8081/auth/realms/claims" },
                      @{ Name = "The policy service"; Url = "http://localhost:5080/health/live" }) {
     try { Invoke-WebRequest $service.Url -UseBasicParsing -TimeoutSec 10 | Out-Null }
     catch {

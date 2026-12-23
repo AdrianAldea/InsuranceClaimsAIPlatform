@@ -130,6 +130,8 @@ jobs:
         with:
           global-json-file: global.json
       - run: uv sync --all-packages --frozen
+      - name: Start Keycloak (the tests sign in as the worker does)
+        run: docker compose up --detach --wait keycloak
       - name: Start the policy service
         working-directory: services/policy-service
         run: |
@@ -164,7 +166,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --all-packages --group e2e --frozen
       - name: Types
-        run: uv run --group e2e mypy e2e
+        run: uv run --group e2e mypy e2e infra
       - name: Install the browser
         run: uv run --group e2e playwright install --with-deps chromium
       - name: End-to-end tests
@@ -181,13 +183,43 @@ jobs:
           name: e2e-results
           path: test-results/
 
+  # The Helm chart on a new, empty cluster (docs/kubernetes.md). It proves that this
+  # repository alone is enough to create a new environment.
+  kubernetes:
+    name: Install on Kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --all-packages --frozen
+      - name: Lint the chart
+        run: helm lint --strict infra/helm/claims --values infra/kind/values.yaml
+      - name: Create a kind cluster and install the platform
+        run: uv run python infra/kind/deploy.py --scripted-model
+      - name: Smoke test
+        run: uv run pytest infra/kind -v
+      - name: A second install changes nothing and still works
+        run: |
+          uv run python infra/kind/deploy.py --scripted-model
+          uv run pytest infra/kind -v
+      - name: State of the cluster on failure
+        if: failure()
+        run: |
+          kubectl get pods,events --namespace claims
+          for app in migrate api worker policy-service keycloak web grafana db; do
+            echo "=== $app"
+            kubectl logs --namespace claims --selector app.kubernetes.io/name=$app \
+              --all-containers --tail 60 || true
+          done
+
   # The release gate: one check that passes only when every stage passed. Make
   # it the required status check for main in GitHub's branch protection, so nothing is
   # merged with failing tests, a prompt that was not measured, a broken screen or broken images.
   release-gate:
     name: Release gate
     if: always()
-    needs: [python, ml, dotnet, web, integration, images, e2e]
+    needs: [python, ml, dotnet, web, integration, images, e2e, kubernetes]
     runs-on: ubuntu-latest
     steps:
       - name: Every stage passed

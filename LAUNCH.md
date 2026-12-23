@@ -11,6 +11,7 @@ These steps are written for Windows with PowerShell. They also work on macOS and
 | [7](#7-look-inside-each-part) | To try the policy service, the search or the model evals alone |
 | [8](#8-run-the-tests) and [9](#9-work-on-the-code-without-docker) | To change the code |
 | [10](#10-stop-and-reset), [Troubleshooting](#troubleshooting) | To stop, start again from empty, or fix a problem |
+| [docs/kubernetes.md](docs/kubernetes.md) | To run the same platform on Kubernetes, on your PC |
 
 ## 1. Install the tools once
 
@@ -68,13 +69,15 @@ Start Docker Desktop first, then:
 docker compose up --build
 ```
 
-The first run downloads images and builds the code, so it takes a few minutes. You will see
-the logs of all services. It is ready when the `api` log shows
-`Uvicorn running on http://0.0.0.0:8000` and the `worker` log shows `worker started`.
+The first run downloads images (about 1.5 GB) and builds the code, so it takes a few minutes.
+You will see the logs of all services. It is ready when the `worker` log shows
+`worker started`; Keycloak, the sign-in service, is usually the last one to be ready.
 
 | What | Where |
 | --- | --- |
 | **The claims screen** | **http://localhost:3000** |
+| Dashboards and alerts (Grafana) | http://localhost:3001 |
+| Accounts and roles (Keycloak admin pages) | http://localhost:8081/auth/admin, user `admin`, password `admin` |
 | API page where you can try every request (Swagger UI) | http://localhost:8000/docs |
 | API health | http://localhost:8000/health/ready |
 | Policy service health | http://localhost:5080/health/live |
@@ -103,17 +106,22 @@ See the logs of one service with `docker compose logs -f worker` (or `api`).
 
 Open **http://localhost:3000**.
 
-1. Sign in as **Ana Marin (customer)**, choose *Report a claim*, press *Fill in Ana's
-   example*. Optional: under *Files* choose `data/samples/ana-repair-estimate.pdf`; the typed
-   lines disappear, because they are read from the PDF. Then *Submit the claim*.
+1. Press *Sign in*. Keycloak's page opens: user name `ana`, password `claims`. Choose *Report
+   a claim*, then *Fill in Ana's example*. Optional: under *Files* choose
+   `data/samples/ana-repair-estimate.pdf`; the typed lines disappear, because they are read
+   from the PDF. Then *Submit the claim*.
 2. A few seconds later the page says *We need something from you*. Upload
    `data/samples/ana-police-report.pdf` (type *police report*), or tick *police report*,
    write a message and press *Send*.
-3. *Switch user* to **Adrian (claims handler)** and open the claim. When it shows
+3. *Sign out*, then sign in as `adrian` (same password) and open the claim. When it shows
    *Ready for decision*, open both quoted clauses (approval stays disabled until you
    do; the *Open 4.2* links next to the grey button open them for you), then
    *Confirm decision*.
 4. The decision letter appears on the page, for Adrian and for Ana.
+
+**Two people at the same time:** one browser holds one sign-in, for all its tabs. Open a
+private window (Ctrl+Shift+N in Chrome, Ctrl+Shift+P in Firefox) for the second person, and
+watch Ana's page change by itself when Adrian decides.
 
 Adrian's page also shows the uploaded files, the **Model calls** table (every model call:
 step, model, tokens, time, cost) and the history. Ana sees none of that except her own files.
@@ -145,16 +153,29 @@ from `ana-rear-bumper.jpg`.
 
 ### Test users
 
-Signing in picks a test user; the browser then sends `Authorization: Bearer dev-<name>` with
-every request and the API checks the role. Anyone can pick any of them.
+All of them have the password `claims`. The names, roles and policies are invented; they are
+in `infra/helm/claims/files/keycloak/claims-realm.json`.
 
-| User | Token | Role |
-| --- | --- | --- |
-| Ana, Mihai, Elena | `dev-ana`, `dev-mihai`, `dev-elena` | Customers |
-| Radu Ilie | `dev-radu.ilie` | Customer with a cancelled policy; not on the sign-in page, only for the API |
-| Adrian | `dev-adrian` | Claims handler |
-| Ioana | `dev-ioana` | Team lead: also decides claims above 5,000 EUR |
-| Radu | `dev-radu` | Fraud specialist: reviews claims with a fraud score of 0.15 or more |
+| User name | Role |
+| --- | --- |
+| `ana`, `mihai`, `elena` | Customers |
+| `radu.ilie` | Customer with a cancelled policy |
+| `adrian` | Claims handler |
+| `ioana` | Team lead: also decides claims above 5,000 EUR |
+| `radu` | Fraud specialist: reviews claims with a fraud score of 0.15 or more |
+
+To add a person or change a role: Keycloak admin pages, *Manage realms*, **claims**, then
+*Users*. Everyone needs a *Person ID* and one role (*Role mapping*), and a customer also
+*Policies held*. Changes made there are lost when the Keycloak container is made again; the
+file is what counts.
+
+### Dashboards
+
+http://localhost:3001 opens without a sign-in. It shows how long claims wait, how long the
+model needs, what fails, and how often people disagree with the agents. The six alert rules
+are under *Alerting > Alert rules*. Grafana checks them every minute; try one: quit Ollama,
+submit a claim, and *A claim needs attention* fires within three minutes. Grafana reads
+the database as a user that can't see names, descriptions or letters.
 
 ### File rules
 
@@ -185,13 +206,23 @@ After a change: `docker compose up -d worker`.
 ## 6. The same claim from PowerShell
 
 This does what the screen does, request by request. The app must be running. You can also
-send each request by hand in http://localhost:8000/docs: press **Authorize**, paste
-`dev-ana` and press *Authorize*.
+send each request by hand in http://localhost:8000/docs: press **Authorize**, then *Authorize*
+again, and sign in on Keycloak's page.
+
+Each request carries an *access token* from Keycloak, which says who you are for one hour
+(five minutes for the screen, which renews it by itself). To see what is in a token, paste it
+in https://jwt.ms: the page reads it in your browser. These are test users; never paste a
+real person's token anywhere.
 
 ```powershell
 $api = "http://localhost:8000"
-$ana = @{ Authorization = "Bearer dev-ana" }        # customer
-$adrian = @{ Authorization = "Bearer dev-adrian" }  # claims handler
+function Get-Token($user) {
+  $form = @{ grant_type = "password"; client_id = "claims-dev"; username = $user; password = "claims" }
+  $keycloak = "http://localhost:3000/auth/realms/claims/protocol/openid-connect/token"
+  (Invoke-RestMethod -Method Post $keycloak -Body $form).access_token
+}
+$ana = @{ Authorization = "Bearer $(Get-Token ana)" }        # customer
+$adrian = @{ Authorization = "Bearer $(Get-Token adrian)" }  # claims handler
 $body = @{
   policy_number = "POL-2026-0042"; incident_date = "2026-11-14"; amount_claimed = "1840.00"
   description = "My parked car was hit overnight and the other driver drove off."
@@ -230,12 +261,16 @@ Upload a PDF from PowerShell (`curl.exe` ships with Windows; the claim must be a
 waiting for Ana):
 
 ```powershell
-curl.exe -H "Authorization: Bearer dev-ana" -F kind=repair_estimate `
+curl.exe -H "Authorization: Bearer $(Get-Token ana)" -F kind=repair_estimate `
   -F "file=@data/samples/ana-repair-estimate.pdf" http://localhost:8000/claims/<claim id>/files
 ```
 
-Live updates: open `http://localhost:8000/claims/<id>/events?token=dev-adrian` in a browser
-while the worker runs. Each finished step arrives as an event.
+Live updates: run this while the worker works on a claim. Each finished step arrives as an
+event; Ctrl+C stops it.
+
+```powershell
+curl.exe -N -H "Authorization: Bearer $(Get-Token adrian)" http://localhost:8000/claims/<claim id>/events
+```
 
 Try a restart: `docker compose stop worker` while a claim is in progress, then
 `docker compose start worker`. The claim continues from its last finished step.
@@ -247,16 +282,29 @@ With the app running. The `uv` commands need `uv sync --all-packages` once.
 ### Ask the policy service a question over MCP
 
 ```powershell
-uv run python -m claims_worker.policy_client POL-2026-0042 2026-11-14
-uv run python -m claims_worker.policy_client POL-2025-0117 2026-02-10
+uv run python -m claims_worker.policy_client CUS-001 POL-2026-0042 2026-11-14
+uv run python -m claims_worker.policy_client CUS-002 POL-2025-0117 2026-02-10
+uv run python -m claims_worker.policy_client CUS-002 POL-2026-0042 2026-11-14   # refused
 ```
 
 The second policy was bought in June 2025, so a February 2026 incident still uses the
-2025 wording (`COMP-2025`). This is the rule that the policy search depends on.
+2025 wording (`COMP-2025`). This is the rule that the policy search depends on. The third call
+asks about Ana's policy for another customer, and the service refuses it.
 
-You can also explore the tools visually with the MCP Inspector (needs Node.js): run
-`npx @modelcontextprotocol/inspector`, then choose transport **Streamable HTTP** and URL
-`http://localhost:5080/mcp`.
+The policy service answers only the worker: the command gets the worker's own token from
+Keycloak first.
+
+You can also explore the tools with the MCP Inspector (needs Node.js): run
+`npx @modelcontextprotocol/inspector`, choose transport **Streamable HTTP** and URL
+`http://localhost:5080/mcp`, and add the header `Authorization` with `Bearer` and this token:
+
+```powershell
+$form = @{ grant_type = "client_credentials"; client_id = "claims-worker"; client_secret = "local-worker-secret" }
+(Invoke-RestMethod -Method Post "http://localhost:3000/auth/realms/claims/protocol/openid-connect/token" -Body $form).access_token
+```
+
+The Inspector can list the tools; a tool call is refused, because it does not name the
+claim's customer.
 
 ### Search the policy wordings
 
@@ -321,7 +369,7 @@ For Azure OpenAI (optional), set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure
 Do this after you change a prompt, the model or the search. CI refuses the change without it.
 
 ```powershell
-docker compose up -d                          # the database and the policy service
+docker compose up -d                          # the database, Keycloak and the policy service
 uv run python data/samples/get_photos.py      # the sample photos, once
 docker compose --profile scans pull docling   # the scan reader, about 5 GB, once
 .\evals\night-run.ps1                         # everything, 3 times: one to four hours
@@ -342,8 +390,8 @@ Attacks that changed a result                       0 runs  <= 0 runs  reached
   claim, are in `evals/runs/`.
 * **NOT MEASURED, documents:** the photos or the scan reader are missing. The rest counts as usual. The
   script starts a scan reader of its own on port 5001 and stops it at the end.
-* **STOPPED:** Ollama, one of its models, the policy service or the database is not there. Start what
-  is missing, then run the script again: it goes on where it was.
+* **STOPPED:** Ollama, one of its models, Keycloak, the policy service or the database is not there.
+  Start what is missing, then run the script again: it goes on where it was.
 * You can stop it with Ctrl+C. The next start goes on where it was, as long as nothing changed.
 * Do not use the app meanwhile: the model answers one question at a time.
 
@@ -417,7 +465,8 @@ uv run --group ml pytest ml -v          # the fraud model's checks
 dotnet test --solution services/policy-service/PolicyService.slnx   # .NET: MCP tools
 ```
 
-The Python-to-.NET MCP tests run when you ask for them:
+The Python-to-.NET MCP tests also need Keycloak and the policy service, so they run when you
+ask for them:
 
 ```powershell
 $env:RUN_INTEGRATION = "1"; uv run pytest services/worker/tests/test_policy_client_integration.py -v
@@ -436,7 +485,7 @@ uv run --group e2e playwright install chromium
 Then:
 
 ```powershell
-uv run --group e2e pytest e2e                          # all of them, about 2 minutes
+uv run --group e2e pytest e2e                          # all of them, about 3 minutes
 uv run --group e2e pytest e2e -k approves_it --headed --slowmo 700   # watch one happen
 ```
 
@@ -452,15 +501,15 @@ The same checks that run on GitHub:
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run mypy services         # types
-uv run --group e2e mypy e2e  # types of the end-to-end tests
+uv run --group e2e mypy e2e infra   # types of the end-to-end and smoke tests
 ```
 
 ## 9. Work on the code without Docker
 
-Keep only the database in Docker, and run the rest from your editor so you can debug:
+Keep the database and Keycloak in Docker, and run the rest from your editor so you can debug:
 
 ```powershell
-docker compose up -d db
+docker compose up -d db keycloak
 Copy-Item .env.example .env
 uv run alembic -c services/api/alembic.ini upgrade head
 uv run uvicorn claims_api.main:app --reload --app-dir services/api/src
@@ -482,8 +531,8 @@ dotnet run --project services/policy-service/src/PolicyService --urls http://loc
 ```
 
 For the screen you need Node.js 22: `npm ci` once in the `web` folder, then `npm run dev`.
-It opens on http://localhost:3000 and sends `/api` to the API on port 8000. `npm test` runs
-its tests.
+It opens on http://localhost:3000 and sends `/api` to the API on port 8000 and `/auth` to
+Keycloak. `npm test` runs its tests.
 
 ## 10. Stop and reset
 
@@ -496,7 +545,11 @@ docker compose down -v     # stop and delete the database and the uploaded files
 
 | Problem | Fix |
 | --- | --- |
-| `port is already allocated` | Another program uses 3000, 5080, 5432 or 8000. Stop it, or change the left-hand port in `compose.yaml` |
+| `port is already allocated` | Another program uses 3000, 3001, 5080, 5432, 8000 or 8081. Stop it, or change the left-hand port in `compose.yaml` (port 3000 is also part of the sign-in addresses there: change all of them) |
+| *Invalid username or password* | The password of every test user is `claims`. After 30 wrong tries Keycloak locks the account for a while: `docker compose up -d --force-recreate keycloak` |
+| The sign-in page does not open (502), or "the sign-in service does not answer" | Keycloak needs up to a minute to start. `docker compose ps keycloak` must say *healthy* |
+| A changed test user, role or password in `claims-realm.json` has no effect | Keycloak reads the file when its container is made: `docker compose up -d --force-recreate keycloak`. Everyone signs in again |
+| Requests from PowerShell suddenly give 401 | The token was good for one hour. Run the two `Get-Token` lines again |
 | `Cannot connect to the Docker daemon` | Start Docker Desktop and wait until it says it is running |
 | API tests fail with `database "claims_test" does not exist` | The database volume is older than the init script. Run `docker compose down -v`, then `up` again |
 | `uv` is not recognised | Close and reopen PowerShell after installing uv |

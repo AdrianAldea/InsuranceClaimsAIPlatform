@@ -207,6 +207,8 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
 * Files are in a Docker volume, scans and photos are accepted, and the worker reads them
   ([Phase 3](phase-3.md)). The PDF code of step 4 is now in `services/documents`.
 * Langfuse runs on your PC, with one session per claim ([Phase 4](phase-4.md)).
+* Real sign-in with Keycloak replaced the test users, their `dev-...` tokens and the user
+  picker ([phase 5](phase-5.md)).
 
 ## What is left after the first release
 

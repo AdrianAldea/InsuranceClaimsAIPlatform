@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("the claim page for staff", () => {
-  const adrian: User = { name: "adrian", role: "handler", label: "Adrian" };
+  const adrian: User = { name: "adrian", role: "handler", full_name: "Adrian Pop", policies: [] };
   const line: EstimateLine = {
     line_id: "L1",
     description: "Replace rear bumper",
@@ -164,7 +164,7 @@ it("uploads all photos and names the one that was refused", async () => {
 });
 
 it("sends a scanned estimate and photos with a new claim, without typed lines", async () => {
-  const ana: User = { name: "ana", role: "customer", label: "Ana", policies: ["POL-2026-0042"] };
+  const ana: User = { name: "ana", role: "customer", full_name: "Ana Marin", policies: ["POL-2026-0042"] };
   const create = vi.spyOn(api, "createClaim").mockResolvedValue({ id: "c9" } as Claim);
   const upload = vi.spyOn(api, "uploadFile").mockResolvedValue(file({}));
   const submit = vi.spyOn(api, "submit").mockResolvedValue({ id: "c9" } as Claim);

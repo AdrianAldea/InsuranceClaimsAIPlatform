@@ -42,7 +42,7 @@ runners have no GPU; a full run there would take many hours.
   Someone who edits the numbers by hand gets past it. The file is in the pull request, so the
   reviewer sees it.
 * A change to a prompt costs one to four hours on the PC. `evals/night-run.ps1` does it at night, and
-  a stopped run goes on where it was. When Ollama, the policy service or the database is gone, the
-  run stops instead of writing down wrong answers.
+  a stopped run goes on where it was. When Ollama, Keycloak, the policy service or the database is
+  gone, the run stops instead of writing down wrong answers.
 * To accept a worse result on purpose, for example when the claims became harder:
   `evals_gate run --new-baseline "the reason"`. The reason is kept in the file.

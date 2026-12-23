@@ -1,0 +1,11 @@
+# Loads every .json file next to this one. The files are the source: a change made on the
+# screen has to be exported and committed here, or it is gone after a restart.
+apiVersion: 1
+providers:
+  - name: claims
+    folder: Claims
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/provisioning/dashboards

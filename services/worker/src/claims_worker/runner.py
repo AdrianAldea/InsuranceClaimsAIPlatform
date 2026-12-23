@@ -122,6 +122,13 @@ def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
     }
 
 
+def customer_of(conn: psycopg.Connection[Any], claim_id: str) -> str:
+    """Who submitted the claim. Read from its row for every job, not from the saved state, so
+    a claim from before this column existed can go on too."""
+    row = conn.execute("SELECT customer_id FROM claim WHERE id = %s", (claim_id,)).fetchone()
+    return str(row[0] or "") if row else ""
+
+
 def step_detail(step: str, update: dict[str, Any]) -> dict[str, Any]:
     """What the permanent log keeps of a finished step. The step's full result can hold the
     customer's words and the letter; it stays in the saved workflow state, and the parts a
@@ -232,6 +239,8 @@ def run_job(
         "callbacks": [recorder, *tracers],
         "metadata": trace_metadata(job.claim_id, job.kind),
     }
+    # Every question to the policy service is about this claim's customer and nobody else.
+    context = replace(context, policy=context.policy.for_customer(customer_of(conn, job.claim_id)))
     snapshot = graph.get_state({"configurable": configurable})
 
     graph_input: Any = None

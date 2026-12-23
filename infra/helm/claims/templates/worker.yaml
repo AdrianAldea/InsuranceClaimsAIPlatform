@@ -1,0 +1,50 @@
+# The agents. No Service and no probes: nothing calls the worker, it takes jobs from the
+# database. If it stops, Kubernetes starts it again; if it hangs, the alert "The queue is
+# stuck" tells.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels: {{- include "claims.labels" (dict "root" . "name" "worker") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # an update stops the old worker first: never two at a time
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "worker") | nindent 8 }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      # Passes the stop signal on to Python, which ignores it as process 1 (like "init: true"
+      # in compose.yaml). A job that was cut off is taken again after the restart.
+      shareProcessNamespace: true
+      initContainers: {{- include "claims.waitForMigrations" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ .Values.images.worker }}
+          env:
+            {{- include "claims.secretEnv" (dict "name" "DB_PASSWORD" "key" "db-password") | nindent 12 }}
+            {{- include "claims.secretEnv" (dict "name" "WORKER_CLIENT_SECRET" "key" "worker-client-secret") | nindent 12 }}
+            {{- include "claims.secretEnv" (dict "name" "LANGFUSE_PUBLIC_KEY" "key" "langfuse-public-key") | nindent 12 }}
+            {{- include "claims.secretEnv" (dict "name" "LANGFUSE_SECRET_KEY" "key" "langfuse-secret-key") | nindent 12 }}
+            - name: DATABASE_URL
+              value: postgresql://claims:$(DB_PASSWORD)@db:5432/claims
+            - name: POLICY_SERVICE_URL
+              value: http://policy-service:8080/mcp
+            - name: OIDC_TOKEN_URL
+              value: http://keycloak:8080/auth/realms/claims/protocol/openid-connect/token
+            - { name: FILES_DIR, value: /data/files }
+            - { name: MODELS_DIR, value: /data/models }
+            {{- range $name, $value := .Values.worker }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          resources: {{- toYaml .Values.resources.worker | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: files, mountPath: /data/files }
+            - { name: models, mountPath: /data/models }
+      volumes:
+        - { name: files, persistentVolumeClaim: { claimName: claim-files } }
+        - { name: models, persistentVolumeClaim: { claimName: models } }

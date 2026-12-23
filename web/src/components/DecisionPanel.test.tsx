@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 const claim = { id: "c1", status: "ready_for_decision" } as Claim;
-const handler: User = { name: "adrian", role: "handler", label: "Adrian" };
+const handler: User = { name: "adrian", role: "handler", full_name: "Adrian Pop", policies: [] };
 const recommendation: Recommendation = {
   version: 1,
   coverage: {

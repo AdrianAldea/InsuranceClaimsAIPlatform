@@ -1,0 +1,28 @@
+# The policy service (.NET, MCP server).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-service
+  labels: {{- include "claims.labels" (dict "root" . "name" "policy-service") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas.policyService }}
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "policy-service") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "policy-service") | nindent 8 }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 1654) | nindent 6 }}
+      containers:
+        - name: policy-service
+          image: {{ .Values.images.policyService }}
+          ports: [{ name: main, containerPort: 8080 }]
+          env:
+            - name: SignIn__Issuer
+              value: {{ .Values.urls.web }}/auth/realms/claims
+            - name: SignIn__KeycloakUrl
+              value: http://keycloak:8080/auth/realms/claims
+          readinessProbe: { httpGet: { path: /health/live, port: main }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health/live, port: main }, timeoutSeconds: 5 }
+          resources: {{- toYaml .Values.resources.policyService | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}

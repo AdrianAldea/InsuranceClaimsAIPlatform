@@ -24,6 +24,12 @@ class WorkerSettings(BaseSettings):
     database_url: str = "postgresql://claims:claims@localhost:5432/claims"
     policy_service_url: str = "http://localhost:5080/mcp"
 
+    # The worker signs in to Keycloak as itself, to call the policy service. The default
+    # secret is the one in compose.yaml, for local use only.
+    oidc_token_url: str = "http://localhost:8081/auth/realms/claims/protocol/openid-connect/token"  # noqa: S105
+    worker_client_id: str = "claims-worker"
+    worker_client_secret: str = "local-worker-secret"  # noqa: S105
+
     # "fake" and "hashing" need no network: tests, CI and a first run use them.
     llm_provider: Literal["fake", "azure", "ollama"] = "fake"
     embedding_provider: Literal["hashing", "azure", "ollama"] = "hashing"

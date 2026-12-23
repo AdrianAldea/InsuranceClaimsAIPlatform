@@ -1,0 +1,22 @@
+# Two disks, like the volumes "claim-files" and "models" in compose.yaml. The API writes an
+# uploaded file, the worker reads it: both mount the same disk.
+#
+# ReadWriteOnce means one *machine*, not one container. That is enough here, because the
+# cluster on your PC has one machine. With several machines it takes a storage class that
+# offers ReadWriteMany (a file share), or object storage.
+{{- $root := . }}
+{{- range list
+    (dict "name" "claim-files" "size" .Values.storage.files)
+    (dict "name" "models" "size" .Values.storage.models) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .name }}
+  labels: {{- include "claims.labels" (dict "root" $root "name" .name) | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep # "helm uninstall" leaves it, like the database's disk
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: {{ .size }} } }
+{{- end }}
