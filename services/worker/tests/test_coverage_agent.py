@@ -155,6 +155,10 @@ def test_late_notice_is_counted_in_code() -> None:
 
     assert "days after the incident" not in message(date(2026, 12, 14))  # 30 days
     assert "Reported 31 days after the incident" in message(date(2026, 12, 15))
+    # Clause 8.1 does not say what a late report costs, so the agent may not decide to pay.
+    late = replace(CLAIM, reported_on=date(2026, 12, 15))
+    problems = check_result(CoverageResult.model_validate(GOOD), CLAUSES, late)
+    assert len(problems) == 1 and "reported after 31 days (clause 8.1)" in problems[0]
 
 
 def test_the_facts_decide_which_clauses_are_always_there() -> None:

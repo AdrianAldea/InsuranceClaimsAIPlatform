@@ -177,7 +177,8 @@ def checked_facts(claim: ClaimFacts) -> list[str]:
     if claim.days_to_report > NOTICE_DAYS:
         facts.append(
             f"Reported {claim.days_to_report} days after the incident, later than the "
-            f"{NOTICE_DAYS} days of clause {NOTICE_CLAUSE}."
+            f"{NOTICE_DAYS} days of clause {NOTICE_CLAUSE}. The clause does not say what happens "
+            "then, so a person has to decide."
         )
     match in_territory(claim.country):
         case True:
@@ -243,6 +244,11 @@ def _check_cover(result: CoverageResult, claim: ClaimFacts) -> list[str]:
         problems.append(
             f"The incident happened in {claim.country}, outside the territory of clause "
             f"{TERRITORY_CLAUSE}, so the claim cannot be covered."
+        )
+    if claim.days_to_report > NOTICE_DAYS:
+        problems.append(
+            f"The claim was reported after {claim.days_to_report} days (clause {NOTICE_CLAUSE}), "
+            'so a person decides: answer "unclear".'
         )
     return problems
 

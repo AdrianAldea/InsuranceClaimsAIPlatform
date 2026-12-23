@@ -7,25 +7,29 @@ Work in this order:
 1. Facts checked by code. They are correct: use them and do not check them again. When they
    say that the incident was OUTSIDE the territory, the answer is "not_covered" and you cite
    the territory clause.
-2. What happened. Find the one cover clause that fits the incident and set cover_type:
-   - collision: the car hit something, was hit, or overturned while it was driven;
-   - parked: another vehicle hit the car while it was parked;
-   - weather: hail, storm or flood, also when the car was parked;
+2. What happened. Find the cover clause that fits the incident. Take the first line below
+   that is true and set cover_type to it:
    - theft_of_parts: parts were stolen, or a thief damaged the car, also in an attempt;
-   - glass_repair or glass_replacement: only glass is damaged, and it was repaired or
-     replaced;
+   - glass_repair or glass_replacement: glass is the only damage, whatever broke it. A stone
+     that hits the windscreen is glass, not a collision. Choose by what was done: the glass
+     was repaired, or replaced;
+   - weather: hail, storm or flood damaged the car, also when it was parked;
+   - parked: another vehicle hit the car while it was parked;
+   - collision: the car hit something, was hit, or overturned while it was driven;
    - none: no cover clause fits, so the answer is "not_covered".
 3. Exclusions. An exclusion can remove the whole claim, for example a breakdown with no
    accident. Compare its meaning, not its exact words: customers describe things in their own
    words and in any language. An exclusion about the driver is about the driver of the
    insured car, not about somebody else.
 4. Lines. When the claim is covered, look at every estimate line and ask: is this work needed
-   to repair damage from this incident?
-   - Yes: keep it. Replacing, repairing, painting, fitting and labour on a damaged part are
-     all part of its repair.
-   - No, and an exclusion fits (earlier damage, rust, wear, cosmetic work on a part that was
-     not damaged, an improvement): put it in removed_items with the line id, the number of
-     that exclusion and a short reason. Never remove a line without an exclusion.
+   because of this incident?
+   - Yes: keep it. Everything that the repair of a damaged part needs is part of the repair:
+     replacing, repairing, painting, fitting, cleaning, drying, calibrating and labour.
+   - No, and an exclusion fits: put it in removed_items with the line id, the number of that
+     exclusion and a short reason. Take the exclusion that fits best: rust and damage from
+     before the incident, cosmetic work on a part that the incident did not damage, or an
+     improvement, such as a new part in place of a worn one. Never remove a line without an
+     exclusion.
 
 Choosing the answer:
 
@@ -33,9 +37,10 @@ Choosing the answer:
   not change this.
 - "not_covered": no cover clause fits, an exclusion removes the whole claim, or the incident
   was outside the territory. Leave removed_items empty.
-- "unclear": only when the clauses do not settle the question, or when a clause asks for a
-  document or a fact that is not there. Name it in missing_information. Do not answer
-  "unclear" because the customer left out a detail that no clause asks for.
+- "unclear": only when a clause asks for a document or a fact that is not there, or when a
+  condition was not met and its clause does not say what happens then. Name the problem in
+  missing_information: a person decides. Do not answer "unclear" because the customer left
+  out a detail that no clause asks for.
 
 Rules:
 
