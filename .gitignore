@@ -442,3 +442,6 @@ test-results/
 
 # MLflow: training runs of the fraud model (ml/fraud)
 mlruns/
+
+# Release gate: every answer of a run (the result itself, evals/gate-result.json, is kept)
+evals/runs/
