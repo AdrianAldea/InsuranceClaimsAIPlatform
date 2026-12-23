@@ -42,6 +42,7 @@ from claims_worker.llm import (
     get_embeddings,
 )
 from claims_worker.pipeline import ClaimAssessment, assess_claim, find_clauses
+from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.rules.payout import EstimateLine
 from claims_worker.settings import get_settings
 
@@ -143,6 +144,7 @@ async def run_full(claims: list[EvalClaim], repeat: int = 1, out: Path | None = 
     model = get_chat_model(settings)
     embeddings = get_embeddings(settings)
     model_id = embedding_model_id(settings)
+    policies = InMemoryPolicyService()
     rows: list[dict[str, Any]] = []
     with psycopg.connect(settings.psycopg_url) as conn:
         for claim in claims:
@@ -156,6 +158,8 @@ async def run_full(claims: list[EvalClaim], repeat: int = 1, out: Path | None = 
                         embeddings,
                         model_id,
                         claim.policy_number,
+                        # as if the customer had reported it
+                        policies.holder(claim.policy_number),
                         claim.facts,
                         settings.policy_service_url,
                     )

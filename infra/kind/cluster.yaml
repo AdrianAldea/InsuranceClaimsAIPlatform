@@ -1,0 +1,13 @@
+# A Kubernetes cluster inside one Docker container on your PC (kind = "Kubernetes in Docker").
+#   kind create cluster --config infra/kind/cluster.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: claims
+nodes:
+  - role: control-plane
+    # From your PC to the cluster's fixed ports (nodePorts in the chart). 127.0.0.1: nobody
+    # else on your network can open them.
+    extraPortMappings:
+      - { containerPort: 30080, hostPort: 3200, listenAddress: 127.0.0.1 } # the screen
+      - { containerPort: 30081, hostPort: 3201, listenAddress: 127.0.0.1 } # Grafana
+      - { containerPort: 30082, hostPort: 3202, listenAddress: 127.0.0.1 } # Keycloak admin

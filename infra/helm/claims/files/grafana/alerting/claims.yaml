@@ -1,0 +1,271 @@
+# Alert rules: the table "What to watch" in the README, as Grafana rules. Grafana checks them
+# every minute and shows them under Alerting > Alert rules, and as a mark on the panel.
+# Nobody gets an e-mail yet: there is no mail server on this computer.
+#
+# The rules about shares need at least 10 cases, so one failed call at night is not an alarm.
+# "$$" is a "$" in this file, because Grafana fills in "$VARIABLES".
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: claims
+    folder: Claims
+    interval: 1m
+    rules:
+      - uid: queue-too-old
+        title: The queue is stuck
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Error
+        dashboardUid: claims-platform
+        panelId: 1
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A claim has waited more than 5 minutes for the worker.'
+          description: >-
+            Check that the worker runs (docker compose ps worker) and read its log. One
+            claim at a time: a long model call holds up the rest.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: claims-db
+            model:
+              refId: A
+              format: time_series
+              editorMode: code
+              rawQuery: true
+              rawSql: |
+                SELECT now() AS "time",
+                       coalesce(max(extract(epoch FROM now() - run_after)), 0) AS seconds
+                FROM claim_job
+                WHERE status = 'queued' AND run_after <= now()
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [300] } }]
+      - uid: needs-attention
+        title: A claim needs attention
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        dashboardUid: claims-platform
+        panelId: 3
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The worker gave up on a claim after 3 attempts.'
+          description: >-
+            Open the claim: "Last error" says why. When the cause is gone, press "Run
+            again".
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: claims-db
+            model:
+              refId: A
+              format: time_series
+              editorMode: code
+              rawQuery: true
+              rawSql: |
+                SELECT now() AS "time", count(*) AS claims
+                FROM claim
+                WHERE status = 'needs_attention'
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+      - uid: model-calls-fail
+        title: Model calls fail
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        dashboardUid: claims-platform
+        panelId: 4
+        labels:
+          severity: warning
+        annotations:
+          summary: 'More than 2% of the model calls failed in the last hour.'
+          description: >-
+            Check that Ollama runs and has the model (ollama ps). The error of each call
+            is on the claim page, under "Model calls".
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: claims-db
+            model:
+              refId: A
+              format: time_series
+              editorMode: code
+              rawQuery: true
+              rawSql: |
+                SELECT now() AS "time",
+                       CASE WHEN count(*) >= 10 THEN avg((NOT ok)::int) ELSE 0 END AS share
+                FROM agent_run
+                WHERE created_at > now() - interval '1 hour'
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0.02] } }]
+      - uid: recommendations-slow
+        title: Recommendations are slow
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        dashboardUid: claims-platform
+        panelId: 7
+        labels:
+          severity: warning
+        annotations:
+          summary: 'More than 5% of the recommendations of the last 24 hours took over 60 seconds.'
+          description: >-
+            "Time waiting in the queue" says whether one worker is too few, "Model time
+            per step" whether the model is slow.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: claims-db
+            model:
+              refId: A
+              format: time_series
+              editorMode: code
+              rawQuery: true
+              rawSql: |
+                SELECT now() AS "time",
+                       CASE WHEN count(*) >= 10 THEN avg((seconds > 60)::int) ELSE 0 END AS share
+                FROM (
+                  SELECT extract(epoch FROM r.created_at - (
+                           SELECT max(j.created_at) FROM claim_job j
+                           WHERE j.claim_id = r.claim_id AND j.created_at <= r.created_at)) AS seconds
+                  FROM recommendation r
+                  WHERE r.created_at > now() - interval '1 day'
+                ) AS timed
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0.05] } }]
+      - uid: people-disagree
+        title: People disagree with the agents twice as often
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        dashboardUid: claims-platform
+        panelId: 13
+        labels:
+          severity: warning
+        annotations:
+          summary: 'People changed the recommendation more than twice as often as in the 4 weeks before.'
+          description: >-
+            "Why people disagreed" shows the reason codes. Look first at what changed last
+            week: the model, a prompt or a policy wording.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: claims-db
+            model:
+              refId: A
+              format: time_series
+              editorMode: code
+              rawQuery: true
+              rawSql: |
+                WITH week AS (
+                  SELECT d.created_at > now() - interval '7 days' AS recent,
+                         count(*) AS decisions,
+                         avg((d.action = 'change'
+                              OR (d.action = 'reject' AND r.answer = 'covered'))::int) AS share
+                  FROM decision d
+                  JOIN recommendation r ON r.claim_id = d.claim_id AND r.version = d.recommendation_version
+                  WHERE d.created_at > now() - interval '35 days'
+                  GROUP BY 1
+                )
+                SELECT now() AS "time",
+                       coalesce((SELECT n.share / nullif(b.share, 0)
+                                 FROM week n, week b
+                                 WHERE n.recent AND NOT b.recent
+                                   AND n.decisions >= 10 AND b.decisions >= 10), 0) AS times
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [2] } }]
+      - uid: many-unclear
+        title: The agents are unsure twice as often
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        dashboardUid: claims-platform
+        panelId: 12
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The agents answered "unclear" more than twice as often as in the 4 weeks before.'
+          description: >-
+            Read a few of these claims: usually the search misses a clause, or a new kind
+            of claim appeared.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: claims-db
+            model:
+              refId: A
+              format: time_series
+              editorMode: code
+              rawQuery: true
+              rawSql: |
+                WITH week AS (
+                  SELECT created_at > now() - interval '7 days' AS recent,
+                         count(*) AS answers,
+                         avg((answer = 'unclear')::int) AS share
+                  FROM recommendation
+                  WHERE created_at > now() - interval '35 days'
+                  GROUP BY 1
+                )
+                SELECT now() AS "time",
+                       coalesce((SELECT n.share / nullif(b.share, 0)
+                                 FROM week n, week b
+                                 WHERE n.recent AND NOT b.recent
+                                   AND n.answers >= 10 AND b.answers >= 10), 0) AS times
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [2] } }]

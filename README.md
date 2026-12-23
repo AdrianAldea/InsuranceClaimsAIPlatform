@@ -1,6 +1,6 @@
 # Insurance claims AI platform
 
-> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. The [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md), [week 3](docs/walkthrough/week-3.md) and [week 4](docs/walkthrough/week-4.md) walkthroughs explain the code step by step, [docs/architecture.md](docs/architecture.md) has the diagrams, and [docs/testing.md](docs/testing.md) explains the tests. The rest of this page is the project plan.
+> **Getting started:** [LAUNCH.md](LAUNCH.md) explains how to run the app. The [week 1](docs/walkthrough/week-1.md), [week 2](docs/walkthrough/week-2.md), [week 3](docs/walkthrough/week-3.md) and [week 4](docs/walkthrough/week-4.md) walkthroughs explain the code step by step, [docs/architecture.md](docs/architecture.md) has the diagrams, [docs/testing.md](docs/testing.md) explains the tests, and [docs/kubernetes.md](docs/kubernetes.md) runs it all on Kubernetes, step by step in the [phase 5](docs/walkthrough/phase-5.md) walkthrough. The rest of this page is the project plan.
 
 Dec 22, 2026 · Adrian ALDEA
 
@@ -173,7 +173,7 @@ Five rules keep the design simple:
 
 **Who owns which data.** The .NET policy service owns customers, policies, policy terms and claim history. The Python side owns claims, files, extracted facts, estimate lines, agent runs, recommendations and decisions. Each side writes only its own tables.
 
-**Service-to-service access.** Today the policy service answers any caller, so its port must stay on the PC. Phase 5 adds a Keycloak service token, and the MCP server then checks the caller and the claim’s customer on every call.
+**Service-to-service access.** The worker signs in to Keycloak as itself and sends a five-minute token with every call. The MCP server checks two things on every call: that the caller is the worker, and that the policy belongs to the claim’s customer.
 
 **Model limits.** Each model call stops after 120 seconds or 4,000 output tokens. A failed step is tried once more, and a failed job runs up to three times, with waits of 30 and 60 seconds. If the model stays unavailable, the claim moves to Needs attention instead of failing silently.
 
@@ -710,7 +710,7 @@ The whole system runs on one computer with Docker and Ollama. The last column ap
 | Files | PostgreSQL, then a Docker volume | Azure Blob Storage |
 | Queue | PostgreSQL job table | Azure Service Bus |
 | Model | Ollama | Azure OpenAI |
-| Sign-in | Test users, then Keycloak | Microsoft Entra ID |
+| Sign-in | Keycloak | Microsoft Entra ID |
 | Traces | OpenTelemetry with Grafana | Application Insights |
 
 ### Delivery pipeline
@@ -1099,10 +1099,10 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 
 ### Phase 5: Local Kubernetes, sign-in and security (weeks 12–13)
 
-- [ ] Describe the whole platform in a Helm chart and run it on a local kind cluster
-- [ ] Replace the test users with Keycloak sign-in for staff and customers
-- [ ] Install the Helm chart on kind in GitHub Actions and run a smoke test
-- [ ] Use Keycloak tokens between services, and add Grafana dashboards and alerts
+- [x] Describe the whole platform in a Helm chart and run it on a local kind cluster
+- [x] Replace the test users with Keycloak sign-in for staff and customers
+- [x] Install the Helm chart on kind in GitHub Actions and run a smoke test
+- [x] Use Keycloak tokens between services, and add Grafana dashboards and alerts
 
 **Done when** a new environment can be created from the repository alone.
 
@@ -1214,7 +1214,7 @@ InsuranceClaimsAIPlatform/
 ├── ml/                    training the fraud model, comparing search methods
 ├── evals/                 test claims, expected results, release gate
 ├── data/                  invented policies and sample PDFs
-├── infra/                 database setup, Langfuse for your PC, later Helm
+├── infra/                 database setup, Langfuse for your PC, Helm chart, kind cluster
 ├── docs/                  architecture, tests, walkthroughs, decisions
 ├── .github/workflows/     delivery pipeline
 ├── compose.yaml
@@ -1225,7 +1225,7 @@ The `rules` folder imports no AI library. This keeps the payout and the fraud sc
 
 Prompts live in `services/worker/src/claims_worker/prompts/`, one file per agent; the prompt version is a hash of the text, stored with each recommendation. A prompt change is a pull request that triggers the AI quality tests.
 
-`docs/decisions/` has five pages: one Python workspace; payout in code with the model proposing excluded lines only; MCP for the .NET service; search in PostgreSQL by clause, with checked quotes; job table instead of a message broker. Still to write: fixed graph instead of free agents; a person decides every claim; local models and Docker instead of Azure.
+`docs/decisions/` has one page per decision: one Python workspace; payout in code with the model proposing excluded lines only; MCP for the .NET service; search in PostgreSQL by clause, with checked quotes; job table instead of a message broker; Keycloak sign-in on the app’s own address. Still to write: fixed graph instead of free agents; a person decides every claim; local models and Docker instead of Azure.
 
 ## Decisions and risks
 

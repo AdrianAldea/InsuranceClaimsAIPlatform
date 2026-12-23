@@ -1,0 +1,409 @@
+{
+  "realm": "claims",
+  "displayName": "Insurance claims",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "attributes": {
+    "frontendUrl": "${CLAIMS_WEB_URL}/auth"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "customer",
+        "description": "Reports claims on their own policies"
+      },
+      {
+        "name": "handler",
+        "description": "Claims handler: decides claims up to 5,000 EUR"
+      },
+      {
+        "name": "team_lead",
+        "description": "Team lead: also decides claims above 5,000 EUR"
+      },
+      {
+        "name": "specialist",
+        "description": "Fraud specialist: gives a finding, never decides"
+      },
+      {
+        "name": "policy_reader",
+        "description": "A service that may read policies from the policy service"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "claims-web",
+      "name": "Claims web app",
+      "description": "The React screen. Public: a browser cannot keep a secret, so it uses PKCE.",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "rootUrl": "${CLAIMS_WEB_URL}",
+      "baseUrl": "/",
+      "redirectUris": [
+        "${CLAIMS_WEB_URL}/",
+        "${CLAIMS_WEB_URL}/silent-check-sso.html"
+      ],
+      "webOrigins": [
+        "${CLAIMS_WEB_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${CLAIMS_WEB_URL}/"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience claims-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "claims-api"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "person_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "user.attribute": "person_id",
+            "claim.name": "person_id",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "policies",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "user.attribute": "policies",
+            "claim.name": "policies",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "claims-dev",
+      "name": "Local tools",
+      "description": "For PowerShell, the tests and the API page (/docs) on a developer's computer. Remove it where real people sign in.",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:8000/docs/oauth2-redirect"
+      ],
+      "webOrigins": [
+        "http://localhost:8000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "3600"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience claims-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "claims-api"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "person_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "user.attribute": "person_id",
+            "claim.name": "person_id",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "policies",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "user.attribute": "policies",
+            "claim.name": "policies",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "claims-worker",
+      "name": "Agent worker",
+      "description": "Signs in as itself, with a secret, to call the policy service.",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${WORKER_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audience policy-service",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "policy-service"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"length\": {\"min\": 2, \"max\": 64}}}, {\"name\": \"email\", \"displayName\": \"${email}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"person_id\", \"displayName\": \"Person ID\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"validations\": {\"length\": {\"max\": 32}}}, {\"name\": \"policies\", \"displayName\": \"Policies held\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"validations\": {\"length\": {\"max\": 32}}, \"multivalued\": true}]}"
+          ]
+        }
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "ana",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ana@example.com",
+      "firstName": "Ana",
+      "lastName": "Marin",
+      "attributes": {
+        "person_id": [
+          "CUS-001"
+        ],
+        "policies": [
+          "POL-2026-0042"
+        ]
+      },
+      "realmRoles": [
+        "customer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "mihai",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "mihai@example.com",
+      "firstName": "Mihai",
+      "lastName": "Dobre",
+      "attributes": {
+        "person_id": [
+          "CUS-002"
+        ],
+        "policies": [
+          "POL-2025-0117"
+        ]
+      },
+      "realmRoles": [
+        "customer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "elena",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "elena@example.com",
+      "firstName": "Elena",
+      "lastName": "Stan",
+      "attributes": {
+        "person_id": [
+          "CUS-003"
+        ],
+        "policies": [
+          "POL-2026-0203"
+        ]
+      },
+      "realmRoles": [
+        "customer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "radu.ilie",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "radu.ilie@example.com",
+      "firstName": "Radu",
+      "lastName": "Ilie",
+      "attributes": {
+        "person_id": [
+          "CUS-004"
+        ],
+        "policies": [
+          "POL-2025-0009"
+        ]
+      },
+      "realmRoles": [
+        "customer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "adrian",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "adrian@example.com",
+      "firstName": "Adrian",
+      "lastName": "Pop",
+      "attributes": {
+        "person_id": [
+          "EMP-001"
+        ]
+      },
+      "realmRoles": [
+        "handler"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "ioana",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ioana@example.com",
+      "firstName": "Ioana",
+      "lastName": "Popa",
+      "attributes": {
+        "person_id": [
+          "EMP-002"
+        ]
+      },
+      "realmRoles": [
+        "team_lead"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "radu",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "radu@example.com",
+      "firstName": "Radu",
+      "lastName": "Neagu",
+      "attributes": {
+        "person_id": [
+          "EMP-003"
+        ]
+      },
+      "realmRoles": [
+        "specialist"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "service-account-claims-worker",
+      "enabled": true,
+      "serviceAccountClientId": "claims-worker",
+      "realmRoles": [
+        "policy_reader"
+      ]
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
+from fake_sign_in import use_fake_sign_in
 from fastapi.testclient import TestClient
 
 from claims_api.main import app
@@ -22,6 +23,7 @@ from claims_worker import runner
 from claims_worker.retrieval.loader import load_directory
 from claims_worker.settings import WorkerSettings
 
+use_fake_sign_in()  # the API accepts "Bearer dev-ana" in these tests, without Keycloak
 REPO = Path(__file__).resolve().parents[3]
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://claims:claims@localhost:5432/claims_test"

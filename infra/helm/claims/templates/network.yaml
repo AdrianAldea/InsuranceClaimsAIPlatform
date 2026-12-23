@@ -1,0 +1,22 @@
+# A scan is a file from a stranger. If it ever took over this container, there is nowhere to
+# go: only the worker may call it, and it may call nobody, neither the database nor the
+# internet. compose.yaml does the same with an "internal" network.
+#
+# The cluster's network has to support these rules, or it ignores them without a word. kind's
+# does; the smoke test checks it (infra/kind/test_smoke.py). The rule is always installed, so
+# that it is there before the first scan reader starts.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: docling
+  labels: {{- include "claims.labels" (dict "root" . "name" "docling") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "docling") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "claims.selector" (dict "root" . "name" "worker") | nindent 14 }}
+      ports: [{ port: main }]
+  egress: []

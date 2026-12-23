@@ -6,11 +6,20 @@
 #   policy-service  .NET 10 MCP server                    http://localhost:5080/mcp
 #   worker          runs the claim workflow (needs a model: Ollama on your PC by default)
 #   web             the claims screen (React)            http://localhost:3000
+#   keycloak        sign-in; admin pages                 http://localhost:8081/auth/admin
+#   grafana         dashboards and alerts                http://localhost:3001
 #   docling         reads scanned documents; only with "docker compose --profile scans up",
 #                   because its image needs about 5 GB of disk
 #
-# Passwords here are for local development only.
+# Passwords here are for local development only. In Kubernetes they come from a secret
+# (infra/helm/claims).
 name: claims-ai
+
+# Where tokens come from. The issuer is the address people's browsers use; it is written in
+# every token, so every service must expect exactly this text. The services themselves reach
+# Keycloak inside Docker, at KEYCLOAK_REALM.
+x-sign-in:
+  issuer: &issuer http://localhost:3000/auth/realms/claims
 
 services:
   db:
@@ -34,12 +43,51 @@ services:
     build:
       context: .
       dockerfile: services/api/Dockerfile
-    command: ["alembic", "-c", "services/api/alembic.ini", "upgrade", "head"]
+    # The tables first, then Grafana's read-only database user.
+    command: ["sh", "-c", "alembic -c services/api/alembic.ini upgrade head && python -m claims_api.grafana_user"]
     environment:
       DATABASE_URL: postgresql+psycopg://claims:claims@db:5432/claims
+      GRAFANA_DB_PASSWORD: grafana
     depends_on:
       db:
         condition: service_healthy
+
+  # Sign-in for people and services. The realm file has the test users, their roles and the
+  # clients; it is read when the container is created. After a change to the file:
+  #   docker compose up -d --force-recreate keycloak
+  keycloak:
+    image: keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # The admin pages. People sign in at the web app's address instead, under /auth: that is
+      # "frontendUrl" in the realm file. Services may use http://keycloak:8080
+      # (the second setting).
+      KC_HOSTNAME: http://localhost:8081/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # Filled into the realm file.
+      CLAIMS_WEB_URL: http://localhost:3000
+      TEST_USER_PASSWORD: claims
+      WORKER_CLIENT_SECRET: local-worker-secret
+    volumes:
+      - ./infra/helm/claims/files/keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:8081:8080"
+    healthcheck:
+      # The image has no curl, so this asks with bash alone.
+      test:
+        - CMD-SHELL
+        - |
+          exec 3<>/dev/tcp/localhost/9000
+          printf 'GET /auth/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          grep -q '"status": "UP"' <&3
+      interval: 3s
+      timeout: 3s
+      retries: 60
 
   api:
     build:
@@ -47,6 +95,8 @@ services:
       dockerfile: services/api/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://claims:claims@db:5432/claims
+      OIDC_ISSUER: *issuer
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/claims/protocol/openid-connect/certs
       FILES_DIR: /data/files
     volumes:
       - claim-files:/data/files  # uploaded files; the worker reads them there
@@ -59,6 +109,9 @@ services:
   policy-service:
     build:
       context: services/policy-service
+    environment:
+      SignIn__Issuer: *issuer
+      SignIn__KeycloakUrl: http://keycloak:8080/auth/realms/claims
     ports:
       - "5080:8080"
 
@@ -70,6 +123,9 @@ services:
     environment:
       DATABASE_URL: postgresql://claims:claims@db:5432/claims
       POLICY_SERVICE_URL: http://policy-service:8080/mcp
+      # The worker signs in as itself to call the policy service.
+      OIDC_TOKEN_URL: http://keycloak:8080/auth/realms/claims/protocol/openid-connect/token
+      WORKER_CLIENT_SECRET: local-worker-secret
       # Ollama runs on your PC, outside Docker; host.docker.internal reaches it.
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
@@ -118,6 +174,8 @@ services:
         condition: service_completed_successfully
       policy-service:
         condition: service_started
+      keycloak:
+        condition: service_healthy
     restart: unless-stopped
 
   # Reads scans: text recognition and tables, on the processor. A scan is a file from a
@@ -145,6 +203,30 @@ services:
     depends_on:
       api:
         condition: service_started
+      keycloak:
+        condition: service_healthy
+
+  # Dashboards and alerts, read from the claims database with a user that sees no personal
+  # data (services/api/src/claims_api/grafana_user.py). Everyone on this computer may look;
+  # sign in as admin / admin to change something.
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/claims.json
+      GRAFANA_DB_PASSWORD: grafana
+    volumes:
+      - ./infra/helm/claims/files/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infra/helm/claims/files/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infra/helm/claims/files/grafana/alerting:/etc/grafana/provisioning/alerting:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   db-data:

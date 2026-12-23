@@ -64,10 +64,12 @@ from claims_worker.agents.review import ReviewResult
 from claims_worker.evals import CLAIMS_DIR, EvalClaim, compare, load_claims
 from claims_worker.llm import embedding_model_id, get_chat_model
 from claims_worker.pipeline import ClaimAssessment, find_clauses
+from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval import search
 from claims_worker.retrieval.wordings import parse_wording
 from claims_worker.rules import cover_types, notice, territory
 from claims_worker.rules.payout import EstimateLine, PayoutResult
+from claims_worker.service_token import SignInError
 from claims_worker.settings import WorkerSettings, get_settings
 from claims_worker.tracing import ModelCallRecorder
 from claims_worker.workflow import cascade
@@ -248,6 +250,10 @@ def run_claim(start: ClaimState, context: WorkflowContext) -> dict[str, Any]:
     the seconds and the model calls it took."""
     recorder = ModelCallRecorder()
     graph = build_graph(InMemorySaver())
+    # The policy service answers only about the claim's own customer. A test claim has no
+    # customer row, so it counts as reported by the person who holds the policy.
+    customer_id = InMemoryPolicyService().holder(start["policy_number"])
+    context = replace(context, policy=context.policy.for_customer(customer_id))
     config: Any = {"configurable": {"thread_id": start["claim_id"]}, "callbacks": [recorder]}
     began = time.monotonic()
     state = dict(graph.invoke(start, config, context=context))
@@ -424,7 +430,8 @@ def run_all(
             except Exception as error:
                 if _nobody_there(error):
                     raise SystemExit(
-                        f"STOPPED at {task.key}: the model or the policy service cannot be reached."
+                        f"STOPPED at {task.key}: the model, Keycloak or the policy service cannot"
+                        " be reached."
                         f" The {len(rows)} answers so far are kept. Run the same command to go on."
                     ) from error
                 row |= _failed(task.claim, error)
@@ -439,10 +446,11 @@ def run_all(
 
 def _nobody_there(error: Exception) -> bool:
     """No connection. A timeout is different: the model was there and too slow, so it counts.
-    The MCP client reports a lost connection as a group of errors."""
+    The MCP client reports a lost connection as a group of errors. Without Keycloak the worker
+    gets no token, so the policy service refuses it."""
     if isinstance(error, APITimeoutError):
         return False
-    return isinstance(error, APIConnectionError | ExceptionGroup)
+    return isinstance(error, APIConnectionError | SignInError | ExceptionGroup)
 
 
 def _failed(claim: EvalClaim, error: Exception) -> dict[str, Any]:

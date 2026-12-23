@@ -184,10 +184,10 @@ export interface Clause {
 export type Role = "customer" | "handler" | "team_lead" | "specialist";
 
 export interface User {
-  name: string;
+  name: string; // the user name: "ana"
+  full_name: string; // "Ana Marin"
   role: Role;
-  label: string;
-  policies?: string[];
+  policies: string[]; // customers: the policies they hold
 }
 
 export const DOCUMENT_TYPES = [

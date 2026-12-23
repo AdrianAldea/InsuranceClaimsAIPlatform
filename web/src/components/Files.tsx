@@ -20,26 +20,14 @@ const FOUND: Record<string, string> = {
 
 // The files uploaded for a claim. Staff open them to check what the agents read.
 export function FileList({ claimId, files }: { claimId: string; files: FileInfo[] }) {
-  const { error, run } = useAction();
   if (files.length === 0) return null;
-
-  const open = async (file: FileInfo) => {
-    const url = URL.createObjectURL(await api.getFile(claimId, file.id));
-    window.open(url, "_blank", "noopener");
-    // The new tab has loaded it by then; after that the browser may forget the file.
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
-
   return (
     <section className="card">
       <h2>Uploaded files</h2>
-      {error && <p className="error">The file can't be opened: {error}</p>}
       <ul className="plain">
         {files.map((f) => (
           <li key={f.id}>
-            <button type="button" className="link" onClick={() => void run(() => open(f))}>
-              {f.file_name}
-            </button>{" "}
+            <FileLink claimId={claimId} file={f} />{" "}
             <span className="muted">
               {words(f.kind)}, {f.kind !== "photos" && `${f.page_count} page(s), `}
               {kilobytes(f.size_bytes)}
@@ -57,6 +45,32 @@ export function FileList({ claimId, files }: { claimId: string; files: FileInfo[
         ))}
       </ul>
     </section>
+  );
+}
+
+// Opens the file in a new tab. Not a plain <a href>: a link cannot send the access token, so
+// the app fetches the file and shows the tab its own copy.
+function FileLink({ claimId, file }: { claimId: string; file: FileInfo }) {
+  const { busy, error, run } = useAction();
+  const open = async () => {
+    // During the click itself: a tab that opens later is blocked as a pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const url = URL.createObjectURL(await api.getFile(claimId, file.id));
+      if (tab) tab.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000); // the tab has loaded it by then
+    } catch (e) {
+      tab?.close();
+      throw e;
+    }
+  };
+  return (
+    <>
+      <button type="button" className="link" disabled={busy} onClick={() => void run(open)}>
+        {file.file_name}
+      </button>
+      {error && <span className="error"> Could not open the file: {error}</span>}
+    </>
   );
 }
 

@@ -1,7 +1,9 @@
 """Live updates for an open claim page, with Server-Sent Events.
 
-The browser listens with ``new EventSource(url + "?token=...")``. This version polls the
-database once a second; PostgreSQL LISTEN/NOTIFY can replace that later.
+The web app listens with an ``EventSource`` that sends the access token in a header, like
+every other call (the browser's own ``EventSource`` can only put it in the URL, where proxies
+write it to their logs). This version polls the database once a second; PostgreSQL
+LISTEN/NOTIFY can replace that later.
 """
 
 from __future__ import annotations
@@ -15,8 +17,8 @@ from fastapi import APIRouter, Depends, Header, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from sqlalchemy import select
 
-from claims_api.auth import CurrentUser, User, actor_name
-from claims_api.claim_service import find_claim
+from claims_api.auth import CurrentUser, User
+from claims_api.claim_service import find_claim, with_names
 from claims_api.db import session_factory
 from claims_api.models import AuditEvent, Claim, ClaimStatus
 from claims_api.schemas import CUSTOMER_STATUS
@@ -85,12 +87,7 @@ def _read_progress(
             .order_by(AuditEvent.id)
         )
         steps = [
-            {
-                "id": e.id,
-                "actor": actor_name(e.actor),
-                "action": e.action,
-                "at": e.created_at.isoformat(),
-            }
-            for e in session.scalars(query)
+            {"id": e.id, "actor": e.actor, "action": e.action, "at": e.created_at.isoformat()}
+            for e in with_names(session, session.scalars(query))
         ]
         return claim.status, steps

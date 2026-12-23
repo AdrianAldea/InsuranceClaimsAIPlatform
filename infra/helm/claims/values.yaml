@@ -1,0 +1,94 @@
+# Everything that may differ between two environments. A new environment is a small file with
+# its own values on top of these: see infra/kind/values.yaml for the one on your PC.
+
+# The addresses people type in their browser. They must be exact: Keycloak writes the first
+# one into every token, and the services refuse a token from another address.
+urls:
+  web: http://localhost:3200
+  grafana: http://localhost:3201
+  keycloakAdmin: http://localhost:3202
+
+# Fixed ports on the cluster's machine (Kubernetes allows 30000-32767). Leave a port empty to
+# keep that service inside the cluster. A cluster in the cloud has an Ingress in front instead.
+nodePorts:
+  web: 30080
+  grafana: 30081
+  keycloakAdmin: 30082
+
+# The four images built from this repository, and the ones used as they are.
+images:
+  api: claims-ai-api:latest
+  worker: claims-ai-worker:latest
+  policyService: claims-ai-policy-service:latest
+  web: claims-ai-web:latest
+  postgres: pgvector/pgvector:pg16
+  keycloak: keycloak/keycloak:26.8.4
+  grafana: grafana/grafana:13.4.0
+  docling: ghcr.io/docling-project/docling-serve-cpu:v1.43.0
+
+# Passwords. An empty one is generated at the first install and kept afterwards
+# (templates/secrets.yaml), so none has to be written down in Git.
+secrets:
+  dbPassword: "" # PostgreSQL reads it once, at the first install; do not change it later
+  grafanaDbPassword: ""
+  grafanaAdminPassword: ""
+  keycloakAdminPassword: ""
+  workerClientSecret: ""
+  testUserPassword: "" # for Ana, Adrian and the others in files/keycloak/claims-realm.json
+  langfusePublicKey: "" # stays empty when empty: no tracing
+  langfuseSecretKey: ""
+
+# Copies of each service. The worker is not here: there must be exactly one, because at its
+# start it takes back every job that is marked "running" (docs/architecture.md, section 9).
+replicas:
+  api: 1
+  policyService: 1
+  web: 1
+
+# The reader of scanned documents. Its image needs about 5 GB of disk.
+scans:
+  enabled: false
+
+# Settings of the worker, by the names in .env.example.
+worker:
+  LLM_PROVIDER: ollama
+  EMBEDDING_PROVIDER: hashing
+  # Ollama runs on your PC, outside the cluster. Docker Desktop knows it by this name.
+  OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
+  OLLAMA_CHAT_MODEL: qwen3:8b
+  OLLAMA_EMBEDDING_MODEL: nomic-embed-text
+  LLM_TIMEOUT_SECONDS: "120"
+  LLM_MAX_OUTPUT_TOKENS: "4000"
+  # Optional help for unclear claims: a stronger model, one rewritten search, more clauses.
+  STRONG_CHAT_MODEL: ""
+  QUERY_REWRITE: "false"
+  MAX_CLAUSES: "8"
+  # The photo agent: a second model in Ollama that can see.
+  PHOTO_AGENT: "true"
+  OLLAMA_VISION_MODEL: qwen3-vl:8b-instruct
+  DOCLING_URL: http://docling:5001 # answers only when "scans" above is enabled
+  # The classifier for hidden instructions: about 300 MB, downloaded at the first start.
+  GUARD_MODEL: Horizon-Labs/prompt-injection-guard-small
+  OLLAMA_USD_PER_HOUR: "0"
+  REVIEW_AGENT: "true"
+  FRAUD_SCORE: model # or "rules"
+  # Only used when langfuse has keys. The address is infra/local/langfuse.compose.yaml's.
+  LANGFUSE_BASE_URL: http://host.docker.internal:3002
+  LANGFUSE_HIDE_TEXT: "false"
+
+storage:
+  database: 5Gi
+  files: 5Gi # uploaded documents and photos
+  models: 1Gi # the classifier for hidden instructions
+
+# "requests" is what the cluster reserves for a container; at the memory limit it is stopped
+# and started again. No CPU limits: they slow a service down while the machine is idle.
+resources:
+  db: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+  api: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi } }
+  worker: { requests: { cpu: 50m, memory: 512Mi }, limits: { memory: 2Gi } }
+  policyService: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 512Mi } }
+  web: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
+  keycloak: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 1Gi } }
+  grafana: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 768Mi } }
+  docling: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 4Gi } }

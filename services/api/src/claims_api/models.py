@@ -75,6 +75,9 @@ class Claim(Base):
         default=ClaimStatus.DRAFT,
     )
     policy_number: Mapped[str] = mapped_column(String(32), index=True)  # ix_claim_policy_number
+    # Who submitted it, "CUS-001"; empty while it is a draft. The worker sends it with every
+    # question to the policy service, which answers only about this customer's policies.
+    customer_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     incident_date: Mapped[date] = mapped_column(Date)
     description: Mapped[str] = mapped_column(Text)
     # Numeric(12, 2) stores exact money, like decimal(12,2) in SQL Server. Never a float.
@@ -167,6 +170,20 @@ class PolicyClause(Base):
     )
 
 
+# --- People ---------------------------------------------------------------------------
+
+
+class Person(Base):
+    """The user name behind an id such as ``EMP-001``. Keycloak owns the accounts; this is a
+    copy for the history, which stores ids only. Deleting a row removes the name from every
+    claim's history at once, and the history itself stays unchanged."""
+
+    __tablename__ = "person"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+
+
 # --- The claim workflow ---------------------------------------------------------------
 
 
@@ -243,6 +260,11 @@ class Recommendation(Base):
     )
     version: Mapped[int] = mapped_column(Integer)
     coverage: Mapped[dict[str, object]] = mapped_column(JSONB)
+    # "covered", "not_covered" or "unclear", copied out of ``coverage`` by PostgreSQL itself.
+    # The dashboards may read this and not the explanation next to it (grafana_user.py).
+    answer: Mapped[str | None] = mapped_column(
+        Text, Computed("coverage ->> 'answer'", persisted=True)
+    )
     fraud: Mapped[dict[str, object]] = mapped_column(JSONB)
     payout: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     problems: Mapped[list[object]] = mapped_column(JSONB)

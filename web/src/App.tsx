@@ -1,4 +1,4 @@
-// The whole app: sign in as a test user, then a list of claims and one claim page.
+// The whole app: sign in, then a list of claims and one claim page.
 // Navigation uses the URL hash (#/claims/<id>), so the browser's back button works
 // without a router library.
 import { useEffect, useState } from "react";
@@ -6,9 +6,12 @@ import { ClaimList } from "./components/ClaimList";
 import { ClaimPage } from "./components/ClaimPage";
 import { NewClaimForm } from "./components/NewClaimForm";
 import { SignIn } from "./components/SignIn";
-import { setToken } from "./api";
+import { api, setTokenSource } from "./api";
+import { accessToken, restoreSession, signIn, signOut } from "./auth";
 import type { User } from "./types";
-import { USERS } from "./users";
+import { ROLE_NAMES } from "./users";
+
+setTokenSource(accessToken);
 
 function useHash(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -20,28 +23,33 @@ function useHash(): string {
   return hash;
 }
 
+// Who is signed in: undefined while the app is still finding out, null for nobody.
+function useSession() {
+  const [user, setUser] = useState<User | null>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const open = async () => {
+      try {
+        const signedIn = await restoreSession(() => setUser(null));
+        // The API says who this is, not the browser: it reads and checks the same token.
+        setUser(signedIn ? await api.me() : null);
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : "the sign-in service does not answer";
+        setError(`Could not sign in: ${reason}`);
+        setUser(null);
+      }
+    };
+    void open();
+  }, []);
+  return { user, error };
+}
+
 export function App() {
-  const [user, setUser] = useState<User | null>(() => {
-    const name = sessionStorage.getItem("user");
-    const found = USERS.find((u) => u.name === name) ?? null;
-    setToken(found?.name ?? null);
-    return found;
-  });
+  const { user, error } = useSession();
   const hash = useHash();
 
-  const signIn = (next: User) => {
-    sessionStorage.setItem("user", next.name);
-    setToken(next.name);
-    setUser(next);
-    window.location.hash = "#/";
-  };
-  const signOut = () => {
-    sessionStorage.removeItem("user");
-    setToken(null);
-    setUser(null);
-  };
-
-  if (!user) return <SignIn onSignIn={signIn} />;
+  if (user === undefined) return <p className="signin">Loading...</p>;
+  if (user === null) return <SignIn error={error} onSignIn={signIn} onSignOut={signOut} />;
 
   const claimId = hash.match(/^#\/claims\/([0-9a-f-]{36})$/)?.[1];
   return (
@@ -51,9 +59,9 @@ export function App() {
           Claims
         </a>
         <span className="who">
-          {user.label}{" "}
-          <button type="button" className="link" onClick={signOut}>
-            Switch user
+          {user.full_name} ({ROLE_NAMES[user.role]}){" "}
+          <button type="button" className="link" onClick={() => void signOut()}>
+            Sign out
           </button>
         </span>
       </header>

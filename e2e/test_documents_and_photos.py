@@ -117,8 +117,8 @@ def test_staff_open_the_file_itself(sign_in: SignIn, samples: Path) -> None:
     )
     with ana.context.expect_page() as opened:
         ana.get_by_role("button", name="photo-800.jpg").click()
-    opened.value.wait_for_load_state()
-    assert opened.value.url.startswith("blob:")  # no token in the address
+    # The tab opens empty and shows the file when it has arrived. No token in the address.
+    opened.value.wait_for_url(lambda url: url.startswith("blob:"))
     expect(opened.value.locator("img")).to_be_visible()
 
 

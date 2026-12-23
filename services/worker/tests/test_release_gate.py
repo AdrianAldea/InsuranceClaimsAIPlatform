@@ -23,6 +23,7 @@ from claims_worker.llm import HashingEmbeddings
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.rules.cover_types import COVER_CLAUSE
 from claims_worker.rules.fraud import FraudModel
+from claims_worker.service_token import SignInError
 from claims_worker.settings import WorkerSettings
 from claims_worker.workflow.context import WorkflowContext
 
@@ -115,7 +116,8 @@ def context(model: PerfectModel, url: str) -> WorkflowContext:
         review_model=model,
         embeddings=embedder,
         embedding_model=embedder.model_id,
-        policy=InMemoryPolicyService(today=date(2026, 12, 21)),
+        # Refuses every question until the gate names the claim's customer, like the real one.
+        policy=InMemoryPolicyService(today=date(2026, 12, 21)).for_customer("nobody"),
         database_url=url,
         fraud_model=FraudModel.load(),
     )
@@ -192,6 +194,7 @@ def test_a_run_stops_when_the_model_server_is_gone(
 def test_a_slow_model_counts_against_the_claim() -> None:
     assert not gate._nobody_there(APITimeoutError(request=REQUEST))
     assert gate._nobody_there(ExceptionGroup("policy service", [OSError()]))
+    assert gate._nobody_there(SignInError("Keycloak gave the worker no token"))
 
 
 def replace_description(claim: EvalClaim, text: str) -> EvalClaim:

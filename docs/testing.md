@@ -1,17 +1,24 @@
 # How the platform is tested
 
-Five kinds of test, from fast and narrow to slow and wide. Each answers a different question.
+Six kinds of test, from fast and narrow to slow and wide. Each answers a different question.
 
 | Kind | Where | What is real | Question it answers | Time |
 | --- | --- | --- | --- | --- |
 | Unit | `services/*/tests`, `web/src/**/*.test.ts(x)`, `PolicyService.Tests` | One function, component or MCP tool | Is this rule right at its edges? | seconds |
 | API and workflow | `services/api/tests`, `services/worker/tests` | API, worker code, PostgreSQL. Scripted model, in-memory policy service | Do the steps, statuses and permissions work together? | 20 s |
 | Fraud model | `ml/tests` | The real saved model on invented claims | Do the checks catch a changed file or a worse model? | 15 s |
-| Contract | `test_policy_client_integration.py` | The Python MCP client and the .NET service | Do both sides still agree? | seconds |
-| End to end | `e2e/` | Everything in Docker, and a browser. Only the model's answers are fixed | Can a person really do it? | 2 min |
+| Contract | `test_policy_client_integration.py` | The Python MCP client, the .NET service and Keycloak | Do both sides still agree? | seconds |
+| End to end | `e2e/` | Everything in Docker, and a browser. Only the model's answers are fixed | Can a person really do it? | 3 min |
+| Smoke | `infra/kind/test_smoke.py` | Everything, on a new Kubernetes cluster | Does a new environment work after the install? ([Kubernetes](kubernetes.md#7-the-check-on-github)) | seconds, after the install |
 
 Test files are named after what they check. What several of them share is in `conftest.py`
 (fixtures, found by pytest on its own) and in `workflow_helpers.py` for the worker.
+
+**Signing in.** The API tests replace the check of the token
+(`services/api/tests/support/fake_sign_in.py`), so `as_user("ana")` needs no Keycloak. The check
+itself has its own tests with real signed tokens: a changed one, an old one, one from another
+place, one without a signature (`test_sign_in.py`, and `AccessTests.cs` for the policy service).
+The end-to-end tests use the real Keycloak and type the password on its page.
 
 How good a **model** is, is none of these. A test must give the same result every time; a model does
 not. Two gates measure models instead, and `eval_review` and `eval_documents` measure the reviewer and
@@ -61,10 +68,13 @@ again on 5,000 held-out invented claims and compares it with main's:
 ```mermaid
 flowchart LR
     pytest["pytest + Playwright"] -->|clicks| web["web (nginx + React)<br/>:3100"]
+    pytest -->|looks| grafana
     pytest -->|"PUT /mode<br/>ok, down, hang"| model
     pytest -->|"stops and starts containers"| platform
     subgraph platform["Compose project claims-e2e"]
         web --> api[API] --> db[(PostgreSQL)]
+        web --> keycloak[Keycloak]
+        grafana["Grafana<br/>:3101"] --> db
         worker[worker] --> db
         worker -->|MCP| policy[".NET policy service"]
         worker -->|"OpenAI API over HTTP"| model["model_server.py<br/>(instead of Ollama)"]
@@ -75,12 +85,15 @@ flowchart LR
 | File | What it does | In .NET terms |
 | --- | --- | --- |
 | `compose.e2e.yaml` | Changes to `compose.yaml` for tests: other ports, own database, scripted model | an `appsettings.Test.json` |
-| `stack.py` | Starts and stops the containers, calls the API, waits for a status | Testcontainers + a typed `HttpClient` |
+| `stack.py` | Starts and stops the containers, changes the test database | Testcontainers |
+| `platform_client.py` | Signs in and calls the API, waits for a status. The smoke test uses it too | a typed `HttpClient` |
 | `model_server.py` | Answers like Ollama, with an answer chosen by a phrase in the description | WireMock.Net |
 | `scan_server.py` | Answers like Docling, with the words of the two sample scans and their places | WireMock.Net |
 | `conftest.py` | The `stack` and `sign_in` fixtures | xUnit collection fixture |
-| `screen.py` | Steps several tests share (`open_quoted_clauses`, `confirm`) | page objects |
+| `screen.py` | Steps several tests share (`sign_in_on_keycloak`, `open_quoted_clauses`, `confirm`) | page objects |
 | `test_claim_journeys.py` | 8 whole claims: approve, reject, fraud specialist, team lead, a change above 5,000 EUR, stolen parts, cancelled policy, invented quote | |
+| `test_sign_in.py` | A link that survives the sign-in, a wrong password, signing out, and refused tokens | |
+| `test_dashboards.py` | The dashboard shows a finished claim, and all alert rules work | |
 | `test_when_things_break.py` | Model down and *Run again*, worker killed in the middle of a model call, everything restarted, API answering 502 | |
 | `test_documents_and_photos.py` | Ana's claim with scans and a photo up to the letter, a marked source, a file opened by staff, a photo that was used in another claim, orders to the software in a report and in a photo | |
 | `test_files_and_privacy.py` | Refused PDF, deleted draft, the 5 MB limit through nginx, what customers must not see | |
@@ -128,5 +141,4 @@ Bugs found while writing the tests, now fixed:
    404, and the browser tried again every few seconds. No data was sent (`routes/events.py`).
 
 The retrieval check then covered 5 of 20 test claims; since 23 December it covers all of them.
-Their expected results wait for Adrian's check. Radu Ilie, the customer with the cancelled policy, is
-not on the sign-in page, so his claim is made through the API in the tests.
+Their expected results wait for Adrian's check.

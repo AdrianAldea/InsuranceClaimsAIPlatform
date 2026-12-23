@@ -57,7 +57,7 @@ export function usePicture(load: () => Promise<Blob>, key: string) {
 //   page reload per half second.
 // * On a final status the API sends "end" and the stream is closed here; otherwise the
 //   browser would reconnect for ever and reload the page each time.
-// * The browser reconnects by itself after a lost connection, but gives up for good on an
+// * An EventSource reconnects by itself after a lost connection, but gives up for good on an
 //   error answer, such as nginx's 502 while the API restarts. Then this hook asks for the
 //   claim every 3 seconds and opens a new stream once the API answers; without it the page
 //   would look fine and never change again. A 404 (not your claim, or deleted) is final.
@@ -65,7 +65,7 @@ export function useClaimEvents(claimId: string, onChange: () => void) {
   const callback = useRef(onChange);
   callback.current = onChange;
   useEffect(() => {
-    let source: EventSource;
+    let source: ReturnType<typeof api.openEvents>;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,7 +78,7 @@ export function useClaimEvents(claimId: string, onChange: () => void) {
       }
     };
     const connect = () => {
-      source = new EventSource(api.eventsUrl(claimId));
+      source = api.openEvents(claimId);
       source.addEventListener("status", refresh);
       source.addEventListener("step", refresh);
       source.addEventListener("end", () => {
@@ -86,7 +86,7 @@ export function useClaimEvents(claimId: string, onChange: () => void) {
         refresh();
       });
       source.addEventListener("error", () => {
-        if (source.readyState === EventSource.CLOSED) retry = setTimeout(reopen, 3000);
+        if (source.readyState === source.CLOSED) retry = setTimeout(reopen, 3000);
       });
     };
     const reopen = async () => {

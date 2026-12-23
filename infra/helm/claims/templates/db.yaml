@@ -1,0 +1,38 @@
+# PostgreSQL with pgvector. A StatefulSet and not a Deployment: it has its own disk, and
+# Kubernetes never runs an old and a new copy on that disk at the same time.
+# In the cloud this would be a managed database, with backups.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  labels: {{- include "claims.labels" (dict "root" . "name" "db") | nindent 4 }}
+spec:
+  serviceName: db
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "db") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "db") | nindent 8 }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 999) | nindent 6 }}
+      containers:
+        - name: db
+          image: {{ .Values.images.postgres }}
+          ports: [{ name: main, containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_USER, value: claims }
+            - { name: POSTGRES_DB, value: claims }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            {{- include "claims.secretEnv" (dict "name" "POSTGRES_PASSWORD" "key" "db-password") | nindent 12 }}
+          readinessProbe:
+            exec: { command: [pg_isready, -U, claims, -d, claims, -h, "127.0.0.1"] }
+            periodSeconds: 3
+          resources: {{- toYaml .Values.resources.db | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: {{ .Values.storage.database }} } }

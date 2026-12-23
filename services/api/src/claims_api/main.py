@@ -10,14 +10,16 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from claims_api.db import SessionDep
-from claims_api.routes import claims, events, files, wordings, workflow
+from claims_api.routes import claims, events, files, me, wordings, workflow
 
 app = FastAPI(
     title="Insurance Claims AI Platform API",
     version="0.1.0",
     description="Claims API: claims, the workflow endpoints, audit log and live status.",
+    # The "Authorize" button on /docs signs in with Keycloak, as the web app does (PKCE).
+    swagger_ui_init_oauth={"clientId": "claims-dev", "usePkceWithAuthorizationCodeGrant": True},
 )
-for module in (claims, files, workflow, events, wordings):
+for module in (me, claims, files, workflow, events, wordings):
     app.include_router(module.router)
 
 

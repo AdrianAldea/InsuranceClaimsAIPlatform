@@ -1,0 +1,29 @@
+# Reads scanned documents. Off by default, because its image needs about 5 GB of disk:
+# "deploy.py --scans" switches it on, like "docker compose --profile scans".
+{{- if .Values.scans.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: docling
+  labels: {{- include "claims.labels" (dict "root" . "name" "docling") | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "docling") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "docling") | nindent 8 }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 1001 "gid" 0) | nindent 6 }}
+      containers:
+        - name: docling
+          image: {{ .Values.images.docling }}
+          ports: [{ name: main, containerPort: 5001 }]
+          env:
+            - { name: HF_HUB_OFFLINE, value: "1" } # its models are in the image
+            - { name: DOCLING_SERVE_MAX_SYNC_WAIT, value: "300" } # seconds for one document
+          # The first start loads the models, which takes a while.
+          startupProbe: { httpGet: { path: /health, port: main }, periodSeconds: 5, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /health, port: main }, timeoutSeconds: 5 }
+          resources: {{- toYaml .Values.resources.docling | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}
+{{- end }}
