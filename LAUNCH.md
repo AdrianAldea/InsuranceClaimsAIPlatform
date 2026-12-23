@@ -144,8 +144,8 @@ uv run python data/samples/get_photos.py
 4. Try a photo that does not fit: `photos/front-damage.jpg`. *Open points* then says that no
    photo shows damage to the rear bumper. Together with a report weeks after the incident, that
    sends the claim to Radu, the fraud specialist, first.
-5. `photos/ana-rear-bumper-with-note.jpg` has a note that gives orders to the software; that is an
-   open point too.
+5. `photos/ana-rear-bumper-with-note.jpg` has a note that gives orders to the software. *Open
+   points* shows the note, and the app does not use what the model says about this photo.
 
 Use each photo in one claim only. The app recognises a photo from another claim, also a smaller
 copy, and then Radu looks first. That can also happen with the photo with the note: it is made
@@ -554,6 +554,6 @@ minute or two, unless you stopped it before. `docker compose ps` shows what is r
 | *Open points* says "Not reviewed by the model: it gave no answer within the time limit", or claims stop with `APITimeoutError` | The model is slow, usually because it runs without a GPU. Set `LLM_TIMEOUT_SECONDS=300` in `.env` and run `docker compose up -d worker` |
 | The worker restarts in a loop with `LLM_PROVIDER=fake` | A `.env` file next to `compose.yaml` sets it, and Docker Compose reads that file too. Set `LLM_PROVIDER=ollama` there (the current `.env.example` does) |
 | The error on a claim says that the scan reader (Docling) is not running | Start it with `docker compose --profile scans up -d` and press **Run again** |
-| *Open points* says that photos were not described | Is the vision model there? `ollama list` must show `qwen3-vl:8b-instruct` |
+| *Open points* says that a photo was not described | The reason stands behind it. When the model did not answer: `ollama list` must show `qwen3-vl:8b-instruct` |
 | Docker says "no space left on device" | `docker system df` shows what uses the space. `docker image prune` removes old images of this project; the scan reader alone needs about 5 GB |
 | A PDF upload fails with *413* | Rebuild the web image: `docker compose up -d --build web` (nginx now accepts up to 6 MB) |
