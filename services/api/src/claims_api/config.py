@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     # postgresql+psycopg:// tells SQLAlchemy to use the psycopg 3 driver.
     database_url: str = "postgresql+psycopg://claims:claims@localhost:5432/claims"
+    # Uploaded files. In Docker this is a volume that the worker shares.
+    files_dir: str = ".files"
 
     # Sign-in (Keycloak). The issuer is the address people's browsers use, and it is written
     # inside every token. The API itself reads the public keys from Keycloak directly: inside

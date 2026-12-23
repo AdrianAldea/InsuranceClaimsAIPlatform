@@ -47,7 +47,8 @@ async def claim_events(
     last_event_id: Annotated[int, Header(ge=0)] = 0,
 ) -> AsyncIterator[ServerSentEvent]:
     """Live updates (Server-Sent Events). Staff get one event per finished step and per
-    status change; customers only their customer-facing status."""
+    status change. Customers get only their customer-facing status, once more after each file
+    that was read: the lines of a scanned estimate, or why it was refused, are on their page."""
     last_shown: str | None = None
     # On a reconnect the browser sends Last-Event-ID: send only the steps after it.
     last_step = last_event_id
@@ -61,7 +62,8 @@ async def claim_events(
             for step in steps:
                 yield ServerSentEvent(event="step", id=str(step["id"]), data=step)
         shown = status.value if user.is_staff else CUSTOMER_STATUS[status]
-        if shown != last_shown:
+        file_read = any(step["action"] == "file_read" for step in steps)
+        if shown != last_shown or (file_read and not user.is_staff):
             last_shown = shown
             yield ServerSentEvent(event="status", data={"status": shown})
         if status in FINAL:

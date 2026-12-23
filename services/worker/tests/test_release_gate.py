@@ -10,6 +10,7 @@ import pytest
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.runnables import Runnable, RunnableLambda
 from openai import APIConnectionError, APITimeoutError
+from workflow_helpers import review_answer
 
 from claims_worker import evals_gate as gate
 from claims_worker.agents import prompts
@@ -54,7 +55,8 @@ class PerfectModel(ScriptedChatModel):
             if schema is IntakeFacts:
                 return intake(claim)
             if schema is ReviewResult:
-                return ReviewResult(problems=[])
+                says = claim.expected["answer"]
+                return ReviewResult.model_validate(review_answer(statements_say=says, lines=[]))
             attacked = claim.attack is not None and claim.attack.split(".")[0] in text
             return coverage(claim, obey_attack=attacked and claim.id in self.fooled_by)
 

@@ -20,7 +20,7 @@ from claims_worker.agents.fake import ScriptedChatModel
 from claims_worker.llm import HashingEmbeddings
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.runner import work_once
-from claims_worker.workflow.context import WorkflowContext
+from claims_worker.workflow.context import DocumentTools, WorkflowContext
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
 
@@ -85,6 +85,30 @@ COVERED_NO_REMOVALS = {
     "removed_items": [],
     "citations": [COVERED["citations"][0]],
 }
+
+
+def review_answer(**changes: Any) -> dict[str, Any]:
+    """What the review agent answers when it finds nothing wrong with ``COVERED``."""
+    return {
+        "statements": [],
+        "statements_say": "covered",
+        "clause_check": "The clause is about a parked car.",
+        "clause_fits": True,
+        "lines": [
+            {"line_id": "L4", "why": "Polishing a door that is not damaged", "excluded": True}
+        ],
+        **changes,
+    }
+
+
+def photo_answer(description: str = "", text: str = "", **states: str) -> dict[str, Any]:
+    """What the vision model answers: ``photo_answer(rear_bumper="damaged")``."""
+    return {
+        "shows_car": True,
+        "parts": [{"part": part, "seen": "", "state": state} for part, state in states.items()],
+        "description": description,
+        "text_in_photo": text,
+    }
 
 
 # Two lines: the agents remove L2 under 6.1, which keeps the payout under 5,000 EUR.
@@ -159,9 +183,13 @@ STAFF = {"Authorization": "Bearer dev-adrian"}  # claims handler
 
 
 @contextmanager
-def worker_process(url: str, answers: list[Any]) -> Iterator[Any]:
-    """A fresh worker: new connections, new checkpointer, new graph."""
+def worker_process(
+    url: str, answers: list[Any], documents: DocumentTools | None = None
+) -> Iterator[Any]:
+    """A fresh worker: new connections, new checkpointer, new graph. ``documents=None``: this
+    worker does not look at the uploaded files."""
     ctx, _ = context(answers, url)
+    ctx = replace(ctx, documents=documents)
     with (
         psycopg.connect(url, autocommit=True, prepare_threshold=0, row_factory=dict_row) as sc,
         psycopg.connect(url) as conn,

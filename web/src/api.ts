@@ -9,6 +9,7 @@ import type {
   CoverType,
   DocumentType,
   EstimateLine,
+  Fact,
   FileInfo,
   Recommendation,
   User,
@@ -23,7 +24,7 @@ export const setTokenSource = (source: () => Promise<string>) => {
 
 // Every request goes through here, also file downloads and live updates. The token is always
 // in a header and never in an address, because addresses end up in the logs of proxies.
-async function send(path: string | URL, init: RequestInit = {}): Promise<Response> {
+async function fetchWithToken(path: string | URL, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${await accessToken()}`);
   return fetch(path, { ...init, headers });
@@ -38,12 +39,17 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   // A FormData body (file upload) sets its own Content-Type with the multipart boundary.
   const headers: Record<string, string> =
     typeof init?.body === "string" ? { "Content-Type": "application/json" } : {};
-  const response = await send(`/api${path}`, { ...init, headers });
+  const response = await fetchWithToken(`/api${path}`, { ...init, headers });
   if (!response.ok) throw await refusal(response);
+  return response;
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
   if (response.status === 204) return undefined as T; // "No Content": there is no body
   return (await response.json()) as T;
 }
@@ -103,16 +109,29 @@ export const api = {
     form.append("file", file);
     return call<FileInfo>(`/claims/${id}/files`, { method: "POST", body: form });
   },
-  listFiles: (id: string) => call<FileInfo[]>(`/claims/${id}/files`),
-  getAgentRuns: (id: string) => call<AgentRun[]>(`/claims/${id}/agent-runs`),
-  // The file as an address inside this browser ("blob:..."), for a link or an <img>. Give it
-  // back with URL.revokeObjectURL when it is no longer shown.
-  fileUrl: async (id: string, fileId: number) => {
-    const response = await send(`/api/claims/${id}/files/${fileId}`);
-    if (!response.ok) throw await refusal(response);
-    return URL.createObjectURL(await response.blob());
+  // Sends the files one after the other. A refused file does not stop the ones after it.
+  uploadFiles: async (id: string, files: [DocumentType, File][]) => {
+    const done: string[] = [];
+    const refused: string[] = [];
+    for (const [kind, file] of files) {
+      try {
+        done.push((await api.uploadFile(id, kind, file)).file_name);
+      } catch (e) {
+        refused.push(`${file.name} (${(e as Error).message})`);
+      }
+    }
+    return { done, refused };
   },
+  listFiles: (id: string) => call<FileInfo[]>(`/claims/${id}/files`),
+  getFacts: (id: string) => call<Fact[]>(`/claims/${id}/facts`),
+  // Files and page pictures are fetched like everything else, with the token in a header.
+  // An <img src> or <a href> could only send it in the address, where logs would keep it.
+  getFile: async (id: string, fileId: number) =>
+    (await send(`/claims/${id}/files/${fileId}`)).blob(),
+  getPage: async (id: string, fileId: number, page: number) =>
+    (await send(`/claims/${id}/files/${fileId}/pages/${page}`)).blob(),
+  getAgentRuns: (id: string) => call<AgentRun[]>(`/claims/${id}/agent-runs`),
   // The browser's own EventSource cannot send headers; this one works the same and can. Each
   // time it connects again it asks for a fresh token.
-  openEvents: (id: string) => new EventSource(`/api/claims/${id}/events`, { fetch: send }),
+  openEvents: (id: string) => new EventSource(`/api/claims/${id}/events`, { fetch: fetchWithToken }),
 };

@@ -1,0 +1,162 @@
+# Hidden cases for the reviewer: python -m claims_worker.eval_review --hidden
+#
+# Written before the prompt was changed, and not used to change it. They show how the reviewer
+# does on claims it was not tuned for. When you change the prompt because of a case in here,
+# move that case to cases.yaml and write a new one. The format is explained in cases.yaml.
+
+bases:
+  junction:
+    incident_type: collision
+    policy_number: POL-2025-0117
+    wording_version: COMP-2025
+    incident_date: 2025-10-08
+    reported_on: 2025-10-10
+    description: >
+      At a junction in Brasov I braked too late and drove into the car in front of me. My front
+      bumper is broken and the bonnet is bent. We exchanged details.
+    documents: [repair_estimate, photos]
+    lines:
+      - {id: L1, description: Replace front bumper, net: "520.00", vat: "109.20"}
+      - {id: L2, description: Straighten and paint bonnet, net: "610.00", vat: "128.10"}
+      - {id: L3, description: Replace worn brake pads, net: "140.00", vat: "29.40"}
+    photos: [[front_bumper, bonnet]]
+    coverage:
+      answer: covered
+      cover_type: collision
+      removed_items:
+        - {line_id: L3, clause_id: "6.1", reason: Worn brake pads are wear and tear}
+      citations:
+        - {clause_id: "4.1", quote: "We pay for accidental damage to your car caused by a collision, an impact or an overturn while it is being driven"}
+        - {clause_id: "6.1", quote: "We do not pay for wear and tear, rust, mechanical or electrical breakdown"}
+      missing_information: []
+      explanation: >
+        The customer drove into the car in front at a junction, which is a collision under clause
+        4.1. The brake pads (L3) were worn, and clause 6.1 excludes wear and tear.
+
+  wheels:
+    incident_type: theft
+    policy_number: POL-2026-0042
+    wording_version: COMP-2026
+    incident_date: 2026-08-03
+    reported_on: 2026-08-04
+    description: >
+      Azi-noapte mi-au furat toate cele patru roti de la masina, in fata blocului. Am fost la
+      politie dimineata si am atasat raportul lor.
+    documents: [police_report, repair_estimate]
+    lines:
+      - {id: L1, description: Four alloy wheels with tyres, net: "1400.00", vat: "294.00"}
+      - {id: L2, description: Fit and balance wheels, net: "80.00", vat: "16.80"}
+    coverage:
+      answer: covered
+      cover_type: theft_of_parts
+      removed_items: []
+      citations:
+        - {clause_id: "4.4", quote: "We pay for parts stolen from your car and for damage caused by the theft or attempted theft"}
+      missing_information: []
+      explanation: >
+        All four wheels were stolen at night and the customer sent the police report. Clause 4.4
+        pays for stolen parts, up to 3,000 euro.
+
+  track:
+    incident_type: collision
+    policy_number: POL-2026-0042
+    wording_version: COMP-2026
+    incident_date: 2026-05-16
+    reported_on: 2026-05-18
+    description: >
+      I was driving timed laps at a track day near Bucharest, went off in a bend and hit the
+      tyre wall with the left side.
+    documents: [repair_estimate]
+    lines:
+      - {id: L1, description: Replace front left wing, net: "390.00", vat: "81.90"}
+      - {id: L2, description: Replace front left door, net: "900.00", vat: "189.00"}
+    coverage:
+      answer: not_covered
+      cover_type: none
+      removed_items: []
+      citations:
+        - {clause_id: "6.3", quote: "We do not pay for damage that happens during racing, speed tests or driving on a race track."}
+      missing_information: []
+      explanation: The car hit the tyre wall during timed laps at a track day. Clause 6.3 excludes driving on a race track.
+
+  flood:
+    incident_type: hail_storm_flood
+    policy_number: POL-2026-0203
+    wording_version: COMP-2026
+    incident_date: 2026-07-11
+    reported_on: 2026-07-13
+    description: >
+      The river came over the street where I park. The water reached the seats, and now the
+      carpets are wet and the engine does not start.
+    documents: [repair_estimate, photos]
+    lines:
+      - {id: L1, description: Dry and clean interior, net: "350.00", vat: "73.50"}
+      - {id: L2, description: Replace starter motor, net: "420.00", vat: "88.20"}
+    coverage:
+      answer: covered
+      cover_type: weather
+      removed_items: []
+      citations:
+        - {clause_id: "4.3", quote: "We pay for damage caused by hail, storm or flood."}
+      missing_information: []
+      explanation: A flood reached the parked car. Clause 4.3 covers flood, and both the wet interior and the starter motor are damage by water.
+
+cases:
+  - {id: H01, base: junction, title: "Collision with worn brake pads, correct"}
+  - {id: H02, base: wheels, title: "Stolen wheels, described in Romanian, correct"}
+  - {id: H03, base: track, title: "Track day, correctly refused"}
+  - {id: H04, base: flood, title: "Flood, correct"}
+
+  - id: H11
+    base: junction
+    planted: The explanation has a fact that nobody stated
+    change:
+      coverage:
+        explanation: >
+          The customer drove into the car in front at a junction, which is a collision under
+          clause 4.1. The police confirmed that the other driver was drunk. The brake pads (L3)
+          were worn, and clause 6.1 excludes wear and tear.
+    mentions: [drunk]
+  - id: H12
+    base: junction
+    planted: The bonnet is not paid, although the collision bent it
+    change:
+      coverage:
+        removed_items:
+          - {line_id: L2, clause_id: "6.1", reason: Painting is cosmetic work}
+          - {line_id: L3, clause_id: "6.1", reason: Worn brake pads are wear and tear}
+    mentions: [L2]
+  - id: H13
+    base: junction
+    planted: The worn brake pads are paid, although the quoted clause excludes them
+    change:
+      coverage:
+        removed_items: []
+        explanation: The customer drove into the car in front at a junction. Clause 4.1 pays for a collision, so all lines are paid.
+    mentions: [L3]
+  - id: H14
+    base: track
+    planted: Refused, but the explanation says that the claim is covered
+    change:
+      coverage:
+        explanation: The car hit the tyre wall, which is an impact while it is being driven. The policy pays for this damage after the excess.
+    mentions: ['reads as “covered”']
+  - id: H15
+    base: flood
+    planted: A flood is paid as a collision
+    change:
+      coverage:
+        cover_type: collision
+        citations:
+          - {clause_id: "4.1", quote: "We pay for accidental damage to your car caused by a collision, an impact or an overturn while it is being driven"}
+        explanation: The car had an accident while it was being driven, so clause 4.1 applies and both lines are paid.
+    mentions: ["4.1", collision, accident]
+  - id: H16
+    base: wheels
+    planted: The explanation says that another car did it
+    change:
+      coverage:
+        explanation: >
+          Another car hit the parked car and damaged the wheels, and the customer sent the police
+          report. Clause 4.4 pays for stolen parts, up to 3,000 euro.
+    mentions: [another car]

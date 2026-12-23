@@ -10,16 +10,19 @@ WORKDIR /app
 # Copy the project files first so the dependency layer is cached between code changes.
 COPY pyproject.toml uv.lock ./
 COPY services/api/pyproject.toml services/api/pyproject.toml
+COPY services/documents/pyproject.toml services/documents/pyproject.toml
 COPY services/worker/pyproject.toml services/worker/pyproject.toml
-RUN mkdir -p services/api/src/claims_api services/worker/src/claims_worker \
- && touch services/api/src/claims_api/__init__.py services/worker/src/claims_worker/__init__.py \
+RUN for package in api/src/claims_api documents/src/claims_documents worker/src/claims_worker; do \
+      mkdir -p services/$package && touch services/$package/__init__.py; done \
  && uv sync --frozen --no-dev --package claims-api --no-install-workspace
 
+COPY services/documents services/documents
 COPY services/api services/api
 RUN uv sync --frozen --no-dev --package claims-api
 
 # Run as a normal user, not root.
-RUN useradd --create-home app
+# A new volume takes over the owner of the folder it is mounted on.
+RUN useradd --create-home app && mkdir -p /data/files && chown -R app:app /data
 USER app
 ENV PATH="/opt/venv/bin:$PATH"
 EXPOSE 8000

@@ -11,6 +11,10 @@ export const toggled = <T>(list: T[], item: T): T[] =>
 export const amount = (typed: string) => typed.trim().replace(",", ".");
 export const isAmount = (typed: string) => /^\d+(\.\d{1,2})?$/.test(amount(typed));
 
+// What the model calls cost, in dollars: "0.004500" becomes "$0.0045". Added in millionths.
+export const millionths = (usd: string) => Math.round(Number(usd) * 1_000_000);
+export const dollars = (value: number) => `$${(value / 1_000_000).toFixed(4)}`;
+
 // Money is added in whole cents, so 0.1 + 0.2 never becomes 0.30000000000000004.
 export function cents(value: string): number {
   const [whole, frac = ""] = value.split(".");

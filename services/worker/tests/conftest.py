@@ -7,6 +7,7 @@ such tests never see each other's data (like a TransactionScope that is never co
 """
 
 import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -27,6 +28,8 @@ REPO = Path(__file__).resolve().parents[3]
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://claims:claims@localhost:5432/claims_test"
 )
+# The API and the worker share one folder, as they share a volume in Docker.
+os.environ.setdefault("FILES_DIR", tempfile.mkdtemp(prefix="claims-files-"))
 PSYCOPG_TEST_URL = TEST_DATABASE_URL.replace("postgresql+psycopg://", "postgresql://", 1)
 
 

@@ -96,7 +96,6 @@ def install(images: dict[str, str], scripted_model: bool, scans: bool) -> None:
         # GUARD_MODEL empty: no download, only the fixed phrases for hidden instructions.
         settings += [
             "--set=worker.OLLAMA_BASE_URL=http://model:11434/v1",
-            "--set=worker.DOCLING_URL=http://scans:5001",
             "--set=worker.GUARD_MODEL=",
         ]
     if scans:
@@ -112,8 +111,9 @@ def install(images: dict[str, str], scripted_model: bool, scans: bool) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="The claims platform on a local kind cluster")
-    parser.add_argument("--scripted-model", action="store_true", help="fixed answers, no Ollama")
-    parser.add_argument("--scans", action="store_true", help="also read scanned documents (5 GB)")
+    readers = parser.add_mutually_exclusive_group()  # both bring something named "docling"
+    readers.add_argument("--scripted-model", action="store_true", help="fixed answers, no Ollama")
+    readers.add_argument("--scans", action="store_true", help="also read scanned documents (5 GB)")
     parser.add_argument("--delete", action="store_true", help="remove the cluster and its data")
     options = parser.parse_args()
     check_tools()

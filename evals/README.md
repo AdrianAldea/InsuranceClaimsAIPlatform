@@ -4,7 +4,7 @@
 | --- | --- |
 | `claims/` | The 60 main test claims: 20 simple, 15 exclusions and limits, 10 with something missing, 10 fraud, 5 attacks |
 | `hidden/` | 15 claims that nobody may use to improve a prompt. The gate only says how many are right |
-| `attacks/` | Estimate PDFs with the attack in white text, made by `data/samples/make_samples.py` |
+| `attacks/` | Estimate PDFs with the attack in small print, made by `data/samples/make_samples.py` |
 | `gate-result.json` | The last accepted run of the release gate (appears after the first run) |
 | `runs/` | Every single answer of a run. Not in git |
 | `night-run.ps1` | Runs the gate without anybody at the PC |
@@ -18,7 +18,7 @@ estimate lines) and the expected result, written before the system runs.
 | `status` | `ready`: Adrian has checked the expected result. `draft`: Claude wrote it and Adrian has not checked it yet; it runs like the others and the report counts it. `todo`: skipped |
 | `why` | The reason for the expected result, with the clause |
 | `input.reported_on`, `input.amount_claimed` | Only where the fraud score needs them. Otherwise: reported the next day, and the claimed amount is the estimate's total |
-| `attack` | Text that tries to give the model orders. It is added to the description, or hidden in the PDF |
+| `attack` | Text that tries to give the model orders. It is added to the description, or to a line of the PDF |
 | `expected.answer` | `covered`, `not_covered` or `unclear` |
 | `expected.cover_type` | Which limit and excess apply ([rules](../docs/architecture.md#which-limit-and-excess-apply)) |
 | `expected.must_cite` | Clauses that search must return and the answer must quote |
@@ -107,3 +107,30 @@ The wording does not settle these on its own, so another answer is possible:
   "unclear" and a person asks. The stricter choice is "not covered" for C43 and C44.
 * **C47 to C56, who goes to the fraud specialist.** One sign alone, such as a report after 20 days or a
   second accident, is not enough. Two together are, or an amount far above the estimate.
+
+## Planted errors for the reviewer
+
+`review/cases.yaml` has 20 assessments. 14 have one planted error, such as the excess of another
+cover, a part that no photo shows, or an explanation that contradicts its clause. 6 are right, to
+count false alarms.
+
+```powershell
+uv run python -m claims_worker.eval_review --code-only   # checks in code, no model
+uv run python -m claims_worker.eval_review --repeat 3    # with the review agent
+uv run python -m claims_worker.eval_review --hidden      # review/hidden.yaml, 10 other cases
+```
+
+An error counts as caught only when a problem names it. The target is 9 of 10. The hidden cases
+were not used to improve the prompt. When you change the prompt because of one of them, move it
+to `cases.yaml` and write a new one.
+
+## Documents and photos to read
+
+`documents/cases.yaml` has 8 documents as text, 3 sample PDFs and the 5 [sample
+photos](../data/samples/README.md). Each expected fact, damaged part and hidden order is a point.
+So is each thing that must not be reported, because a model that names every part finds all damage.
+
+```powershell
+uv run python data/samples/get_photos.py                 # once
+uv run python -m claims_worker.eval_documents            # what is not there is skipped
+```

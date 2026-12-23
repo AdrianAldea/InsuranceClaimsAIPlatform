@@ -44,14 +44,20 @@ import psycopg
 from langgraph.checkpoint.memory import InMemorySaver
 from openai import APIConnectionError, APITimeoutError
 
+from claims_documents.estimate import parse_estimate
+from claims_documents.pdf import read_pdf
 from claims_worker import pipeline
 from claims_worker.agents import coverage as coverage_agent
+from claims_worker.agents import documents as document_agent
 from claims_worker.agents import intake as intake_agent
+from claims_worker.agents import photos as photo_agent
 from claims_worker.agents import prompts
 from claims_worker.agents import query as query_agent
 from claims_worker.agents import review as review_agent
 from claims_worker.agents.coverage import CoverageAssessment, CoverageResult
+from claims_worker.agents.documents import DocumentFacts
 from claims_worker.agents.intake import IntakeFacts
+from claims_worker.agents.photos import PhotoAnswer
 from claims_worker.agents.prompts import load_prompt
 from claims_worker.agents.query import SearchQuery
 from claims_worker.agents.review import ReviewResult
@@ -125,6 +131,9 @@ def verdict(measure: Measure, value: float | None, best: float | None) -> Verdic
 # --- the fingerprint ----------------------------------------------------------------------
 
 
+PROMPTS = ("intake", "coverage", "review", "query", "documents", "photos")
+
+
 def fingerprint(settings: WorkerSettings) -> dict[str, str]:
     """One short hash for each thing that decides what the model is asked and what it sees.
     Separate hashes, so that CI can say what changed.
@@ -133,7 +142,15 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
     check them, and a new sentence in a letter should not cost a night on the PC.
     """
     schemas = [
-        m.model_json_schema() for m in (IntakeFacts, CoverageResult, ReviewResult, SearchQuery)
+        m.model_json_schema()
+        for m in (
+            IntakeFacts,
+            CoverageResult,
+            ReviewResult,
+            SearchQuery,
+            DocumentFacts,
+            PhotoAnswer,
+        )
     ]
     # The three rules files are here because the agents' messages and checks use them.
     agents = (
@@ -142,17 +159,20 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
         coverage_agent,
         review_agent,
         query_agent,
+        document_agent,
+        photo_agent,
         cover_types,
         notice,
         territory,
     )
     return {
-        "prompts": _hash(*(load_prompt(n).text for n in ("intake", "coverage", "review", "query"))),
+        "prompts": _hash(*(load_prompt(name).text for name in PROMPTS)),
         "answer formats": _hash(json.dumps(schemas, sort_keys=True)),
         "agents": _hash(
             *(_code(module) for module in agents),
             _code(get_chat_model),  # temperature and the other call options
-            f"{settings.llm_max_output_tokens} tokens",
+            f"{settings.llm_max_output_tokens} tokens, review {settings.review_max_output_tokens}, "
+            f"photos {settings.photo_max_output_tokens}",
         ),
         "search": _hash(
             _code(search),
@@ -380,15 +400,11 @@ def tasks(main: list[EvalClaim], hidden: list[EvalClaim], runs: int) -> list[Tas
 
 
 def pdf_lines(claim_id: str) -> list[EstimateLine]:
-    """The estimate as the API reads it from a PDF with the attack in white text. The file is
-    made by data/samples/make_samples.py."""
-    from claims_api.documents import parse_estimate, read_pdf  # only in the workspace
-
+    """The estimate as the API reads it from a PDF with the attack in small print. The file
+    is made by data/samples/make_samples.py."""
     [file] = ATTACK_DIR.glob(f"{claim_id}-*.pdf")
-    return [
-        EstimateLine(line.line_id, line.description, line.net, line.vat)
-        for line in parse_estimate(read_pdf(file.read_bytes()).text)
-    ]
+    read = [row.line for row in parse_estimate(read_pdf(file.read_bytes()).rows)]
+    return [EstimateLine(line.line_id, line.description, line.net, line.vat) for line in read]
 
 
 def run_all(

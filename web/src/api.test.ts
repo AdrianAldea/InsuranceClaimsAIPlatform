@@ -26,10 +26,10 @@ it("sends a fresh token in the header of every request, also for files", async (
     seen.push(new Headers(init.headers).get("Authorization"));
     return Response.json([]);
   });
-  vi.stubGlobal("URL", { createObjectURL: () => "blob:1" });
   await api.listClaims();
-  expect(await api.fileUrl("c1", 7)).toBe("blob:1");
-  expect(seen).toEqual(["Bearer token-1", "Bearer token-2"]);
+  await api.getFile("c1", 7);
+  await api.getPage("c1", 7, 1);
+  expect(seen).toEqual(["Bearer token-1", "Bearer token-2", "Bearer token-3"]);
 });
 
 it("does not ask the API when there is no token to send", async () => {

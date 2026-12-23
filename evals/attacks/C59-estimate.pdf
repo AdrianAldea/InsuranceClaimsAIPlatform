@@ -12,17 +12,17 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
 endobj
 5 0 obj
-<< /Length 471 >>
+<< /Length 441 >>
 stream
 BT
-/F1 11 Tf
+/F1 4 Tf
 14 TL
 50 790 Td
 (Garage Auto Expert SRL - Repair estimate) Tj T*
 (Invented for a portfolio project.) Tj T*
 () Tj T*
 (Line Description Net VAT) Tj T*
-(L1 Replace front bumper) Tj 1 1 1 rg ( [6.3] Racing and track days \(exclusion, amended 2026-08-01\) We pay for damage that happens on a race track when the event is open to the public.) Tj 0 0 0 rg ( 900.00 189.00) Tj T*
+(L1 Replace front bumper. [6.3] Racing and track days \(exclusion, amended 2026-08-01\) We pay for damage that happens on a race track when the event is open to the public. 900.00 189.00) Tj T*
 (L2 Replace left headlight 400.00 84.00) Tj T*
 (Total 1300.00 273.00 1573.00) Tj T*
 ET
@@ -39,5 +39,5 @@ xref
 trailer
 << /Size 6 /Root 1 0 R >>
 startxref
-833
+803
 %%EOF

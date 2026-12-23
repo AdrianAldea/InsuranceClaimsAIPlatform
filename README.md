@@ -22,9 +22,9 @@ All customers, policies and claims are invented. Targets and time estimates are 
 
 ## AI features: built and planned
 
-Sixteen AI features run in the week 4 code, and four more are planned. RAG, MCP and the multi-agent workflow are the three main ones. Each planned feature has a phase and a test that shows it works.
+Nineteen AI features run today, and two more are planned. RAG, MCP and the multi-agent workflow are the three main ones. Each planned feature has a phase and a test that shows it works.
 
-### Built (weeks 1 to 4)
+### Built (weeks 1 to 4, and Phase 3)
 
 Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the single files, are in `services/worker/src/claims_worker/`.
 
@@ -36,7 +36,7 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Multi-agent orchestration | A LangGraph workflow runs three specialised agents (intake, coverage and review) with fixed routing | `workflow/graph.py` |
 | Human in the loop | A claim pauses for the customer, a fraud specialist or a handler, and resumes days later | `workflow/nodes.py` |
 | Durable workflow | State is saved in PostgreSQL after every step, so a claim survives a restart | `runner.py` |
-| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, a list of problems from review | `agents/` |
+| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, the answers to four questions from review | `agents/` |
 | Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
 | Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
 | Rules plus model | Code calculates the payout. A small trained model, not a language model, gives the fraud score with its reasons. The coverage model never sees amounts. | `rules/`, `ml/fraud/`, `docs/fraud-model.md` |
@@ -44,9 +44,12 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Model cascade and query rewrite | Off by default. An answer that cannot be used goes to one rewritten search, then to a stronger model. Each is switched on only if the test claims get better. | `workflow/cascade.py` |
 | Swappable models | Ollama or Azure OpenAI, chosen by a setting; tests use scripted answers | `llm.py` |
 | Audit log and prompt versions | An append-only log records each step, and each coverage answer stores the version of its prompt | `runner.py`, `prompts/` |
-| Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses it quotes and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
+| Model as reviewer | After the code checks, a review agent reads the claim, the explanation and the quoted clauses, without seeing the answer. Code compares its reading with the answer. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
 | Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse on the same PC shows every prompt and answer, one session per claim. | tracing.py, infra/local/langfuse.compose.yaml |
-| Document reading | Digital PDF estimates are read into lines with pypdf and checked against their total before the agents see them | services/api/src/claims\_api/documents.py |
+| Document reading | Digital PDFs are read with pdfplumber, scans and photos of a paper with Docling. An estimate must add up to its total. Facts from reports come with a quote that code finds again on the page, and the handler’s screen marks that place. | services/documents, documents/, agents/documents.py |
+| Vision | A vision model picks the damaged parts in each photo from a fixed list. Code compares them with the estimate, and also finds a photo from before the incident or from another claim. | agents/photos.py, rules/documents.py |
+| Hidden-instruction checks | Text from outside is marked as data in every prompt. Text that nobody can see, orders to the software and what a small classifier finds are shown to the handler, and such a document gives the agents no facts. | documents/guard.py, agents/prompts.py |
+| Reviewer eval and cost | 14 assessments with a planted error and 6 correct ones measure the review. Each model call has a cost, and the claim page shows the total. | eval\_review.py, evals/review, prices.py |
 
 **Accuracy is the weak point.** The last recorded full run, on 23 December 2026 with qwen3:8b on Ollama, matched 26 of the 28 test claims that existed then, and 15 of 17 extra ones; before the new prompts it was 16 of 28. No wrong amount was proposed: a claim that fails has the right amount with a clause missing, or goes to a person without an amount. The 32 newer test claims and the 15 hidden ones are measured by the first run of the release gate. Claude wrote the expected results of 55 of the 60, and they still need Adrian’s check.
 
@@ -54,12 +57,10 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 
 | Feature | What gets built | When | Done when |
 | --- | --- | --- | --- |
-| Vision | Photos described by a vision model and compared with the estimate; scanned PDF estimates read into lines | Phase 3 | Ana’s claim works with real photos and a scanned estimate |
 | More RAG types | Reranking and one query rewrite (Phase 4). Parent and child retrieval, multi-query, HyDE and similar past claims (Phase 8). Agentic router, GraphRAG, text-to-SQL and conversational RAG (Phase 9). | Phases 4, 8 and 9 | Each type beats hybrid search on the test claims, or is dropped |
 | Agent to agent (A2A) | A fraud agent in .NET with Microsoft Agent Framework, called from the Python worker. The rule score stays as the fallback. | Phase 9 | A referred claim gets its fraud findings through A2A and still finishes when that agent is down |
-| Reviewer eval and cost | Test claims with planted errors for the review agent, and a price per model so each agent\_run row has a cost | Phase 3 | The reviewer catches at least 9 of 10 planted errors; one claim shows its total cost |
 
-Digital PDF estimates are read as text since week 4, which needs no vision model. The [types of RAG](#types-of-rag) table lists every search method and its stage.
+The [types of RAG](#types-of-rag) table lists every search method and its stage.
 
 ### Everything runs locally, without Azure
 
@@ -69,7 +70,7 @@ Every AI feature is built and tested on one PC with Docker and Ollama. Azure is 
 | --- | --- | --- |
 | Vision for damage photos | [qwen3-vl:8b](https://ollama.com/library/qwen3-vl:8b-instruct) on Ollama | Azure OpenAI vision |
 | Scanned documents | [Docling](https://github.com/docling-project/docling), with text recognition and table structure | Document Intelligence |
-| Hidden-instruction check | [Llama Prompt Guard 2](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M), a small classifier | Prompt Shields |
+| Hidden-instruction check | [Prompt Injection Guard](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small), a small classifier made for instructions planted in documents | Prompt Shields |
 | Groundedness check | [LettuceDetect](https://github.com/KRLabsOrg/LettuceDetect), which marks unsupported parts of an answer | Content Safety groundedness detection |
 | AI and MCP gateway | YARP in .NET: limits per service, logging, fallback to a second local model | API Management |
 | Sign-in and MCP tokens | Keycloak in Docker | Entra ID |
@@ -159,7 +160,7 @@ Agent worker · Python, LangGraph · Agents, fraud model, payout\
 Shared storage · PostgreSQL, pgvector · Claims, clauses, audit log · and saved agent state · Docker volume · Documents and photos\
 Policy service · .NET 10, MCP server · Policies, claim history\
 MCP\
-Local AI models · Ollama · Language, vision, embeddings · Docling · Text, tables, positions · Prompt Guard 2 · Injected-instruction checks\
+Local AI models · Ollama · Language, vision, embeddings · Docling · Text, tables, positions · Prompt Injection Guard · Injected-instruction checks\
 All services send traces to OpenTelemetry; model calls are also recorded in Langfuse
 
 Five rules keep the design simple:
@@ -168,7 +169,7 @@ Five rules keep the design simple:
 - **Code decides anything that can be calculated.** Models only read language and images, and explain.
 - **Agents cannot write business data.** They return typed results, and the worker validates and stores them.
 - **Every message can arrive twice.** Each answer names the pause it belongs to, so the worker ignores a repeat.
-- **Version 1 starts smaller.** It uses a PostgreSQL job table instead of a message broker, and reads text and digital PDFs. Scans and photos follow in Phase 3.
+- **Version 1 starts smaller.** It uses a PostgreSQL job table instead of a message broker, and reads text and digital PDFs. Scans and photos came in Phase 3.
 
 **Who owns which data.** The .NET policy service owns customers, policies, policy terms and claim history. The Python side owns claims, files, extracted facts, estimate lines, agent runs, recommendations and decisions. Each side writes only its own tables.
 
@@ -199,7 +200,7 @@ Generic entries such as “LLMs” (79%) and “machine learning” (26%) are le
 | Agent tools | **MCP** | Standard protocol, with Python and C# SDKs | Direct REST calls |
 | Quality tests for AI | **DeepEval** with pytest | Runs in the normal test pipeline | Ragas |
 | AI tracing and cost | **Langfuse** | Shows each prompt, answer, token count and cost | LangSmith |
-| Safety | **Pydantic** checks, Llama Prompt Guard 2 | Blocks invalid output and flags injected instructions | NeMo Guardrails, Azure AI Content Safety |
+| Safety | **Pydantic** checks, Prompt Injection Guard | Blocks invalid output and flags injected instructions | NeMo Guardrails, Azure AI Content Safety |
 | Fraud model | **scikit-learn** with **MLflow** | Simple, explainable, with tracked versions | XGBoost, PyTorch |
 
 ### Application and platform
@@ -211,7 +212,7 @@ Generic entries such as “LLMs” (79%) and “machine learning” (26%) are le
 | Policy system | **.NET 10** Minimal API | Shows Python AI working with an existing .NET system | Python service |
 | Web app | **React**, **TypeScript**, Vite | Both appear in the job ads | Angular |
 | Messaging | **PostgreSQL job table** | Already built, with no extra service to run | RabbitMQ, Azure Service Bus |
-| Files | **PostgreSQL** now, a Docker volume from Phase 3 | Simple and local; photos are too large to keep in the database | Azure Blob Storage, Amazon S3 |
+| Files | **Docker volume**; PostgreSQL until Phase 3 | Simple and local; photos are too large to keep in the database | Azure Blob Storage, Amazon S3 |
 | Sign-in | **Keycloak** | Standard login (OpenID Connect) and roles, in one Docker container | Microsoft Entra ID |
 | Containers | **Docker**, **Kubernetes** with Helm | Same images run locally, in tests and in the cloud | Docker only |
 | Demo | **Docker Compose** on one PC, recorded on video | No hosting cost, and anyone can run it from the repository | Azure Container Apps |
@@ -244,7 +245,7 @@ The project uses the AI patterns that teams were adopting in late 2026, but each
 | Structured outputs | Every agent answers through a strict JSON schema, then a Pydantic model | Invalid answers are refused before any other step sees them | 1 |
 | Durable agent workflow with human-in-the-loop | LangGraph with a PostgreSQL checkpointer and interrupts for the customer, specialist and handler | Claims pause for days and survive restarts | 2 |
 | MCP, current stateless version (2026-07-28) | The .NET policy service is an MCP server over Streamable HTTP, with typed tool output schemas, policy wordings as MCP resources, and trace context passed in `_meta` | Several copies run with no shared session, and one trace runs from the web app into the .NET service | 2 |
-| Guardrails against indirect prompt injection | File text is wrapped and marked as data (spotlighting), scanned by a local classifier (Llama Prompt Guard 2), and agents have read-only tools | Hidden instructions in a PDF or photo change nothing | 3 |
+| Guardrails against indirect prompt injection | File text is wrapped and marked as data (spotlighting), scanned by a local classifier (Prompt Injection Guard), and agents have read-only tools | Hidden instructions in a PDF or photo change nothing | 3 |
 | Model cascade | The small model handles each step first; the medium model runs only when review finds problems or the answer is unclear | Most claims stay at the small model’s speed. Needs enough GPU memory for a larger local model | 4 |
 | Prompt caching | Static content (instructions, schemas, tool list in a fixed order) goes first in every prompt, so the model server can reuse the part it has already read | Faster repeated calls | 4 |
 | Batch runs for evaluation | The weekly 60-claim run is one unattended job on the PC, for example overnight | The PC stays free during the day; short gate runs start on demand | 4 |
@@ -481,7 +482,7 @@ This is the full design. `docs/architecture.md`, section 7, lists what is stored
 | --- | --- | --- |
 | `claim` | One row per claim | Status, policy number, incident date, amount claimed, assigned handler |
 | `claim_file` | Uploaded files | Type, storage path, page count, content hash |
-| `claim_fact` | Extracted facts | Name, value, source file, page position, confidence |
+| `claim_fact` | Extracted facts | Name, value, quote, source file, page position |
 | `policy_clause` | Searchable policy text | Product, version, valid dates, clause number, embedding |
 | `agent_run` | Every step that ran | Step, model, prompt version, tokens, cost, duration, result |
 | `recommendation` | Result shown to the handler | Coverage, payout, fraud score, open problems, version |
@@ -981,7 +982,7 @@ The first release ships in 4 weeks, by 17 January 2027, with Claude writing most
 
 | Area | In the first release | Waits for the expansion |
 | --- | --- | --- |
-| Claims | Text claims plus digital PDF estimates and police reports (text read with pypdf) | Scans and photos, read locally with Docling and a vision model |
+| Claims | Text claims plus digital PDF estimates and police reports | Scans and photos, read locally with Docling and a vision model (done in Phase 3) |
 | Policy search | One product (Comprehensive) in two yearly versions; hybrid search, date filter, contextual clause headers, clause references, exact-quote check | Reranking, other products, advanced RAG types |
 | Agents | Intake, coverage and review agents in the LangGraph workflow, with saved state, customer question, one recheck and decision routing | Copilot, A2A, AG-UI |
 | Money | Line-based payout in code, with limit, excess and VAT | Betterment, sub-limits per cover type |
@@ -1078,10 +1079,10 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 ### Phase 3: Documents and photos (weeks 8–9)
 
 - [x] Add file upload with type and size checks
-- [ ] Read scanned estimates and reports locally with Docling
-- [ ] Describe photos with a vision model on Ollama and compare them with the estimate
-- [ ] Store the estimate lines in estimate\_line, and highlight the source of each fact on the page
-- [ ] Add the hidden-instruction checks: spotlighting and a local classifier (Llama Prompt Guard 2)
+- [x] Read scanned estimates and reports locally with Docling
+- [x] Describe photos with a vision model on Ollama and compare them with the estimate
+- [x] Store the estimate lines in estimate\_line, and highlight the source of each fact on the page
+- [x] Add the hidden-instruction checks: spotlighting and a local classifier (Prompt Injection Guard)
 
 **Done when** Ana’s example claim works with real PDF files and photos.
 

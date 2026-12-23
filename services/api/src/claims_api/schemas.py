@@ -23,19 +23,11 @@ from pydantic import (
 
 from claims_api.auth import Role
 from claims_api.models import ClaimStatus
-
-
-def _no_nul(value: str) -> str:
-    """PostgreSQL text cannot hold the NUL character; refuse it with a 422, not a 500."""
-    if "\x00" in value:
-        raise ValueError("text must not contain NUL characters")
-    return value
-
+from claims_documents.estimate import Amount, EstimateIn, no_nul
 
 # A str that PostgreSQL can store. Used for every free-text field a person types.
-Text = Annotated[str, AfterValidator(_no_nul)]
+Text = Annotated[str, AfterValidator(no_nul)]
 
-Amount = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 DocumentType = Literal[
     "police_report", "repair_estimate", "photos", "accident_report", "invoice", "other"
 ]
@@ -57,23 +49,6 @@ CUSTOMER_STATUS = {
 }
 
 
-class EstimateLineIn(BaseModel):
-    """One line of a repair estimate, typed in or read from a PDF."""
-
-    line_id: str = Field(pattern=r"^L[0-9]{1,3}$", examples=["L1"])
-    description: Text = Field(min_length=2, max_length=500)
-    net: Amount
-    vat: Amount = Decimal("0")
-    betterment: Amount = Decimal("0")
-
-    @model_validator(mode="after")
-    def betterment_within_net(self) -> EstimateLineIn:
-        # Betterment is the part of the net amount the customer pays; it cannot exceed it.
-        if self.betterment > self.net:
-            raise ValueError("betterment cannot be more than the net amount")
-        return self
-
-
 class EstimateLineRead(BaseModel):
     """A stored estimate line. It repeats none of the limits above: a line saved before a
     limit existed must stay readable, or the whole claim page fails."""
@@ -85,20 +60,11 @@ class EstimateLineRead(BaseModel):
     net: Decimal
     vat: Decimal
     betterment: Decimal
-
-
-def _unique_line_ids(value: list[EstimateLineIn]) -> list[EstimateLineIn]:
-    ids = [line.line_id for line in value]
-    if len(ids) != len(set(ids)):
-        raise ValueError("estimate line ids must be unique")
-    return value
-
-
-EstimateIn = Annotated[
-    list[EstimateLineIn],
-    Field(default_factory=list, max_length=200),
-    AfterValidator(_unique_line_ids),
-]
+    # Where the line was read: a file, a page (from 1) and a rectangle on it, as fractions
+    # of the page. Null for a line that was typed in.
+    file_id: int | None
+    page: int | None
+    box: list[float] | None
 
 
 class ClaimCreate(BaseModel):
@@ -168,16 +134,46 @@ class CustomerClaimRead(BaseModel):
     created_at: datetime
 
 
-class FileRead(BaseModel):
+class CustomerFileRead(BaseModel):
+    """An uploaded file as the customer sees it."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     kind: str
     file_name: str
+    content_type: str
     size_bytes: int
     page_count: int
     sha256: str
+    # waiting: the worker reads it after the claim is submitted. failed: see read_note.
+    read_status: Literal["waiting", "read", "failed"]
+    read_note: str | None
     created_at: datetime
+
+
+class FileRead(CustomerFileRead):
+    """What staff see as well. The warnings stay here: a customer who hides instructions in
+    a file is not told that they were found."""
+
+    read_by: str | None
+    taken_at: datetime | None
+    warnings: list[dict[str, Any]]
+    photo: dict[str, Any] | None
+
+
+class FactRead(BaseModel):
+    """One fact and the place in the file it was read from."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    file_id: int
+    name: str
+    value: str
+    quote: str
+    page: int
+    box: list[float] | None
 
 
 class AgentRunRead(BaseModel):
@@ -190,6 +186,7 @@ class AgentRunRead(BaseModel):
     duration_ms: int
     ok: bool
     error: str | None
+    cost_usd: Decimal | None  # null when the model has no known price
     created_at: datetime
 
 

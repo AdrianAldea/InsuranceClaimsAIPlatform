@@ -21,7 +21,7 @@ def report_with_pdf(page: Page, content: bytes) -> str:
     page.get_by_role("link", name="Report a claim").click()
     page.get_by_label("Date of the incident").fill("2026-11-14")
     page.get_by_label("What happened?").fill("My car was parked outside my block when it was hit.")
-    page.get_by_label("Repair estimate PDF").set_input_files(
+    page.get_by_label("Repair estimate:").set_input_files(
         pdf_file("estimate.pdf", content)  # type: ignore[arg-type]
     )
     page.get_by_role("button", name="Submit the claim").click()
@@ -34,7 +34,7 @@ def test_a_refused_estimate_can_be_replaced(sign_in: SignIn, samples: Path) -> N
     expect(ana.get_by_text("total says 999.00")).to_be_visible()  # why it was refused
     expect(ana.locator(".status-line")).to_have_text("Draft")
 
-    ana.get_by_label("PDF file").set_input_files(samples / "ana-repair-estimate.pdf")
+    ana.get_by_label("File", exact=True).set_input_files(samples / "ana-repair-estimate.pdf")
     expect(ana.get_by_role("cell", name="Replace rear bumper")).to_be_visible()
     ana.get_by_role("button", name="Submit the claim").click()
     expect(ana.get_by_text("Please send a police report.")).to_be_visible()
@@ -43,7 +43,7 @@ def test_a_refused_estimate_can_be_replaced(sign_in: SignIn, samples: Path) -> N
 def test_a_draft_can_be_deleted(stack: Stack, sign_in: SignIn) -> None:
     ana = sign_in("Ana")
     claim_id = report_with_pdf(ana, b"not a PDF at all")
-    expect(ana.get_by_text("only PDF files are accepted")).to_be_visible()
+    expect(ana.get_by_text("only PDF files and JPEG or PNG photos are accepted")).to_be_visible()
     ana.get_by_role("button", name="Delete the draft").click()
     expect(ana.get_by_role("heading", name="My claims")).to_be_visible()
     stack.call("GET", f"/claims/{claim_id}", "ana", expect=404)
@@ -52,7 +52,7 @@ def test_a_draft_can_be_deleted(stack: Stack, sign_in: SignIn) -> None:
 @pytest.mark.parametrize(
     ("size", "message"),
     [
-        (5 * MB, "big.pdf uploaded"),
+        (5 * MB, "Uploaded: big.pdf"),
         (5 * MB + 1, "the file is larger than 5 MB"),  # the API's message, not nginx's 413
     ],
 )
@@ -61,7 +61,7 @@ def test_the_5_mb_limit_through_nginx(sign_in: SignIn, size: int, message: str) 
     report_with_pdf(ana, b"not a PDF at all")  # leaves a draft
     report = make_pdf([["Police report 123"]])
     ana.get_by_label("Upload a PDF").select_option("police_report")
-    ana.get_by_label("PDF file").set_input_files(
+    ana.get_by_label("File", exact=True).set_input_files(
         pdf_file("big.pdf", report + b"\n" * (size - len(report)))  # type: ignore[arg-type]
     )
     expect(ana.get_by_text(message)).to_be_visible()

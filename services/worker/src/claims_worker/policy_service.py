@@ -46,6 +46,7 @@ class PolicyService(Protocol):
     def get_policy(self, policy_number: str, on_date: date) -> dict[str, Any]: ...
     def get_limits(self, policy_number: str, on_date: date) -> dict[str, Any]: ...
     def get_claim_history(self, policy_number: str) -> dict[str, Any]: ...
+    def check_vehicle(self, policy_number: str, registration: str) -> dict[str, Any]: ...
 
 
 class McpPolicyService:
@@ -69,6 +70,10 @@ class McpPolicyService:
 
     def get_claim_history(self, policy_number: str) -> dict[str, Any]:
         call = policy_client.get_claim_history(policy_number, self.customer_id, self.url)
+        return asyncio.run(call)
+
+    def check_vehicle(self, policy_number: str, registration: str) -> dict[str, Any]:
+        call = policy_client.check_vehicle(policy_number, registration, self.customer_id, self.url)
         return asyncio.run(call)
 
 
@@ -170,3 +175,12 @@ class InMemoryPolicyService:
             "claimsInLast24Months": len(recent),
             "claims": views,
         }
+
+    def check_vehicle(self, policy_number: str, registration: str) -> dict[str, Any]:
+        policy = self._find(policy_number)
+        matches = policy is not None and _plate(policy["registration"]) == _plate(registration)
+        return {"policyNumber": policy_number, "matches": matches}
+
+
+def _plate(registration: str) -> str:
+    return "".join(c for c in registration.upper() if c.isalnum())

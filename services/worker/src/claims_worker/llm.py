@@ -162,6 +162,31 @@ def get_chat_model(settings: WorkerSettings, name: str | None = None) -> BaseCha
             )
 
 
+def get_review_model(settings: WorkerSettings) -> BaseChatModel | None:
+    """The chat model with a shorter answer for the review agent, or None when it is off."""
+    if not settings.review_agent:
+        return None
+    limit = {"llm_max_output_tokens": settings.review_max_output_tokens}
+    return get_chat_model(settings.model_copy(update=limit))
+
+
+def get_vision_model(settings: WorkerSettings) -> BaseChatModel | None:
+    """The model that looks at photos, or None when the photo agent is switched off."""
+    if not settings.photo_agent:
+        return None
+    changes = {
+        "ollama_chat_model": settings.ollama_vision_model,
+        "llm_max_output_tokens": settings.photo_max_output_tokens,
+    }
+    return get_chat_model(settings.model_copy(update=changes))
+
+
+def is_unreachable(error: Exception) -> bool:
+    """The model server does not run, so nothing else would work now either: try later.
+    Unlike a time-out or a bad answer, which belong to the one call."""
+    return isinstance(error, APIConnectionError) and not isinstance(error, APITimeoutError)
+
+
 def describe_failure(error: Exception) -> str:
     """Why a model call failed, in words for the claims handler.
 

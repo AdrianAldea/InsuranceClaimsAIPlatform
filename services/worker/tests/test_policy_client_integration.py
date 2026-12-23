@@ -75,3 +75,6 @@ def test_the_in_memory_stand_in_gives_the_same_answers_as_the_net_service() -> N
             assert known(policy) == known(stand_in.get_policy(number, day)), at
             assert known(limits) == known(stand_in.get_limits(number, day)), at
         assert asked.get_claim_history(number) == stand_in.get_claim_history(number), number
+        for plate in ("B 123 ANA", "b-123-ana", "B 999 XYZ"):
+            answer = asked.check_vehicle(number, plate)
+            assert answer == stand_in.check_vehicle(number, plate), f"{number}, {plate}"

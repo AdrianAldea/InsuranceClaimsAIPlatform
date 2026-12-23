@@ -6,6 +6,7 @@ empty database; the default matches the database started by compose.yaml.
 """
 
 import os
+import tempfile
 from collections.abc import Iterator
 
 import pytest
@@ -19,6 +20,7 @@ TEST_DATABASE_URL = os.environ.get(
 )
 # Settings are read from the environment, so set it before the app is imported.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["FILES_DIR"] = tempfile.mkdtemp(prefix="claims-files-")
 
 from fake_sign_in import use_fake_sign_in  # noqa: E402
 

@@ -20,6 +20,35 @@ export function useAction(firstError = "") {
   return { busy, error, run };
 }
 
+// A picture that only the API can give: fetched with the token, then kept by the browser under
+// a "blob:" address until the component goes away.
+export function usePicture(load: () => Promise<Blob>, key: string) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const latest = useRef(load);
+  latest.current = load;
+  // `key` names the picture; `load` is a new function each time the component is drawn.
+  useEffect(() => {
+    let address = "";
+    let gone = false;
+    setUrl("");
+    setError("");
+    latest.current().then(
+      (blob) => {
+        if (gone) return;
+        address = URL.createObjectURL(blob);
+        setUrl(address);
+      },
+      (e: Error) => !gone && setError(e.message),
+    );
+    return () => {
+      gone = true;
+      if (address) URL.revokeObjectURL(address);
+    };
+  }, [key]);
+  return { url, error };
+}
+
 // Live updates: the browser keeps one Server-Sent Events connection open and the API
 // sends an event for every finished step and every status change.
 //

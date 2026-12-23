@@ -27,7 +27,9 @@ export function RetryPanel({
       <p>
         Last error: <code>{claim.last_error ?? "unknown error"}</code>
       </p>
-      <p className="muted">Check that the model (Ollama) is running, then run the claim again.</p>
+      <p className="muted">
+        Put right what the error names (for example, start the model again), then run the claim again.
+      </p>
       {error && <p className="error">{error}</p>}
       {canRetry && (
         <button type="button" disabled={busy} onClick={() => void run(retry)}>

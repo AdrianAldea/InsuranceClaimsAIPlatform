@@ -7,6 +7,7 @@ infra/kind). In .NET terms: a typed HttpClient.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
@@ -62,10 +63,19 @@ class Platform:
             assert response.is_success, f"{response.status_code}: {response.text}"
         return response.json() if response.content else None
 
-    def report_claim(self, user: str, **claim: Any) -> str:
-        """A submitted claim, made through the API: for tests about what happens later."""
+    def report_claim(self, user: str, files: dict[str, Path] | None = None, **claim: Any) -> str:
+        """A submitted claim, made through the API: for tests about what happens later.
+        ``files`` are uploads by their kind: {"repair_estimate": Path("estimate.pdf")}."""
         body = {"documents": ["repair_estimate", "police_report"], **claim}
         claim_id: str = self.call("POST", "/claims", user, body)["id"]
+        for kind, path in (files or {}).items():
+            response = self.http.post(
+                f"/claims/{claim_id}/files",
+                headers={"Authorization": f"Bearer {self.token(user)}"},
+                data={"kind": kind},
+                files={"file": (path.name, path.read_bytes())},
+            )
+            assert response.is_success, f"{response.status_code}: {response.text}"
         self.call("POST", f"/claims/{claim_id}/submit", user)
         return claim_id
 

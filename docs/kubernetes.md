@@ -53,8 +53,14 @@ it runs, so you can also type them yourself:
 After a change in the code, run the same line again. It restarts only the services that
 changed; without a change it restarts nothing.
 
-Without Ollama, add `--scripted-model`: the fixed answers of the browser tests then stand in
-for the model.
+Two options, one at a time:
+
+| Add | What it does |
+| --- | --- |
+| `--scans` | Also starts Docling, which reads scanned documents. Its image needs about 5 GB of disk |
+| `--scripted-model` | For tests, without Ollama: the fixed answers of the browser tests stand in for the models and for Docling |
+
+Use the same option each time: without `--scans`, the next run removes Docling again.
 
 ## 3. Use it
 
@@ -86,6 +92,8 @@ flowchart TD
         worker["worker<br/>agents, always one"]
         policy["policy-service<br/>.NET, MCP"]
         db[("db<br/>PostgreSQL + its disk")]
+        files[("claim-files<br/>a disk: PDFs, photos")]
+        docling["docling<br/>reads scans, only with --scans<br/>may call nobody"]
         migrate["migrate<br/>a Job: runs once per release"]
         secret[/"claims-secrets<br/>all passwords"/]
     end
@@ -99,6 +107,9 @@ flowchart TD
     api --> db
     worker --> db
     worker -- "MCP with a token" --> policy
+    api -- "saves uploads" --> files
+    worker -- "reads them" --> files
+    worker -- "scans" --> docling
     worker --> ollama
     grafana -- "reads numbers only" --> db
     migrate --> db
@@ -107,10 +118,12 @@ flowchart TD
 | Kubernetes word | What it is | Here |
 | --- | --- | --- |
 | Pod | One running copy of a program | `api-7c9...`, `worker-5d8...` |
-| Deployment | "Keep this many pods running, and replace them safely" | `api`, `worker`, `policy-service`, `web`, `keycloak`, `grafana` |
+| Deployment | "Keep this many pods running, and replace them safely" | `api`, `worker`, `policy-service`, `web`, `keycloak`, `grafana`, `docling` |
 | StatefulSet | The same, for a program with its own disk | `db` |
 | Job | Runs once, until it succeeds | `migrate-1`, `migrate-2`, one per release |
 | Service | A fixed name for pods that come and go | `http://api:8000` works in the whole cluster |
+| PersistentVolumeClaim | "Give me a disk of this size". It stays when a pod is replaced | `claim-files`, shared by `api` and `worker`; `models`, for the classifier that looks for hidden instructions |
+| NetworkPolicy | Who may call whom | `docling`: only the worker may call it, and it may call nobody, because a scan is a file from a stranger |
 | ConfigMap, Secret | Files and passwords, given to a pod | The Keycloak realm, the dashboards, `claims-secrets` |
 | Probe | A question Kubernetes asks each pod: ready for work? still alive? | `/health/ready`, `/health/live` |
 
@@ -136,6 +149,8 @@ To see the finished files without a cluster: `helm template claims infra/helm/cl
 | Where are passwords? | In the file, for your PC only | Generated at the first install and kept in one Secret. Nothing secret is in Git |
 | What if a program stops? | Worker: `restart: unless-stopped` | Kubernetes always starts it again |
 | How does an update work? | Stop, then start | The new pod must be ready before the old one goes. The worker is the exception: old one first, because there must never be two |
+| Where are uploaded files? | In the volume `claim-files` | On a disk with the same name. One machine at a time can use it, which is enough here |
+| How is the scan reader kept apart? | An `internal` network | A NetworkPolicy |
 | Who runs the programs? | A normal user in our images | A normal user in **every** pod: no root, no extra rights, no key to the cluster |
 
 ## 6. Everyday commands
@@ -160,6 +175,8 @@ helm rollback claims                      # back to the one before (the database
 | `Pending` for minutes | Not enough memory. Give Docker Desktop at least 6 GB: *Settings > Resources* |
 | `CrashLoopBackOff` | The program stops right after its start. `kubectl logs <pod> --previous` says why |
 | Claims stop at *Needs attention* | The cluster cannot reach Ollama on your PC. Start Ollama, or install with `--scripted-model` |
+| The smoke test says it waited for "the API to be kept out" | Your cluster's network ignores NetworkPolicies, so the scan reader is not kept apart. The rest works. kind needs a Linux kernel with `CONFIG_NFT_QUEUE` for them |
+| A claim says that the scan reader is not running | Install again with `--scans` |
 | *Invalid redirect uri* or 401 after the sign-in | `urls.web` in the values is not the address in your browser. They must be the same text |
 
 ## 7. The check on GitHub
@@ -169,8 +186,10 @@ Every pull request installs the chart on a new, empty cluster (job *Install on K
 
 1. a browser gets the screen, and Keycloak's sign-in page for this address;
 2. one claim goes from the report to the letter, through all services;
-3. the API and the policy service refuse a call without a token;
-4. Grafana reaches the database.
+3. the worker reads the lines of a scanned estimate that the API saved;
+4. the API and the policy service refuse a call without a token;
+5. the scan reader is kept apart: only the worker reaches it, and it reaches nobody;
+6. Grafana reaches the database.
 
 Then it installs a second time and checks again. The smoke test does not repeat the rules
 from the other tests. It finds what only an install can break: a wrong address, a missing
@@ -191,7 +210,9 @@ This cluster is a copy of production for learning and testing. Before real peopl
 * **https:** an Ingress or Gateway with a certificate, in place of ports on your PC.
 * **Database:** a managed PostgreSQL, or an operator, with backups that are tested.
 * **Images:** a registry with signed images, in place of `kind load`.
-* **Walls inside the cluster:** network policies, so that only the services that need the
-  database can reach it (Phase 7 of the plan).
+* **Uploaded files:** a file share that several machines can use, or object storage, with
+  backups.
+* **Walls inside the cluster:** network policies for every service, so that only the ones that
+  need the database can reach it (Phase 7 of the plan). Today only Docling has one.
 * **More than one worker** (Phase 8): the worker first has to stop taking back the jobs of
   another one at its start.

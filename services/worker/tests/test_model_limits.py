@@ -43,7 +43,7 @@ class FakeOllama:
                     json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 )
                 time.sleep(fake.delay)
-                message = {"role": "assistant", "content": '{"problems": ['}
+                message = {"role": "assistant", "content": '{"statements": ['}
                 body = json.dumps(
                     {
                         "id": "x",
