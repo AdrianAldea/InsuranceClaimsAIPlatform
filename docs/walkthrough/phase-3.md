@@ -30,7 +30,7 @@ like a class library that two .NET projects reference. Its central type is small
 class TextRow:
     text: str
     page: int
-    box: Box      # left, top, right, bottom as parts of the page, from 0 to 1
+    box: Box  # left, top, right, bottom as parts of the page, from 0 to 1
 ```
 
 *Parts of the page* and not points or pixels: pdfplumber counts in points, Docling in its own
