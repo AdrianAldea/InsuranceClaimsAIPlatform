@@ -160,7 +160,7 @@ def _state(claim: dict[str, Any]) -> ClaimState:
             for line in claim["lines"]
         ],
         "policy": {"status": "active", "wordingVersion": claim["wording_version"]},
-        "facts": {"incident_type": claim["incident_type"], "country": claim.get("country")},
+        "facts": {key: claim.get(key, "") for key in ("incident_type", "place", "country")},
         "fraud": {"score": 0, "reasons": []},
         "document_checks": _document_checks(claim, incident),
     }

@@ -25,6 +25,7 @@ from langgraph.types import interrupt
 from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment
 from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
+from claims_worker.documents.guard import without_orders
 from claims_worker.documents.read_files import read_claim_files
 from claims_worker.llm import describe_failure
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
@@ -37,6 +38,7 @@ from claims_worker.rules.fraud import (
 )
 from claims_worker.rules.notice import late_notice
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
+from claims_worker.rules.territory import in_territory, named_country
 from claims_worker.workflow.cascade import answer_coverage
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
@@ -68,16 +70,30 @@ def estimate_lines(state: ClaimState) -> tuple[EstimateLine, ...]:
     )
 
 
+def customer_words(state: ClaimState) -> tuple[str, list[str]]:
+    """The description and the later answers, as the agents get them. Staff see the full text."""
+    answers = [without_orders(answer) for answer in state.get("answers", [])]
+    return without_orders(state["description"]), answers
+
+
+def country_of(state: ClaimState) -> str | None:
+    """The country that the intake agent read, when the customer really names one. The state
+    keeps what the model said."""
+    facts = state["facts"]
+    words = " ".join([state["description"], *state.get("answers", [])])
+    return named_country(facts.get("country"), facts.get("place", ""), words)
+
+
 def claim_facts(state: ClaimState) -> ClaimFacts:
-    answers = "".join(f"\n\nLater answer: {a}" for a in state.get("answers", []))
+    description, answers = customer_words(state)
     return ClaimFacts(
-        description=state["description"] + answers,
+        description=description + "".join(f"\n\nLater answer: {a}" for a in answers),
         incident_date=date.fromisoformat(state["incident_date"]),
         wording_version=state["policy"]["wordingVersion"],
         lines=estimate_lines(state),
         documents=tuple(state.get("documents", [])),
         reported_on=date.fromisoformat(state["reported_on"]),
-        country=state["facts"].get("country"),  # not there in a claim from before this field
+        country=country_of(state),
         incident_type=state["facts"]["incident_type"],
         document_facts=tuple(state.get("document_facts", [])),
     )
@@ -110,6 +126,7 @@ def coverage_record(assessment: CoverageAssessment) -> dict[str, Any]:
         **assessment.result.model_dump(),
         "passed_checks": assessment.passed_checks,
         "problems": list(assessment.problems),
+        "dropped_exclusions": list(assessment.dropped_exclusions),
         "attempts": assessment.attempts,
         "prompt_version": assessment.prompt_version,
         "clauses": [
@@ -179,8 +196,18 @@ def check_assessment(state: ClaimState) -> list[dict[str, str]]:
     if paid := state.get("payout"):
         problems += [{"source": "payout", "text": text} for text in check_payout(state, paid)]
     facts = claim_facts(state)
+    for clause in cover.get("dropped_exclusions", []):
+        text = f"The model first quoted the exclusion {clause}, then left it out. Read that clause."
+        problems.append({"source": "open_point", "text": text})
     if late := late_notice(facts.incident_date, facts.reported_on):
         problems.append({"source": "open_point", "text": late})
+    guess = state["facts"].get("country")
+    if facts.country is None and in_territory(guess) is False:
+        text = (
+            f"The model read {guess} as the country, which the policy does not cover, but the "
+            "customer's words do not name it. Ask where it happened."
+        )
+        problems.append({"source": "open_point", "text": text})
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):
@@ -216,7 +243,7 @@ def intake(state: ClaimState, runtime: Ctx) -> Update:
     ctx = runtime.context
     incident = date.fromisoformat(state["incident_date"])
     policy = ctx.policy.get_policy(state["policy_number"], incident)
-    facts, version = extract_facts(ctx.model, state["description"], state.get("answers", []))
+    facts, version = extract_facts(ctx.model, *customer_words(state))
     missing = missing_items(
         facts, policy.get("wordingVersion"), state.get("documents", []), len(state["estimate"])
     )

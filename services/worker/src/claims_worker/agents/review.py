@@ -45,9 +45,14 @@ _STEM = 5  # letters that are compared, so that "cracked" and "cracks" are the s
 _REPORTING = {"also", "claim", "customer", "said", "says", "sent", "that", "this", "with"}
 _CLAUSE_NUMBER = re.compile(r"\d+\.\d+")
 _SENTENCE_END = re.compile(r"(?<=[\w)][.!?])\s+(?=[A-Z])")
-# A sentence with one of these words is about the policy. The other questions check those; here
-# the model often calls them invented, because the customer of course did not say them.
-_ABOUT_POLICY = re.compile(r"\b(clauses?|policy|paid|pays?|cover(s|ed)?|exclu\w+)\b", re.IGNORECASE)
+# A sentence with one of these words is about the policy or about the repair, such as "both
+# lines are needed". The other questions check those; here the model often calls them invented,
+# because the customer of course did not say them.
+_ABOUT_POLICY = r"clauses?|policy|paid|pays?|cover(?:s|ed)?|exclu\w+"
+_NOT_ABOUT_THE_CLAIM = re.compile(
+    rf"\b(?:{_ABOUT_POLICY}|lines?|repairs?|replac\w+)\b", re.IGNORECASE
+)
+_POLICY_WORDS = re.compile(rf"\b(?:{_ABOUT_POLICY}|\d+\.\d+)\b", re.IGNORECASE)
 
 
 class StatementCheck(BaseModel):
@@ -87,7 +92,7 @@ def review_assessment(
     message = (
         f"{_claim_text(claim, _removed(coverage))}\n\n"
         f"Clauses of the policy:\n{as_data(clauses or 'none')}\n\n"
-        f"Explanation:\n{as_data(one_line(coverage['explanation']))}\n\n"
+        f"Explanation:\n{as_data(' '.join(about_the_answer(claim, coverage)))}\n\n"
         f"Statements:\n{as_data(numbered or 'none')}"
     )
     messages = [SystemMessage(prompt.text), HumanMessage(message)]
@@ -96,9 +101,31 @@ def review_assessment(
 
 
 def statements(explanation: str) -> list[str]:
-    """The sentences of the explanation that are about the claim and not about the policy."""
-    sentences = _SENTENCE_END.split(one_line(explanation))
-    return [text for text in sentences if not _ABOUT_POLICY.search(text)][:MAX_STATEMENTS]
+    """The sentences of the explanation that are about what happened."""
+    found = [text for text in _sentences(explanation) if not _NOT_ABOUT_THE_CLAIM.search(text)]
+    return found[:MAX_STATEMENTS]
+
+
+def about_the_answer(claim: ClaimFacts, coverage: Mapping[str, Any]) -> list[str]:
+    """The explanation without the sentences about lines that are not paid.
+
+    "The scratch is excluded, it existed before" ends a right explanation of a covered claim.
+    The model then read the whole explanation as "not covered". It also must not be told which
+    lines were removed.
+    """
+    names = {line.id: line.description for line in claim.lines}
+    known = {
+        word
+        for item in coverage["removed_items"]
+        for word in _stems(f"{names.get(item['line_id'], '')} {item['reason']}")
+    }
+    sentences = _sentences(coverage["explanation"])
+    kept = [text for text in sentences if not _stands_in(_POLICY_WORDS.sub(" ", text), known)]
+    return kept or sentences
+
+
+def _sentences(explanation: str) -> list[str]:
+    return _SENTENCE_END.split(one_line(explanation))
 
 
 def _removed(coverage: Mapping[str, Any]) -> dict[str, str]:

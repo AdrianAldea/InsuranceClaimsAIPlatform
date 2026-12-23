@@ -17,6 +17,7 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.rows import dict_row
 
 from claims_worker.agents.fake import ScriptedChatModel
+from claims_worker.agents.photos import PARTS
 from claims_worker.llm import HashingEmbeddings
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.runner import work_once
@@ -102,14 +103,18 @@ def review_answer(**changes: Any) -> dict[str, Any]:
     }
 
 
-def photo_answer(description: str = "", text: str = "", **states: str) -> dict[str, Any]:
-    """What the vision model answers: ``photo_answer(rear_bumper="damaged")``."""
-    return {
-        "shows_car": True,
-        "parts": [{"part": part, "seen": "", "state": state} for part, state in states.items()],
-        "description": description,
-        "text_in_photo": text,
-    }
+def photo_answers(
+    description: str = "", second_look: str = "broken", shows_car: bool = True, **states: str
+) -> list[dict[str, Any]]:
+    """What the vision model answers about one photo, question by question:
+    ``photo_answers(rear_bumper="damaged")``."""
+    parts = dict.fromkeys(PARTS, "whole") | states
+    named = [state for state in parts.values() if state in ("damaged", "missing")]
+    return [
+        {"text": ""},
+        {"shows_car": shows_car, "description": description, "parts": parts},
+        *({"shape": "As scripted", "damage": second_look} for _ in named),
+    ]
 
 
 # Two lines: the agents remove L2 under 6.1, which keeps the payout under 5,000 EUR.

@@ -11,6 +11,9 @@
 #   docling         reads scanned documents; only with "docker compose --profile scans up",
 #                   because its image needs about 5 GB of disk
 #
+# "restart: unless-stopped" brings a service back when it fails, and also when Docker starts
+# again after a restart of the computer. "docker compose stop" keeps it stopped.
+#
 # Passwords here are for local development only. In Kubernetes they come from a secret
 # (infra/helm/claims).
 name: claims-ai
@@ -38,6 +41,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
 
   migrate:
     build:
@@ -88,6 +92,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 60
+    restart: unless-stopped
 
   api:
     build:
@@ -105,6 +110,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
 
   policy-service:
     build:
@@ -114,6 +120,7 @@ services:
       SignIn__KeycloakUrl: http://keycloak:8080/auth/realms/claims
     ports:
       - "5080:8080"
+    restart: unless-stopped
 
   worker:
     build:
@@ -205,6 +212,7 @@ services:
         condition: service_started
       keycloak:
         condition: service_healthy
+    restart: unless-stopped
 
   # Dashboards and alerts, read from the claims database with a user that sees no personal
   # data (services/api/src/claims_api/grafana_user.py). Everyone on this computer may look;
@@ -227,6 +235,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
 
 volumes:
   db-data:

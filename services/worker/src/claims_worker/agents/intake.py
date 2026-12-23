@@ -25,7 +25,10 @@ class IntakeFacts(BaseModel):
     other_driver_known: bool | None = Field(
         description="true: details given; false: driver left or unknown; null: no other driver"
     )
-    place: str = Field(description="Where it happened, or empty")
+    place: str = Field(
+        description="Name of the town, road or country where it happened, copied from the "
+        "customer's words; empty when there is no name"
+    )
     country: str | None = Field(
         description="English name of the country the place is in, for example Romania; "
         "null when the text names no place"

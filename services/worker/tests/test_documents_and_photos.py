@@ -7,12 +7,12 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from workflow_helpers import photo_answer
+from workflow_helpers import photo_answers
 
 from claims_documents import Box, ReadText, TextRow
 from claims_worker.agents.documents import read_facts
 from claims_worker.agents.fake import ScriptedChatModel
-from claims_worker.agents.photos import PhotoAnswer, describe_photo
+from claims_worker.agents.photos import PhotoAnswer, describe_photo, read_words
 from claims_worker.llm import get_vision_model
 from claims_worker.prices import price_of
 from claims_worker.rules.documents import (
@@ -72,6 +72,39 @@ def test_a_fact_needs_a_quote_that_is_there_and_says_it(
         assert facts[0].source.box.y0 in (0.1, 0.2)  # the row where the quote stands
 
 
+@pytest.mark.parametrize(
+    ("value", "quote", "kept"),
+    [
+        ("Police report no. 4471/2026", "Police report no. 44", ["4471/2026"]),
+        ("4471/2026", "Police report", ["4471/2026"]),
+        ("4472/2026", "Police report no. 4471/2026", []),
+        ("Police report", "Police report", []),
+    ],
+    ids=["quote cut short", "quote without the number", "invented number", "no number at all"],
+)
+def test_a_report_number_is_looked_up_itself(value: str, quote: str, kept: list[str]) -> None:
+    """The model copies the number right and cuts its quote short."""
+    fact = {"name": "report_number", "value": value, "quote": quote}
+    facts, _ = read_facts(ScriptedChatModel(answers=[{"facts": [fact]}]), "report", REPORT)
+    assert [f.value for f in facts] == kept
+
+
+@pytest.mark.parametrize(
+    ("written", "number"),
+    [
+        ("Accident report 118/2026", "118/2026"),
+        ("Invoice 2026-0815", "2026-0815"),
+        ("Proces-verbal nr. 902/2026", "902/2026"),
+        ("Registration no. CJ-2291/2026", "CJ-2291/2026"),
+        ("seria TM 118", "TM 118"),
+    ],
+)
+def test_the_title_is_not_part_of_the_number(written: str, number: str) -> None:
+    fact = {"name": "report_number", "value": written, "quote": written}
+    facts, _ = read_facts(ScriptedChatModel(answers=[{"facts": [fact]}]), "report", text(written))
+    assert [f.value for f in facts] == [number]
+
+
 def test_the_document_goes_to_the_model_as_data() -> None:
     model = ScriptedChatModel(answers=[{"facts": []}])
     read_facts(model, "police report", REPORT)
@@ -83,23 +116,35 @@ def test_the_document_goes_to_the_model_as_data() -> None:
 
 
 def test_a_photo_goes_to_the_model_as_a_picture() -> None:
-    model = ScriptedChatModel(answers=[photo_answer()])
-    found, _ = describe_photo(model, b"\xff\xd8\xffjpeg")
-    assert found.shows_car
+    model = ScriptedChatModel(answers=[{"text": "Garage Popescu"}])
+    assert read_words(model, b"\xff\xd8\xffjpeg") == "Garage Popescu"
     parts: Any = model.calls[0][1].content
     assert parts[1]["image_url"]["url"].startswith("data:image/jpeg;base64,/9j/")
 
 
-def test_the_photo_agent_can_only_name_parts_of_the_list() -> None:
-    with pytest.raises(ValueError, match="left_rear_door_seal"):
-        PhotoAnswer.model_validate(photo_answer(left_rear_door_seal="damaged"))
+def test_the_photo_agent_gives_each_part_of_the_list_one_state() -> None:
+    [_, answer] = photo_answers()
+    del answer["parts"]["roof"]
+    with pytest.raises(ValueError, match="roof"):
+        PhotoAnswer.model_validate(answer)
 
 
-def test_only_damaged_and_missing_parts_are_reported() -> None:
-    answer = photo_answer(rear_bumper="missing", boot="normal", sill="damaged", wheel="not_sure")
-    answer["parts"] *= 2  # the left and the right one
-    found, _ = describe_photo(ScriptedChatModel(answers=[answer]), b"")
-    assert found.damaged_parts == ["rear_bumper", "sill"]
+def test_a_second_look_confirms_each_damaged_part() -> None:
+    [_, first, *_] = photo_answers(
+        "Two parts.", rear_bumper="missing", sill="damaged", boot="not_sure"
+    )
+    broken, whole = ({"shape": "A shape", "damage": damage} for damage in ("broken", "none"))
+
+    model = ScriptedChatModel(answers=[first, broken, broken])
+    found, version = describe_photo(model, b"")
+    assert (found.damaged_parts, found.description) == (["rear_bumper", "sill"], "Two parts.")
+    assert len(version) == 12
+    assert "Look at the rear bumper of this car." in str(model.calls[1][1].content)
+    assert "Two parts" not in str(model.calls[1])  # it does not see the first answer
+
+    # The description names the sill as well, so it is left out together with it.
+    found, _ = describe_photo(ScriptedChatModel(answers=[first, broken, whole]), b"")
+    assert (found.damaged_parts, found.description) == (["rear_bumper"], "")
 
 
 def test_the_photo_agent_has_its_own_model_and_a_short_answer() -> None:

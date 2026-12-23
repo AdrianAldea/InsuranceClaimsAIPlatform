@@ -33,7 +33,7 @@ from claims_worker.rules.cover_types import (
     COVER_TYPES,
     payout_terms,
 )
-from claims_worker.rules.territory import EEA_ONLY, EU, in_territory
+from claims_worker.rules.territory import EEA_ONLY, EU, in_territory, named_country
 
 ANA = InMemoryPolicyService().get_limits("POL-2026-0042", date(2026, 10, 5))
 
@@ -86,6 +86,27 @@ def test_territory() -> None:
     assert in_territory("United Kingdom") is False
     for unknown in (None, "", " null", "Unknown"):
         assert in_territory(unknown) is None
+
+
+@pytest.mark.parametrize(
+    ("country", "place", "words", "named"),
+    [
+        ("Switzerland", "Zurich", "On a trip to Zurich I drove into a bollard.", True),
+        ("Switzerland", "", "It happened in switzerland.", True),
+        ("Turkey", "Turkey", "I got a report from the Turkish police.", True),
+        ("Switzerland", "near Zurich", "hit a deer near zurich", True),
+        ("Romania", "Bulevardul Unirii", "Pe Bulevardul Unirii am lovit un stalp.", True),
+        ("United Kingdom", "outside my block", "The car was parked outside my block.", False),
+        ("United Kingdom", "Outside my block", "Outside my block. It was dark.", False),
+        ("United Kingdom", "", "The garage says the control unit is broken.", False),
+        ("United Kingdom", "London", "The car was parked outside my block.", False),
+        ("null", "Zurich", "On a trip to Zurich", False),
+    ],
+)
+def test_a_country_counts_only_when_the_customer_names_a_place(
+    country: str, place: str, words: str, named: bool
+) -> None:
+    assert named_country(country, place, words) == (country if named else None)
 
 
 # --- in the workflow ----------------------------------------------------------------------

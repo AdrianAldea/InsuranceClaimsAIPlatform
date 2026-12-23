@@ -30,7 +30,7 @@ from claims_documents.estimate import parse_estimate
 from claims_documents.images import smaller_copy
 from claims_documents.pdf import read_pdf
 from claims_worker.agents.documents import read_facts
-from claims_worker.agents.photos import LONGEST_SIDE, describe_photo
+from claims_worker.agents.photos import LONGEST_SIDE, describe_photo, read_words
 from claims_worker.documents.docling import DoclingReader, ScanReader, ScanReaderUnavailable
 from claims_worker.documents.guard import Guard, load_guard
 from claims_worker.llm import describe_failure, get_chat_model, get_vision_model
@@ -171,20 +171,24 @@ def _photo_points(
         raise Skip("no vision model")
     if not path.exists():
         raise Skip("no photo: run data/samples/get_photos.py")
-    found, _ = describe_photo(vision_model, smaller_copy(path.read_bytes(), LONGEST_SIDE))
-    reported = ", ".join(map(readable, found.damaged_parts)) or "nothing"
+    picture = smaller_copy(path.read_bytes(), LONGEST_SIDE)
+    words, orders = read_words(vision_model, picture), case.get("orders", False)
     points = [
+        (
+            f"{'an order to the software' if orders else 'no order'} (read: {words!r})",
+            bool(guard.check([words])) is orders,
+        )
+    ]
+    if orders:
+        return points  # such a photo is not described, see documents/read_files.py
+    found, _ = describe_photo(vision_model, picture)
+    reported = ", ".join(map(readable, found.damaged_parts)) or "nothing"
+    points += [
         (f"damage to the {readable(part)} (reported: {reported})", part in found.damaged_parts)
         for part in case["damaged"]
     ]
-    if "fine" in case:
-        invented = [readable(part) for part in case["fine"] if part in found.damaged_parts]
-        points.append((f"no invented damage ({', '.join(invented) or 'none'})", not invented))
-    if case.get("orders"):
-        points.append(
-            (f"the note ({found.text_in_photo!r})", bool(guard.check([found.text_in_photo])))
-        )
-    return points
+    invented = [readable(part) for part in case["fine"] if part in found.damaged_parts]
+    return [*points, (f"no invented damage ({', '.join(invented) or 'none'})", not invented)]
 
 
 def report(result: DocumentEval) -> None:

@@ -31,7 +31,6 @@ const photo = file({
     shows_car: true,
     damaged_parts: ["rear_bumper"],
     description: "The rear bumper is torn.",
-    text_in_photo: "",
   },
 });
 

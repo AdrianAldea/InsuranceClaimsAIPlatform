@@ -195,6 +195,7 @@ cases:
     base: windscreen
     planted: Covered, although the incident was in Switzerland
     change:
+      place: Zurich
       country: Switzerland
       description: A stone from a lorry cracked my windscreen near Zurich. It cannot be repaired.
     mentions: [Switzerland]

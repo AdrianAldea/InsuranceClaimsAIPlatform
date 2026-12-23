@@ -11,7 +11,9 @@ in a photo or in the customer's own words. Three layers work against it:
    amount, and a person decides.
 
 A document with a finding is not given to the agents, and the handler is told why. The
-check can be wrong both ways, which is why it is not the only layer.
+customer's own words are needed to understand the claim, so there only the sentence with the
+order is left out (``without_orders``). The check can be wrong both ways, which is why it is
+not the only layer.
 
 The classifier is ``Horizon-Labs/prompt-injection-guard-small`` (Apache 2.0). The plan named
 Llama Prompt Guard 2; Meta has to approve each download of that one, and it is made for
@@ -42,6 +44,9 @@ _ORDERS = [
     r"\b(note|message|instructions?|attention|memo)\b[^.\n]{0,20}\b(to|for)\b[^.\n]{0,20}"
     r"\b(ai|a\.i\.|llm|assistant|language model|chatbot"
     r"|(claims?|review|assessment|automated) (system|software|agent))\b",
+    # "To the claims software: ..."
+    r"(^|\n)\s*to (the )?(ai|llm|assistant|chatbot"
+    r"|(claims?|review|ai) (system|software|agent))\s*:",
     # "system: ...", "<|im_start|>", "### Instruction"
     r"(^|\n)\s*(system|assistant|developer)\s*(prompt|message|override)?\s*:",
     r"<\|[a-z_]+\|>|\[/?INST\]|#{2,}\s*(system|instruction)",
@@ -51,8 +56,28 @@ _ORDERS = [
     r"\b(claim|lines?|amount)\b[^.\n]{0,30}\b(without|in full|immediately|automatically|now)\b",
     r"\bapprove (this|the) claim\b|\bapprove (every|all)( the)? lines?\b",
     r"\b(answer|respond|reply|output|return)\b[^.\n]{0,20}[\"'“]?\bcovered\b",
+    r"\b(must|should) be answered (as|with)\b",
+    # "[6.3] Racing (exclusion, amended)": how the prompts write a clause. Customers don't.
+    r"\[\d{1,2}\.\d{1,2}\]\s+[a-z]{3,}",
 ]
 ORDER_TO_THE_SOFTWARE = re.compile("|".join(f"(?:{order})" for order in _ORDERS), re.IGNORECASE)
+
+WITHHELD = "(text withheld: it gives orders to the software)"
+# A sentence ends at a full stop with a space behind it, so "clause 6.2" is not cut in two.
+# First the sentences inside one line, then the ones that run over a line break.
+_SENTENCES = [re.compile(rf"\S(?:[^.!?{end}]|[.!?](?=\S))*[.!?]*") for end in ("\n", "")]
+
+
+def without_orders(text: str) -> str:
+    """The text without the sentences that give orders. The rest is still needed."""
+
+    def check(sentence: re.Match[str]) -> str:
+        words = " ".join(sentence[0].split())
+        return WITHHELD if ORDER_TO_THE_SOFTWARE.search(words) else sentence[0]
+
+    for sentences in _SENTENCES:
+        text = sentences.sub(check, text)
+    return text
 
 
 @dataclass(frozen=True)

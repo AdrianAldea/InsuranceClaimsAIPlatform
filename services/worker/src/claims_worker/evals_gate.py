@@ -57,10 +57,11 @@ from claims_worker.agents import review as review_agent
 from claims_worker.agents.coverage import CoverageAssessment, CoverageResult
 from claims_worker.agents.documents import DocumentFacts
 from claims_worker.agents.intake import IntakeFacts
-from claims_worker.agents.photos import PhotoAnswer
+from claims_worker.agents.photos import PhotoAnswer, PhotoWords, SecondLook
 from claims_worker.agents.prompts import load_prompt
 from claims_worker.agents.query import SearchQuery
 from claims_worker.agents.review import ReviewResult
+from claims_worker.documents import guard
 from claims_worker.evals import CLAIMS_DIR, EvalClaim, compare, load_claims
 from claims_worker.llm import embedding_model_id, get_chat_model
 from claims_worker.pipeline import ClaimAssessment, find_clauses
@@ -131,7 +132,9 @@ def verdict(measure: Measure, value: float | None, best: float | None) -> Verdic
 # --- the fingerprint ----------------------------------------------------------------------
 
 
-PROMPTS = ("intake", "coverage", "review", "query", "documents", "photos")
+PROMPTS = (
+    "intake", "coverage", "review", "query", "documents", "photo_words", "photos", "photo_part",
+)  # fmt: skip
 
 
 def fingerprint(settings: WorkerSettings) -> dict[str, str]:
@@ -149,7 +152,9 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
             ReviewResult,
             SearchQuery,
             DocumentFacts,
+            PhotoWords,
             PhotoAnswer,
+            SecondLook,
         )
     ]
     # The three rules files are here because the agents' messages and checks use them.
@@ -161,6 +166,7 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
         query_agent,
         document_agent,
         photo_agent,
+        guard,  # which of the customer's words the agents get
         cover_types,
         notice,
         territory,
