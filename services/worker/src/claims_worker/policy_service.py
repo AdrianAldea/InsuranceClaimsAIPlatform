@@ -179,7 +179,11 @@ class InMemoryPolicyService:
     def check_vehicle(self, policy_number: str, registration: str) -> dict[str, Any]:
         policy = self._find(policy_number)
         matches = policy is not None and _plate(policy["registration"]) == _plate(registration)
-        return {"policyNumber": policy_number, "matches": matches}
+        if policy is None:
+            reason = "unknown policy"
+        else:
+            reason = f"registration {'matches' if matches else 'does not match'} the insured car"
+        return {"policyNumber": policy_number, "matches": matches, "reason": reason}
 
 
 def _plate(registration: str) -> str:
