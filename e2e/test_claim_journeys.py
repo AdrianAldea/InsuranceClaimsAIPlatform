@@ -34,7 +34,7 @@ def test_ana_reports_a_claim_and_adrian_approves_it(
     ana.get_by_label("What happened?").fill(
         "My car was parked outside my block. Someone hit the rear bumper and drove off."
     )
-    ana.get_by_label("Repair estimate PDF").set_input_files(samples / "ana-repair-estimate.pdf")
+    ana.get_by_label("Repair estimate:").set_input_files(samples / "ana-repair-estimate.pdf")
     ana.get_by_role("button", name="Submit the claim").click()
     claim_id = claim_id_of(ana)
 
@@ -46,8 +46,8 @@ def test_ana_reports_a_claim_and_adrian_approves_it(
     open_claim(adrian, claim_id)
     expect_status(adrian, "Waiting for customer")
 
-    ana.get_by_label("PDF file").set_input_files(samples / "ana-police-report.pdf")
-    expect(ana.get_by_role("link", name="ana-police-report.pdf")).to_be_visible()
+    ana.get_by_label("File", exact=True).set_input_files(samples / "ana-police-report.pdf")
+    expect(ana.get_by_role("button", name="ana-police-report.pdf")).to_be_visible()
     ana.get_by_label("Message").fill("Here is the police report.")
     ana.get_by_role("button", name="Send").click()
 

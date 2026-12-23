@@ -34,6 +34,14 @@ services:
     ports:
       - "127.0.0.1:11500:11434"
 
+  # Stands in for Docling, which is 5 GB: a scripted answer for the two sample scans.
+  scans:
+    image: python:3.13-slim
+    command: ["python", "-u", "/srv/scan_server.py"]
+    volumes:
+      - ./e2e/scan_server.py:/srv/scan_server.py:ro
+      - ./data/samples:/srv/samples:ro
+
   worker:
     # Every setting is fixed here, so a .env file on your PC cannot change the tests (or
     # send their model calls to Langfuse or Azure).
@@ -42,6 +50,11 @@ services:
       EMBEDDING_PROVIDER: hashing
       OLLAMA_BASE_URL: http://model:11434/v1
       OLLAMA_CHAT_MODEL: scripted
+      OLLAMA_VISION_MODEL: scripted-vision
+      PHOTO_AGENT: "true"
+      DOCLING_URL: http://scans:5001
+      GUARD_MODEL: ""
+      OLLAMA_USD_PER_HOUR: "0.36"
       REVIEW_AGENT: "true"
       LANGFUSE_PUBLIC_KEY: ""
       LANGFUSE_SECRET_KEY: ""
@@ -49,4 +62,6 @@ services:
       AZURE_OPENAI_API_KEY: ""
     depends_on:
       model:
+        condition: service_started
+      scans:
         condition: service_started

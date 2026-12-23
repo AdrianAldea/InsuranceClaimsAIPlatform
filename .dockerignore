@@ -10,3 +10,6 @@
 **/obj/
 **/node_modules/
 .env
+.files/
+data/samples/photos/
+test-results/

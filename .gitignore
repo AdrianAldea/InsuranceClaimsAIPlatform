@@ -440,5 +440,8 @@ web/dist/
 # End-to-end tests: service logs and screenshots of failures
 test-results/
 
+# Uploaded files when the API runs outside Docker
+.files/
+
 # Downloaded by data/samples/get_photos.py
 data/samples/photos/
