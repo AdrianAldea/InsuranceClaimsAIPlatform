@@ -91,9 +91,10 @@ def review_answer(**changes: Any) -> dict[str, Any]:
     """What the review agent answers when it finds nothing wrong with ``COVERED``."""
     return {
         "statements": [],
-        "statements_say": "covered",
-        "clause_check": "The clause is about a parked car.",
-        "clause_fits": True,
+        "conclusion": "Covered under 4.2.",
+        "explanation_says": "covered",
+        "clause_check": "Somebody hit a parked car.",
+        "clause": "4.2",
         "lines": [
             {"line_id": "L4", "why": "Polishing a door that is not damaged", "excluded": True}
         ],

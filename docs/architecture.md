@@ -180,10 +180,10 @@ sequenceDiagram
   `rules/` picks the limit and the excess and calculates. The coverage agent and the review
   agent do not see amounts at all.
 * **The review agent checks blind, and code compares.** It does not see the answer or the lines
-  that were removed. It says which statements of the explanation are not in the claim, whether
-  the clause fits, and which lines an exclusion describes; `agents/review.py` compares that with
-  the assessment. When it saw the assessment, it complained about correct ones or copied their
-  mistakes.
+  that were removed. It says which statements of the explanation are not in the claim, which
+  clause is about the incident, and which lines an exclusion describes; `agents/review.py`
+  compares that with the assessment. When it saw the assessment, it complained about correct ones
+  or copied their mistakes. An "unclear" answer is not reviewed: a person decides it in any case.
 * **Example:** Ana's claim on POL-2026-0042 has 1,600.00 EUR of covered lines. The limit is
   15,000.00 and the excess 200.00, so the payout is 1,400.00.
 

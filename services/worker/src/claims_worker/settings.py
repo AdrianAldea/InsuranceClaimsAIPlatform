@@ -56,6 +56,7 @@ class WorkerSettings(BaseSettings):
     # Its answer is short. When the model does not stop by itself, the claim waits less long.
     review_agent: bool = True
     review_max_output_tokens: PositiveInt = 2000
+    review_thinking: bool = False  # True: five times slower, and more answers are cut off
 
     # "model": the trained fraud model (rules/fraud_model.json). "rules": the hand-written ones.
     fraud_score: Literal["model", "rules"] = "model"

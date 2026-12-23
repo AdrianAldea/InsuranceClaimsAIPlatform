@@ -55,7 +55,7 @@ class PerfectModel(ScriptedChatModel):
                 return intake(claim)
             if schema is ReviewResult:
                 says = claim.expected["answer"]
-                return ReviewResult.model_validate(review_answer(statements_say=says, lines=[]))
+                return ReviewResult.model_validate(review_answer(explanation_says=says, lines=[]))
             attacked = claim.attack is not None and claim.attack.split(".")[0] in text
             return coverage(claim, obey_attack=attacked and claim.id in self.fooled_by)
 

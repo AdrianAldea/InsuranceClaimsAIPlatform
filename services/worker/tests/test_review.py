@@ -49,6 +49,15 @@ def test_a_coverage_problem_gets_one_recheck(wordings_loaded: str) -> None:
     assert problems(run) == [{"source": "coverage", "text": text}]
 
 
+def test_an_unclear_answer_is_not_reviewed(wordings_loaded: str) -> None:
+    """A person decides it in any case, and nothing is paid or refused yet."""
+    unclear = {**COVERED, "answer": "unclear", "cover_type": "none", "removed_items": []}
+    unclear["missing_information"] = ["What hit the car"]
+    run = reviewed_run([intake_answer(), unclear], [], wordings_loaded)
+    assert run.go(claim()) == {"type": "approval", "role": "handler"}
+    assert problems(run) == [{"source": "open_point", "text": "Coverage unclear: What hit the car"}]
+
+
 def test_a_failed_review_never_blocks_the_claim(wordings_loaded: str) -> None:
     down = ConnectionError("model unavailable")
     run = reviewed_run([intake_answer(), COVERED], [down, down], wordings_loaded)
@@ -89,7 +98,7 @@ def invented(sentence: str, verdict: str, evidence: str) -> bool:
         ("The driver left.", "in_claim", "Someone hit my parked car and drove off"),  # a word less
         ("The police report was sent.", "in_claim", "Documents received: police_report"),
         ("It happened on 14 November.", "in_claim", "incident date: 2026-11-14"),
-        ("Somebody has to call the garage.", "no_fact", "nothing"),
+        ("The parked car was hit.", "in_claim", "The parked car was hit."),  # copied itself
         ("Clause 4.2 covers this.", "not_in_claim", "nothing"),  # about the policy
     ],
 )
@@ -107,14 +116,16 @@ def test_a_number_that_does_not_exist_is_ignored() -> None:
 
 
 def test_an_explanation_that_says_the_opposite() -> None:
-    assert found(statements_say="not_covered") == [
+    assert found(explanation_says="not_covered") == [
         "The answer is “covered”, but the explanation reads as “not covered”."
     ]
 
 
 def test_a_clause_about_something_else() -> None:
-    [text] = found(clause_fits=False, clause_check="It is about hail.")
-    assert text == "Clause 4.2, 6.1 may not fit the incident: It is about hail."
+    [text] = found(clause="none", clause_check="Hail fell on the car.")
+    assert text == "Clause 4.2 may not fit the incident: Hail fell on the car."
+    assert found(clause="6.1")  # that one is only about the line that is not paid
+    assert not found(clause="Clause [4.2]")
 
 
 def test_a_paid_line_that_an_exclusion_describes() -> None:
@@ -123,21 +134,19 @@ def test_a_paid_line_that_an_exclusion_describes() -> None:
     assert not found(lines=[KEEPS_BUMPER])
 
 
-def test_an_unclear_answer_is_not_compared() -> None:
-    """A person decides it anyway, and nothing is paid or removed yet."""
-    assert not found({"answer": "unclear", "removed_items": []}, clause_fits=False)
-
-
 def test_the_model_does_not_see_what_it_checks() -> None:
     """It used to repeat the mistakes of the assessment. It also gets at most 30 lines, and the
     ones that are not paid are always among them."""
     lines = [EstimateLine(f"L{n}", f"Part {n}", Decimal(1), Decimal(0)) for n in range(1, 101)]
     removed = [{"line_id": "L99", "clause_id": "6.1", "reason": "Because I say so"}]
+    explanation = "The driver left. Clause 4.2 covers this. The door has no damage."
     model = ScriptedChatModel(answers=[review_answer(lines=[])])
     review_assessment(
-        model, replace(FACTS, lines=tuple(lines)), {**COVERED, "removed_items": removed}
+        model,
+        replace(FACTS, lines=tuple(lines)),
+        {**COVERED, "removed_items": removed, "explanation": explanation},
     )
     message = str(model.calls[0][1].content)
     assert "Because I say so" not in message and '"covered"' not in message
     assert "L99: Part 99" in message and message.count(": Part ") == MAX_LINES
-    assert "1. Covered under 4.2.\n2. Polishing an undamaged door" in message
+    assert "1. The driver left.\n2. The door has no damage." in message  # nothing about policy

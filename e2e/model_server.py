@@ -111,9 +111,10 @@ REPORT_FACTS = {
 
 REVIEW = {  # a reviewer who finds nothing wrong with a covered claim
     "statements": [],
-    "statements_say": "covered",
-    "clause_check": "Scripted: the clause fits.",
-    "clause_fits": True,
+    "conclusion": "Scripted: covered.",
+    "explanation_says": "covered",
+    "clause_check": "Scripted: what happened.",
+    "clause": "4.1 4.2 4.3 4.4",
     "lines": [],
 }
 

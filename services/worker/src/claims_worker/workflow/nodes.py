@@ -46,6 +46,7 @@ log = logging.getLogger(__name__)
 MAX_QUESTIONS = 2
 MAX_RECHECKS = 1
 TEAM_LEAD_ABOVE = Decimal("5000.00")
+NOT_REVIEWED = "Not reviewed by the model"
 
 Update = dict[str, Any]
 Ctx = Runtime[WorkflowContext]
@@ -149,14 +150,17 @@ def review_claim(
 
     Returns the problems, and the version of the prompt when a model was asked."""
     problems = check_assessment(state)
-    if reviewer is None or state["coverage"].get("attempts", 0) == 0:
+    cover = state["coverage"]
+    if reviewer is None or cover.get("attempts", 0) == 0:
         return problems, None  # no reviewer, or no model wrote the answer
+    if cover["answer"] == "unclear":
+        return problems, None  # nothing is paid or refused yet: a person decides in any case
     try:
         found, version = review_assessment(reviewer, claim_facts(state), state["coverage"])
     except Exception as error:  # the review is advice; never block a claim
         log.warning("review agent failed", exc_info=error)
         note = (
-            f"Not reviewed by the model: {describe_failure(error)}. "
+            f"{NOT_REVIEWED}: {describe_failure(error)}. "
             "Check the coverage answer and the lines not paid yourself."
         )
         return [*problems, {"source": "open_point", "text": note}], None

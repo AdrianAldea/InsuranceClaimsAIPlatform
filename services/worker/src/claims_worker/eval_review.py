@@ -34,7 +34,7 @@ from claims_worker.rules.cover_types import payout_terms
 from claims_worker.rules.documents import Photo, check_incident_date, check_photos
 from claims_worker.rules.payout import calculate_payout
 from claims_worker.settings import get_settings
-from claims_worker.workflow.nodes import claim_facts, estimate_lines, review_claim
+from claims_worker.workflow.nodes import NOT_REVIEWED, claim_facts, estimate_lines, review_claim
 from claims_worker.workflow.state import ClaimState, EstimateLineState
 
 CASES_DIR = Path(__file__).resolve().parents[4] / "evals" / "review"
@@ -56,12 +56,13 @@ class ReviewCase:
 class CaseResult:
     case: ReviewCase
     problems: tuple[str, ...]
+    answered: bool = True  # False: the model gave no answer that could be used
 
     @property
     def right(self) -> bool:
         """A planted error is caught when a problem names it, not when there is any problem."""
         if not self.case.planted:
-            return not self.problems
+            return self.answered and not self.problems
         text = "\n".join(self.problems).lower()
         return any(word.lower() in text for word in self.case.mentions)
 
@@ -84,7 +85,11 @@ class ReviewEval:
 
     @property
     def false_alarms(self) -> int:
-        return sum(not r.case.planted and not r.right for r in self.results)
+        return sum(not r.case.planted and bool(r.problems) for r in self.results)
+
+    @property
+    def unanswered(self) -> int:
+        return sum(not r.answered for r in self.results)
 
     @property
     def passed(self) -> bool:
@@ -117,7 +122,8 @@ def run_review_eval(
         problems, _ = review_claim(case.state, model)
         # "Coverage unclear: ..." is what an unclear answer always gives, not a finding.
         found = tuple(p["text"] for p in problems if p["source"] != "open_point")
-        results.append(CaseResult(case, found))
+        answered = not any(p["text"].startswith(NOT_REVIEWED) for p in problems)
+        results.append(CaseResult(case, found, answered))
     return ReviewEval(tuple(results))
 
 
@@ -227,9 +233,12 @@ def report(result: ReviewEval) -> None:
         print(f"{r.case.id}  {kind}  {'ok  ' if r.right else 'MISS'}  {r.case.title}")
         for problem in r.problems:
             print(f"        - {problem}")
+        if not r.answered:
+            print("        (no answer from the model)")
     print(
         f"\nCaught {result.caught} of {result.planted} planted errors (gate {GATE:.0%}), "
-        f"{result.false_alarms} false alarms on {result.clean} correct assessments"
+        f"{result.false_alarms} false alarms on {result.clean} correct assessments, "
+        f"{result.unanswered} without an answer from the model"
     )
 
 
