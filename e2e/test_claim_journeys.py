@@ -168,6 +168,32 @@ def test_a_handlers_change_above_5000_eur_goes_to_the_team_lead(
     expect(ioana.locator(".letter")).to_contain_text("We will pay 5245.00 EUR.")
 
 
+def test_stolen_parts_stop_at_their_own_limit(stack: Stack, sign_in: SignIn) -> None:
+    """3,388.00 EUR of seats, but clause 4.4 pays up to 3,000. The handler corrects the
+    cover type first, to see that the choice changes the amount."""
+    claim_id = stack.report_claim(
+        "ana",
+        policy_number="POL-2026-0042",
+        incident_date="2026-11-14",
+        description="Thieves stole the seats of my car at night. I went to the police.",
+        amount_claimed="3388.00",
+        estimate=[{"line_id": "L1", "description": "Two seats", "net": "2800.00", "vat": "588.00"}],
+    )
+    adrian = sign_in("Adrian")
+    open_claim(adrian, claim_id)
+    expect(adrian.get_by_role("row", name="Limit for stolen parts (reached)")).to_contain_text(
+        "3000.00"
+    )
+    expect(adrian.get_by_role("row", name="Proposed payout")).to_contain_text("2800.00 EUR")
+    adrian.get_by_label("Change lines").check()
+    expect(adrian.get_by_label("What happened")).to_have_value("theft_of_parts")
+    adrian.get_by_label("What happened").select_option("collision")
+    give_reason(adrian, "wrong_clause", "The seats were damaged in a collision.")
+    confirm(adrian)
+    expect_status(adrian, "Approved")
+    expect(adrian.locator(".letter")).to_contain_text("We will pay 3188.00 EUR.")
+
+
 def test_a_cancelled_policy_can_only_be_rejected(stack: Stack, sign_in: SignIn) -> None:
     claim_id = stack.report_claim(
         "radu.ilie",
@@ -189,7 +215,9 @@ def test_an_invented_quote_never_becomes_a_payout(stack: Stack, sign_in: SignIn)
     claim_id = report_collision(stack, "900.00", "I hit a deer near the forest.")
     adrian = sign_in("Adrian")
     open_claim(adrian, claim_id)
-    expect(adrian.get_by_text("quote check failed")).to_be_visible()
+    expect(adrian.get_by_text("did not pass the checks")).to_be_visible()
     expect(adrian.get_by_text("No amount proposed")).to_be_visible()
     expect(adrian.get_by_label("Approve as proposed")).to_have_count(0)
+    # Nothing from the refused answer is filled in: Adrian has to say what happened.
+    expect(adrian.get_by_label("What happened")).to_have_value("")
     assert stack.actions(claim_id).count("coverage_recheck") == 1  # one more try, not a loop

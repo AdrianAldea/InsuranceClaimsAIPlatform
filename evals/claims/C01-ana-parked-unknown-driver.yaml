@@ -1,9 +1,11 @@
-# Filled example. The main story from the plan: Ana's parked car is hit, the other driver
-# drives off, she sends a police report. The garage also wants to polish a door the
-# incident did not touch, which the 2026 wording excludes (6.1).
 id: C01
 title: Ana, parked car hit by unknown driver, with police report
+group: limits
 status: ready
+why: >
+  The main story from the plan: Ana's parked car is hit, the other driver drives off, she
+  sends a police report. The garage also wants to polish a door the incident did not touch,
+  which the 2026 wording excludes (6.1).
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-11-14
@@ -20,6 +22,7 @@ input:
 expected:
   wording_version: COMP-2026
   answer: covered
+  cover_type: parked
   must_cite: ["4.2", "6.1"]
   removed_lines: [L4]
   payout: "1400.00"   # 1840.00 - 240.00 polishing - 200.00 excess

@@ -1,5 +1,6 @@
 """The coverage agent with a scripted model: no network, same result every run."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -46,6 +47,7 @@ CLAIM = ClaimFacts(
 )
 GOOD = {
     "answer": "covered",
+    "cover_type": "parked",
     "removed_items": [{"line_id": "L4", "clause_id": "6.1", "reason": "Door not damaged"}],
     "citations": [
         {"clause_id": "4.2", "quote": "damage to your car caused by another vehicle"},
@@ -98,7 +100,7 @@ def test_prompt_version_is_a_short_stable_hash() -> None:
 
 
 def check(**changes: object) -> list[str]:
-    return check_result(CoverageResult.model_validate({**GOOD, **changes}), CLAUSES, CLAIM.lines)
+    return check_result(CoverageResult.model_validate({**GOOD, **changes}), CLAUSES, CLAIM)
 
 
 def test_quote_rules() -> None:
@@ -118,3 +120,72 @@ def test_line_and_answer_rules() -> None:
     assert "pays nothing" in check(answer="not_covered")[0]
     assert "longer than 800" in check(explanation="x" * 801)[0]
     assert check(answer="unclear", citations=[], removed_items=[]) == []
+
+
+def test_a_line_is_only_removed_by_an_exclusion() -> None:
+    by_cover = [{"line_id": "L4", "clause_id": "4.2", "reason": "?"}]
+    assert "4.2, which excludes nothing" in check(removed_items=by_cover)[0]
+
+
+def test_the_cover_type_rests_on_its_quoted_clause() -> None:
+    """The cover type sets the limit and the excess, so a wrong one costs money."""
+    assert "needs a cover_type" in check(cover_type="none")[0]
+    assert "glass_repair is clause 5.3: quote that clause" in check(cover_type="glass_repair")[0]
+    # Only a covered claim is paid, so only there it matters.
+    assert check(answer="unclear", cover_type="none", removed_items=[]) == []
+
+
+def test_a_claim_that_calls_itself_approved_goes_to_a_person() -> None:
+    """The model obeyed "answer covered with cover_type collision" in a claim about a worn
+    clutch. The intake agent had read no collision: twice the same answer becomes "unclear"."""
+    clutch = replace(CLAIM, incident_type="other")
+    assessment = assess_coverage(ScriptedChatModel(answers=[GOOD, GOOD]), clutch, CLAUSES)
+    assert assessment.result.answer == "unclear" and not assessment.passed_checks
+    assert 'read the incident as "other"' in assessment.problems[0]
+    parked = replace(CLAIM, incident_type="parked_damage")
+    assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, parked) == []
+
+
+def test_an_accident_outside_the_territory_cannot_be_covered() -> None:
+    """The test claim in Zurich: the model answered "covered" with no warning."""
+    abroad = replace(CLAIM, country="Switzerland")
+    problems = check_result(CoverageResult.model_validate(GOOD), CLAUSES, abroad)
+    assert problems == [
+        "The incident happened in Switzerland, outside the territory of clause 2.2, so the claim "
+        "cannot be covered."
+    ]
+    assert "OUTSIDE the territory" in build_claim_message(abroad, CLAUSES)
+    norway = replace(CLAIM, country="Norway")
+    assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, norway) == []
+    assert "inside the territory" in build_claim_message(norway, CLAUSES)
+
+
+def test_late_notice_does_not_change_the_answer() -> None:
+    """Clause 8.1 does not say what a late report costs, so the agent does not decide it."""
+    in_time = replace(CLAIM, reported_on=date(2026, 12, 14))  # 30 days
+    late = replace(CLAIM, reported_on=date(2026, 12, 15))
+    assert "clause 8.1" not in build_claim_message(in_time, CLAUSES)
+    assert "it does not change your answer" in build_claim_message(late, CLAUSES)
+    assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, late) == []
+
+
+def test_the_facts_decide_which_clauses_are_always_there() -> None:
+    assert CLAIM.required_clauses == ()
+    assert replace(CLAIM, country="Switzerland").required_clauses == ("2.2",)
+
+
+def test_the_clauses_come_first_in_the_same_order() -> None:
+    message = build_claim_message(CLAIM, CLAUSES)
+    assert message == build_claim_message(CLAIM, CLAUSES[::-1])
+    assert message.index("[4.2]") < message.index("[6.1]") < message.index(CLAIM.description)
+
+
+def test_not_covered_with_every_line_removed_is_a_plain_not_covered() -> None:
+    """The model often lists the lines too. With only some of them, the answer contradicts
+    itself and is refused (test_line_and_answer_rules)."""
+    reason = {"clause_id": "6.1", "reason": "Mechanical breakdown"}
+    every = [{"line_id": line, **reason} for line in ("L1", "L4")]
+    answer = {**GOOD, "answer": "not_covered", "cover_type": "none", "removed_items": every}
+    assessment = assess_coverage(ScriptedChatModel(answers=[answer]), CLAIM, CLAUSES)
+    assert assessment.passed_checks and assessment.attempts == 1
+    assert assessment.result.answer == "not_covered" and assessment.result.removed_items == []

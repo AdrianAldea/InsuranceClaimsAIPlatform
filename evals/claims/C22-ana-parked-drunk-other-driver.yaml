@@ -1,0 +1,23 @@
+id: C22
+title: Ana, parked car hit by a drunk driver who gave details
+group: simple
+status: draft
+why: >
+  6.2 is about the driver of the insured car. Here the drunk driver was in the other car.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-12-11
+  description: >
+    My car was parked. A drunk driver hit it, stopped and gave me all details. My left mirror and
+    front left door are broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace left mirror, net: "250.00", vat: "52.50"}
+    - {id: L2, description: Repair front left door, net: "500.00", vat: "105.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "707.50"  # 907.50 - 200.00 excess

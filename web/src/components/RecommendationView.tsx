@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Clause, Recommendation } from "../types";
+import { type Clause, COVER_TYPES, type Recommendation } from "../types";
 
 const ANSWER = { covered: "Covered", not_covered: "Not covered", unclear: "Unclear" };
 
@@ -66,8 +66,14 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
         {coverage.wording_version && (
           <span className="muted"> · wording {coverage.wording_version}</span>
         )}
-        {coverage.passed_checks === false && <span className="error"> · quote check failed</span>}
+        {coverage.passed_checks === false && <span className="error"> · checks failed</span>}
       </p>
+      {coverage.passed_checks === false && (
+        <p className="error">
+          The agent's answer did not pass the checks in code. Don't rely on the text below; the
+          open points say what is wrong.
+        </p>
+      )}
       {coverage.explanation && <p>{coverage.explanation}</p>}
 
       {coverage.citations && coverage.citations.length > 0 && (
@@ -137,6 +143,12 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
       {payout ? (
         <table className="sums">
           <tbody>
+            {payout.cover_type && (
+              <tr>
+                <td>What happened</td>
+                <td className="num">{COVER_TYPES[payout.cover_type]}</td>
+              </tr>
+            )}
             <tr>
               <td>Eligible lines</td>
               <td className="num">{payout.eligible_total}</td>
@@ -146,7 +158,10 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
               <td className="num">{payout.removed_total}</td>
             </tr>
             <tr>
-              <td>Cover limit {payout.capped_at_limit && "(reached)"}</td>
+              <td>
+                {payout.cover_type === "theft_of_parts" ? "Limit for stolen parts" : "Cover limit"}{" "}
+                {payout.capped_at_limit && "(reached)"}
+              </td>
               <td className="num">{payout.limit}</td>
             </tr>
             <tr>

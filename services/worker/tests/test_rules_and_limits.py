@@ -88,6 +88,20 @@ def test_a_payout_above_the_amount_claimed_is_an_open_point(wordings_loaded: str
     assert texts == ["Payout is above the amount claimed"]
 
 
+def test_the_person_is_told_about_a_late_report(wordings_loaded: str) -> None:
+    def open_points(reported_on: str) -> list[str]:
+        run = Run([intake_answer(), COVERED], wordings_loaded)
+        run.go(claim(reported_on=reported_on))
+        assert run.state["payout"]["amount"] == "1400.00"  # the proposal stays
+        return [p["text"] for p in run.state["review"]["problems"]]
+
+    assert open_points("2026-12-14") == []  # 30 days
+    assert open_points("2026-12-15") == [
+        "Reported 31 days after the incident. Clause 8.1 asks for 30 days and does not say what "
+        "happens after that: decide if this claim can still be paid."
+    ]
+
+
 # --- documents and answers --------------------------------------------------------------
 
 

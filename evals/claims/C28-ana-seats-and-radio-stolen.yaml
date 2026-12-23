@@ -1,0 +1,22 @@
+id: C28
+title: Ana, seats and radio stolen
+group: limits
+status: draft
+why: >
+  From a test on 2026-12-23, where the payout ignored the limit for stolen parts (4.4).
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-10-10
+  description: >
+    Thieves stole both seats and the radio from my car at night. I went to the police the same day.
+  documents: [police_report, repair_estimate]
+  estimate:
+    - {id: L1, description: Two front seats, net: "2800.00", vat: "588.00"}
+    - {id: L2, description: Radio unit, net: "700.00", vat: "147.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: theft_of_parts
+  must_cite: ["4.4"]
+  removed_lines: []
+  payout: "2800.00"  # 4235.00, limited to 3000.00 (4.4), - 200.00 excess

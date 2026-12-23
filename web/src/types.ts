@@ -72,8 +72,21 @@ export interface RemovedItem {
   reason: string;
 }
 
+// What happened to the car. It sets the limit and the excess of the payout; the rules are in
+// services/worker/src/claims_worker/rules/cover_types.py.
+export const COVER_TYPES = {
+  collision: "Collision, impact or overturn (4.1)",
+  parked: "Hit while parked (4.2)",
+  weather: "Hail, storm or flood (4.3)",
+  theft_of_parts: "Stolen parts (4.4)",
+  glass_repair: "Glass repaired (5.3)",
+  glass_replacement: "Glass replaced (5.3)",
+} as const;
+export type CoverType = keyof typeof COVER_TYPES;
+
 export interface Coverage {
   answer?: "covered" | "not_covered" | "unclear";
+  cover_type?: CoverType | "none"; // not there in an assessment from before 23 December 2026
   explanation?: string;
   citations?: Citation[];
   removed_items?: RemovedItem[];
@@ -87,6 +100,7 @@ export interface Coverage {
 
 export interface Payout {
   amount: string;
+  cover_type?: CoverType | null;
   eligible_total: string;
   removed_total: string;
   capped_at_limit: boolean;

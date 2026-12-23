@@ -263,6 +263,7 @@ class Decision(Base):
     removed_line_ids: Mapped[list[str]] = mapped_column(
         ARRAY(String(16)), default=list, server_default="{}"
     )
+    cover_type: Mapped[str | None] = mapped_column(String(32), nullable=True)  # with "change"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -279,9 +280,10 @@ class AuditEvent(Base):
     __tablename__ = "audit_event"
     __table_args__ = (
         CheckConstraint(
-            "detail - ARRAY['error_type', 'file_id', 'interrupt_id', 'job_id', 'kind', 'lines',"
-            " 'missing', 'pages', 'prompt_version', 'reason_code', 'recommendation_version',"
-            " 'removed_line_ids', 'role', 'status', 'wording_version'] = '{}'::jsonb",
+            "detail - ARRAY['cover_type', 'error_type', 'file_id', 'interrupt_id', 'job_id',"
+            " 'kind', 'lines', 'missing', 'pages', 'prompt_version', 'reason_code',"
+            " 'recommendation_version', 'removed_line_ids', 'role', 'status',"
+            " 'wording_version'] = '{}'::jsonb",
             name="ck_audit_ids_only",
         ),
     )

@@ -1,8 +1,11 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
-# Note: Improvement (6.4): new tyres for worn ones. Decide whether the line is removed or a betterment amount is deducted.
 id: C15
 title: Elena, collision repair with new tyres for worn ones
-status: todo
+group: limits
+status: draft
+why: >
+  The tyres were nearly worn out and the customer does not say that the incident damaged them:
+  new ones are an improvement (6.4). The whole line is removed, because nobody has given the
+  value of the old tyres.
 input:
   policy_number: POL-2026-0203
   incident_date: 2026-11-30
@@ -15,8 +18,9 @@ input:
     - {id: L2, description: Replace front right wheel rim, net: "247.93", vat: "52.07"}
     - {id: L3, description: Two new front tyres, net: "198.35", vat: "41.65"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1", "6.4"]
+  removed_lines: [L3]
+  payout: "1050.00"  # 1440.00 - 240.00 tyres - 150.00 excess

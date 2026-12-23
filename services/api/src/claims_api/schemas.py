@@ -207,18 +207,24 @@ class SpecialistIn(BaseModel):
 
 
 ReasonCode = Literal["wrong_clause", "missed_exclusion", "wrong_amount", "missing_fact", "other"]
+# What happened to the car: it sets the limit and the excess of the payout. The same values
+# as in claims_worker/rules/cover_types.py; a worker test compares the two.
+CoverType = Literal[
+    "collision", "parked", "weather", "theft_of_parts", "glass_repair", "glass_replacement"
+]
 
 
 class DecisionIn(BaseModel):
-    """A person's decision. "change" means choosing which lines are not paid; code then
-    recalculates the amount. There is no field for typing an amount, and none for the user
-    or role: the API takes those from the signed-in user."""
+    """A person's decision. "change" means choosing which lines are not paid, and correcting
+    the cover type if needed; code then recalculates the amount. There is no field for typing
+    an amount, and none for the user or role: the API takes those from the signed-in user."""
 
     recommendation_version: int = Field(ge=1)
     action: Literal["approve", "reject", "change"]
     reason_code: ReasonCode | None = None
     reason: Text = Field(default="", max_length=5000)
     removed_line_ids: list[str] = Field(default_factory=list)
+    cover_type: CoverType | None = None  # None: keep the agents' cover type
 
     @model_validator(mode="after")
     def reasons_where_needed(self) -> DecisionIn:
@@ -226,6 +232,8 @@ class DecisionIn(BaseModel):
             raise ValueError("a rejection or a change needs a reason_code and a reason")
         if self.action != "change" and self.removed_line_ids:
             raise ValueError("removed_line_ids is only used with action 'change'")
+        if self.action != "change" and self.cover_type:
+            raise ValueError("cover_type is only used with action 'change'")
         return self
 
 

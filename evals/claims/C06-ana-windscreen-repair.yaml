@@ -1,8 +1,9 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
-# Note: 2026 wording: no excess for a glass repair (5.3). The payout code takes one excess, so decide what to pass for glass repairs.
 id: C06
 title: Ana, stone chip in the windscreen, repaired
-status: todo
+group: simple
+status: draft
+why: >
+  Glass repaired, not replaced: the 2026 wording takes no excess (5.3).
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-05-20
@@ -13,8 +14,9 @@ input:
   estimate:
     - {id: L1, description: Windscreen chip repair, net: "66.12", vat: "13.88"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: glass_repair
+  must_cite: ["5.3"]
+  removed_lines: []
+  payout: "80.00"  # 66.12 + 13.88, no excess for a repair

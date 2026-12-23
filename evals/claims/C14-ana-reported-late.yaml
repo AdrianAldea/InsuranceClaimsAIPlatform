@@ -1,11 +1,14 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
-# Note: 8.1 asks for notice within 30 days. Decide whether late notice means not covered or unclear.
 id: C14
 title: Ana, collision reported after 45 days
-status: todo
+group: simple
+status: draft
+why: >
+  8.1 asks for notice within 30 days, but does not say what happens after that. So the damage is
+  assessed as usual (4.1), and code tells the person who decides that the report was late.
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-09-09
+  reported_on: 2026-10-24
   description: >
     I scraped a wall in a narrow street in September. I only had time to send the claim
     today, 24 October.
@@ -13,8 +16,9 @@ input:
   estimate:
     - {id: L1, description: Repair and paint front right wing, net: "578.51", vat: "121.49"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "500.00"  # 700.00 - 200.00 excess, if the person accepts the late report

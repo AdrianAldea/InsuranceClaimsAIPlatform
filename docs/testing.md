@@ -37,7 +37,7 @@ flowchart LR
 | `model_server.py` | Answers like Ollama, with an answer chosen by a phrase in the description | WireMock.Net |
 | `conftest.py` | The `stack` and `sign_in` fixtures | xUnit collection fixture |
 | `screen.py` | Steps several tests share (`open_quoted_clauses`, `confirm`) | page objects |
-| `test_claim_journeys.py` | 7 whole claims: approve, reject, fraud specialist, team lead, a change above 5,000 EUR, cancelled policy, invented quote | |
+| `test_claim_journeys.py` | 8 whole claims: approve, reject, fraud specialist, team lead, a change above 5,000 EUR, stolen parts, cancelled policy, invented quote | |
 | `test_when_things_break.py` | Model down and *Run again*, worker killed in the middle of a model call, everything restarted, API answering 502 | |
 | `test_files_and_privacy.py` | Refused PDF, deleted draft, the 5 MB limit through nginx, what customers must not see | |
 
@@ -81,6 +81,6 @@ Bugs found while writing the tests, now fixed:
 2. **Live updates for a claim you may not see answered 200 and then broke off**, instead of
    404, and the browser tried again every few seconds. No data was sent (`routes/events.py`).
 
-Still open: test claims C06 to C20 in `evals/claims` wait for their expected results, so the
-retrieval check covers 5 of 20 claims. Radu Ilie, the customer with the cancelled policy, is
+The retrieval check then covered 5 of 20 test claims; since 23 December it covers all of them.
+Their expected results wait for Adrian's check. Radu Ilie, the customer with the cancelled policy, is
 not on the sign-in page, so his claim is made through the API in the tests.

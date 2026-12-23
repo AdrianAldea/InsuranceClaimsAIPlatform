@@ -287,6 +287,9 @@ Four jobs run on every pull request, and on every push to `main`:
 * CI also builds and tests the screen, runs the retrieval eval and the browser tests, and
   ends in one release gate (weeks 2 and 4, then [testing.md](../testing.md)).
 * Azure is optional. The platform runs with Ollama on your PC.
+* Stolen parts and glass have their own limit or excess. `rules/cover_types.py` picks both and
+  passes them to `calculate_payout`, which did not change
+  ([architecture.md, section 4](../architecture.md#which-limit-and-excess-apply)).
 
 ## Your tasks this week
 

@@ -1,8 +1,10 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
-# Note: The incident is in 2026, but Ana's term from 2025-03-01 to 2026-02-28 uses the 2025 wording.
 id: C19
 title: Ana, parked car hit in February, 2025 wording
-status: todo
+group: simple
+status: draft
+why: >
+  The incident is in 2026, but Ana's term from 2025-03-01 to 2026-02-28 uses the 2025 wording,
+  which needs no police report for an unknown driver.
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-02-14
@@ -14,8 +16,9 @@ input:
     - {id: L1, description: Repair rear left door, net: "495.87", vat: "104.13"}
     - {id: L2, description: Paint rear left door, net: "330.58", vat: "69.42"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "800.00"  # 1000.00 - 200.00 excess
