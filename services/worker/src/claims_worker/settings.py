@@ -53,7 +53,9 @@ class WorkerSettings(BaseSettings):
     max_clauses: PositiveInt = 8
 
     # The review agent (a model call after the code checks). Off: code checks only.
+    # Its answer is short. When the model does not stop by itself, the claim waits less long.
     review_agent: bool = True
+    review_max_output_tokens: PositiveInt = 2000
 
     # "model": the trained fraud model (rules/fraud_model.json). "rules": the hand-written ones.
     fraud_score: Literal["model", "rules"] = "model"

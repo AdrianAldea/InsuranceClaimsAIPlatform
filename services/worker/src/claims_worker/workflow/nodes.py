@@ -160,7 +160,7 @@ def review_claim(
             "Check the coverage answer and the lines not paid yourself."
         )
         return [*problems, {"source": "open_point", "text": note}], None
-    return [*problems, *(p.model_dump() for p in found)], version
+    return [*problems, *({"source": "coverage", "text": text} for text in found)], version
 
 
 def check_assessment(state: ClaimState) -> list[dict[str, str]]:

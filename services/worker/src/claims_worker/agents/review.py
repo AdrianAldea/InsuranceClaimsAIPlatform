@@ -4,22 +4,21 @@ Code checks come first (quotes found in the clause text, amounts add up; see
 ``workflow.nodes.review``). The model then helps with what needs a reader: an explanation that
 contradicts the answer, a line removed without a reason, a fact that nobody stated.
 
-**The model answers questions, code finds the problems.** The first version asked the model for
-a list of problems. With qwen3:8b it found every planted error, and also "problems" that were
-none ("L4 was removed, which is correct"), in 3 of 6 correct assessments. Now it answers five
-small questions, and ``find_problems`` compares the answers with the assessment. A line that is
-removed and really excluded can no longer become a problem.
+**It checks blind, and code compares.** The first version showed the model the assessment and
+asked for the problems. qwen3:8b then also reported things that were right ("L4 was removed,
+which is correct"), in 7 of 18 correct assessments. The second version asked small questions,
+and the model copied the mistakes: it saw "L1 removed: a new bumper is cosmetic work" and agreed.
+Now it does not see the answer, or which lines were removed. It gives its own reading, and
+``find_problems`` compares the two.
 
-Only "coverage" problems send the claim back to the coverage agent (once); "other" problems
-are shown to the handler. In .NET terms this is a validator that is itself an LLM call: it may
-add warnings, it never changes the data.
+Every problem sends the claim back to the coverage agent, once. In .NET terms this is a
+validator that is itself an LLM call: it may add warnings, it never changes the data.
 """
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
@@ -29,69 +28,81 @@ from pydantic import BaseModel, Field
 from claims_worker.agents.coverage import ClaimFacts, checked_facts, documents_say
 from claims_worker.agents.prompts import as_data, ask, load_prompt, one_line
 
-# How many of the words of a source must stand in the claim. Below 1, because a model that
-# copies a sentence often changes or drops a word.
+# Limits for the model's answer. Without them it sometimes went on until its last token.
+MAX_STATEMENTS = 12
+MAX_LINES = 30  # of a longer estimate, the lines that are not paid are always among them
+SHORT = 200  # characters
+
+# How many words of the evidence must stand in the claim. Below 1, because a model that copies
+# a sentence often changes or drops a word.
 SAME_WORDS = 0.7
 _WORD = re.compile(r"[^\W_]+")
+_SENTENCE_END = re.compile(r"(?<=[\w)][.!?])\s+(?=[A-Z])")
+# A sentence with one of these words is about the policy. The other questions check those; here
+# the model often calls them invented, because the customer of course did not say them.
+_ABOUT_POLICY = re.compile(r"\b(clauses?|policy|paid|pays?|cover(s|ed)?|exclu\w+)\b", re.IGNORECASE)
 
 
-class StatedFact(BaseModel):
-    words: str = Field(description="Copied from the explanation", max_length=300)
-    source: str = Field(
-        description="Copied from the description, the documents or the estimate; empty if they "
-        "do not say it",
-        max_length=300,
-    )
+class StatementCheck(BaseModel):
+    number: int
+    evidence: str = Field(description="Words copied from the claim, or: nothing", max_length=SHORT)
+    verdict: Literal["in_claim", "not_in_claim", "no_fact"]
 
 
 class LineCheck(BaseModel):
-    line_id: str = Field(description="Id of the estimate line, e.g. L3")
-    why: str = Field(description="One short sentence", max_length=300)
-    excluded: bool = Field(description="A quoted exclusion describes this line")
+    line_id: str = Field(description="Id of the estimate line, e.g. L3", max_length=10)
+    why: str = Field(description="One short sentence", max_length=SHORT)
+    excluded: bool = Field(description="A clause that excludes something describes this line")
 
 
 class ReviewResult(BaseModel):
     """What the model must return. The reason comes before each yes or no, because a model
     writes from left to right and a reason written afterwards only defends the answer."""
 
-    facts: list[StatedFact] = Field(max_length=6)
-    explanation_says: Literal["covered", "not_covered", "unclear"]
-    clause_check: str = Field(description="One short sentence", max_length=300)
+    statements: list[StatementCheck] = Field(max_length=MAX_STATEMENTS)
+    statements_say: Literal["covered", "not_covered", "unclear"]
+    clause_check: str = Field(description="One short sentence", max_length=SHORT)
     clause_fits: bool
-    lines: list[LineCheck]
-    unrelated_lines: list[str] = Field(description="Line ids; empty if none")
-
-
-class ReviewProblem(BaseModel):
-    source: Literal["coverage", "other"]
-    text: str
+    lines: list[LineCheck] = Field(max_length=MAX_LINES)
 
 
 def review_assessment(
     model: BaseChatModel,
     claim: ClaimFacts,
     coverage: Mapping[str, Any],
-) -> tuple[list[ReviewProblem], str]:
+) -> tuple[list[str], str]:
     """Return the problems and the version of the prompt that was used."""
     prompt = load_prompt("review")
-    assessment = {
-        key: coverage.get(key) for key in ("answer", "explanation", "citations", "removed_items")
-    }
+    said = statements(coverage["explanation"])
+    numbered = "\n".join(f"{number}. {text}" for number, text in enumerate(said, start=1))
+    clauses = "\n".join(f"[{c['clause_id']}] {one_line(c['quote'])}" for c in coverage["citations"])
     message = (
-        f"{_claim_text(claim)}\n\n"
-        f"Assessment to check:\n{as_data(json.dumps(assessment, indent=1, ensure_ascii=False))}"
+        f"{_claim_text(claim, _removed(coverage))}\n\n"
+        f"Clauses of the policy:\n{as_data(clauses or 'none')}\n\n"
+        f"Statements:\n{as_data(numbered)}"
     )
     messages = [SystemMessage(prompt.text), HumanMessage(message)]
     answers = ask(model, ReviewResult, messages, prompt)
     return find_problems(answers, claim, coverage), prompt.version
 
 
-def _claim_text(claim: ClaimFacts) -> str:
+def statements(explanation: str) -> list[str]:
+    """The sentences of the explanation, in one line each."""
+    return _SENTENCE_END.split(one_line(explanation))[:MAX_STATEMENTS]
+
+
+def _removed(coverage: Mapping[str, Any]) -> dict[str, str]:
+    """Line id -> the clause that it is not paid by."""
+    return {item["line_id"]: item["clause_id"] for item in coverage["removed_items"]}
+
+
+def _claim_text(claim: ClaimFacts, removed: Mapping[str, str]) -> str:
     """The claim without amounts: code checks those."""
-    lines = "\n".join(f"{line.id}: {one_line(line.description)}" for line in claim.lines)
+    first = sorted(claim.lines, key=lambda line: line.id not in removed)[:MAX_LINES]
+    lines = "\n".join(f"{ln.id}: {one_line(ln.description)}" for ln in claim.lines if ln in first)
     facts = "\n".join(f"- {fact}" for fact in checked_facts(claim))
     return (
-        f"Customer's description:\n{as_data(claim.description)}\n\n"
+        f"The customer wrote:\n{as_data(claim.description)}\n\n"
         f"{documents_say(claim)}"
         f"Facts checked by code:\n{facts}\n\n"
         f"Estimate lines:\n{as_data(lines)}"
@@ -100,55 +111,49 @@ def _claim_text(claim: ClaimFacts) -> str:
 
 def find_problems(
     answers: ReviewResult, claim: ClaimFacts, coverage: Mapping[str, Any]
-) -> list[ReviewProblem]:
-    """Compare the model's answers with the assessment."""
+) -> list[str]:
+    """Compare the model's reading with the assessment."""
+    said = statements(coverage["explanation"])
+    invented = [
+        said[check.number - 1]
+        for check in answers.statements
+        if 1 <= check.number <= len(said)
+        and not _ABOUT_POLICY.search(said[check.number - 1])
+        and _is_invented(check, claim)
+    ]
+    problems = [f"Nobody said this, but the explanation does: “{text}”" for text in invented]
     answer = coverage["answer"]
-    texts = [
-        f"The explanation says “{fact.words}”, which is not in the claim or its documents."
-        for fact in answers.facts
-        if _is_invented(fact, claim, coverage["explanation"])
-    ]
-    if answer != "unclear":  # an unclear answer goes to a person in any case
-        if (says := answers.explanation_says) != answer:
-            text = f"The answer is “{answer}”, but the explanation reads as “{says}”."
-            texts.append(text.replace("_", " "))
-        if not answers.clause_fits:
-            quoted = ", ".join(c["clause_id"] for c in coverage["citations"])
-            texts.append(f"Clause {quoted} may not fit the incident: {answers.clause_check}")
-    problems = [ReviewProblem(source="coverage", text=text) for text in texts]
-    return problems + _line_problems(answers, coverage) if answer == "covered" else problems
-
-
-def _line_problems(answers: ReviewResult, coverage: Mapping[str, Any]) -> list[ReviewProblem]:
-    removed = {item["line_id"]: item["clause_id"] for item in coverage["removed_items"]}
-    problems = []
-    for line in answers.lines:
-        if line.excluded and line.line_id not in removed:
-            text = f"Line {line.line_id} is paid, but an exclusion may apply: {line.why}"
-        elif not line.excluded and line.line_id in removed:
-            clause = removed[line.line_id]
-            text = f"Line {line.line_id} is not paid, but clause {clause} may not fit: {line.why}"
-        else:
-            continue
-        problems.append(ReviewProblem(source="coverage", text=text))
-    problems += [
-        ReviewProblem(
-            source="other", text=f"Line {line_id} may have nothing to do with this incident."
-        )
-        for line_id in answers.unrelated_lines
-        if line_id not in removed
-    ]
+    if answer == "unclear":  # a person decides in any case, and nothing is paid yet
+        return problems
+    if (says := answers.statements_say) != answer:
+        text = f"The answer is “{answer}”, but the explanation reads as “{says}”."
+        problems.append(text.replace("_", " "))
+    if not answers.clause_fits:
+        quoted = ", ".join(c["clause_id"] for c in coverage["citations"])
+        problems.append(f"Clause {quoted} may not fit the incident: {answers.clause_check}")
+    if answer == "covered":
+        problems += _line_problems(answers.lines, _removed(coverage))
     return problems
 
 
-def _is_invented(fact: StatedFact, claim: ClaimFacts, explanation: str) -> bool:
-    """True when the explanation says it and the source is empty or not in the claim. The model
-    can invent a source too, so its word is not enough."""
-    if not _is_in(fact.words, explanation) or "clause" in fact.words.lower():
-        return False
-    return not fact.source.strip() or not _is_in(fact.source, _claim_text(claim))
+def _line_problems(lines: Sequence[LineCheck], removed: Mapping[str, str]) -> list[str]:
+    problems = []
+    for line in lines:
+        if line.excluded and line.line_id not in removed:
+            problems.append(f"Line {line.line_id} is paid, but may be excluded: {line.why}")
+        if not line.excluded and line.line_id in removed:
+            clause = removed[line.line_id]
+            problems.append(
+                f"Line {line.line_id} is not paid, but clause {clause} may not fit: {line.why}"
+            )
+    return problems
 
 
-def _is_in(quote: str, text: str) -> bool:
-    words, known = _WORD.findall(quote.lower()), set(_WORD.findall(text.lower()))
-    return bool(words) and sum(word in known for word in words) >= SAME_WORDS * len(words)
+def _is_invented(check: StatementCheck, claim: ClaimFacts) -> bool:
+    """The model says so, or it says "in the claim" with words that are not there: it can
+    invent the evidence too."""
+    if check.verdict != "in_claim":
+        return check.verdict == "not_in_claim"
+    words = _WORD.findall(check.evidence.lower())
+    known = set(_WORD.findall(_claim_text(claim, {}).lower()))
+    return sum(word in known for word in words) < SAME_WORDS * len(words)

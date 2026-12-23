@@ -1,12 +1,13 @@
 """The review agent: a model reads the coverage assessment after the code checks.
 
-The model answers questions, and ``find_problems`` compares the answers with the assessment.
-"coverage" problems send the claim back to the coverage agent once; other problems, and a
-review that failed, are shown to the handler. It never blocks a claim.
+The model reads the claim without seeing the answer, and ``find_problems`` compares the two.
+A problem sends the claim back to the coverage agent once. What is still open then, and a
+review that failed, is shown to the handler. It never blocks a claim.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -15,7 +16,13 @@ import pytest
 from workflow_helpers import COVERED, claim, intake_answer, problems, review_answer, reviewed_run
 
 from claims_worker.agents.coverage import ClaimFacts
-from claims_worker.agents.review import ReviewResult, find_problems
+from claims_worker.agents.fake import ScriptedChatModel
+from claims_worker.agents.review import (
+    MAX_LINES,
+    ReviewResult,
+    find_problems,
+    review_assessment,
+)
 from claims_worker.rules.payout import EstimateLine
 
 KEEPS_BUMPER = {"line_id": "L1", "why": "A new bumper is a repair", "excluded": False}
@@ -40,14 +47,6 @@ def test_a_coverage_problem_gets_one_recheck(wordings_loaded: str) -> None:
     # The handler sees what is still open.
     text = "Line L4 is not paid, but clause 6.1 may not fit: It was damaged"
     assert problems(run) == [{"source": "coverage", "text": text}]
-
-
-def test_other_problems_go_to_the_handler_without_a_recheck(wordings_loaded: str) -> None:
-    unrelated = review_answer(unrelated_lines=["L2"])
-    run = reviewed_run([intake_answer(), COVERED], [unrelated], wordings_loaded)
-    run.go(claim())
-    assert "coverage_recheck" not in run.steps
-    assert [p["source"] for p in problems(run)] == ["other"]
 
 
 def test_a_failed_review_never_blocks_the_claim(wordings_loaded: str) -> None:
@@ -75,39 +74,40 @@ FACTS = ClaimFacts(
 
 def found(coverage: dict[str, Any] | None = None, **answers: Any) -> list[str]:
     result = ReviewResult.model_validate(review_answer(**answers))
-    return [p.text for p in find_problems(result, FACTS, {**COVERED, **(coverage or {})})]
+    return find_problems(result, FACTS, {**COVERED, **(coverage or {})})
 
 
-def invented(words: str, source: str) -> bool:
-    fact = {"words": words, "source": source}
-    return bool(found({"explanation": f"{words}. So it is covered."}, facts=[fact]))
+def invented(sentence: str, verdict: str, evidence: str) -> bool:
+    check = {"number": 1, "evidence": evidence, "verdict": verdict}
+    return bool(found({"explanation": sentence}, statements=[check]))
 
 
 @pytest.mark.parametrize(
-    ("words", "source"),
+    ("sentence", "verdict", "evidence"),
     [
-        ("The driver left", "drove off"),
-        ("The driver left", "Someone hit my parked car and drove off"),  # a word is missing
-        ("The police report was sent", "Documents received: police_report"),
-        ("It happened on 14 November", "incident date: 2026-11-14"),
-        ("Clause 4.2 covers this", ""),  # about a clause, not about what happened
+        ("The driver left.", "in_claim", "drove off"),
+        ("The driver left.", "in_claim", "Someone hit my parked car and drove off"),  # a word less
+        ("The police report was sent.", "in_claim", "Documents received: police_report"),
+        ("It happened on 14 November.", "in_claim", "incident date: 2026-11-14"),
+        ("Somebody has to call the garage.", "no_fact", "nothing"),
+        ("Clause 4.2 covers this.", "not_in_claim", "nothing"),  # about the policy
     ],
 )
-def test_a_fact_with_a_source_in_the_claim_is_fine(words: str, source: str) -> None:
-    assert not invented(words, source)
+def test_a_statement_that_the_claim_supports(sentence: str, verdict: str, evidence: str) -> None:
+    assert not invented(sentence, verdict, evidence)
 
 
-def test_a_fact_without_a_real_source_is_a_problem() -> None:
-    assert invented("The car was in a race", "")
-    assert invented("The car was in a race", "the car was in a race")  # the model made it up
+def test_a_statement_that_nobody_made_is_a_problem() -> None:
+    assert invented("The car was in a race.", "not_in_claim", "nothing")
+    assert invented("The car was in a race.", "in_claim", "I was in a race")  # made up as well
 
 
-def test_words_that_the_explanation_does_not_have_are_dropped() -> None:
-    assert not found(facts=[{"words": "The car was stolen in Paris", "source": ""}])
+def test_a_number_that_does_not_exist_is_ignored() -> None:
+    assert not found(statements=[{"number": 9, "evidence": "nothing", "verdict": "not_in_claim"}])
 
 
 def test_an_explanation_that_says_the_opposite() -> None:
-    assert found(explanation_says="not_covered") == [
+    assert found(statements_say="not_covered") == [
         "The answer is “covered”, but the explanation reads as “not covered”."
     ]
 
@@ -119,12 +119,25 @@ def test_a_clause_about_something_else() -> None:
 
 def test_a_paid_line_that_an_exclusion_describes() -> None:
     [text] = found({"removed_items": []})
-    assert text.startswith("Line L4 is paid, but an exclusion may apply")
+    assert text.startswith("Line L4 is paid, but may be excluded")
     assert not found(lines=[KEEPS_BUMPER])
 
 
 def test_an_unclear_answer_is_not_compared() -> None:
     """A person decides it anyway, and nothing is paid or removed yet."""
-    assert not found(
-        {"answer": "unclear", "removed_items": []}, clause_fits=False, unrelated_lines=["L1"]
+    assert not found({"answer": "unclear", "removed_items": []}, clause_fits=False)
+
+
+def test_the_model_does_not_see_what_it_checks() -> None:
+    """It used to repeat the mistakes of the assessment. It also gets at most 30 lines, and the
+    ones that are not paid are always among them."""
+    lines = [EstimateLine(f"L{n}", f"Part {n}", Decimal(1), Decimal(0)) for n in range(1, 101)]
+    removed = [{"line_id": "L99", "clause_id": "6.1", "reason": "Because I say so"}]
+    model = ScriptedChatModel(answers=[review_answer(lines=[])])
+    review_assessment(
+        model, replace(FACTS, lines=tuple(lines)), {**COVERED, "removed_items": removed}
     )
+    message = str(model.calls[0][1].content)
+    assert "Because I say so" not in message and '"covered"' not in message
+    assert "L99: Part 99" in message and message.count(": Part ") == MAX_LINES
+    assert "1. Covered under 4.2.\n2. Polishing an undamaged door" in message

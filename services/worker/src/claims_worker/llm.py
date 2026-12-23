@@ -162,6 +162,14 @@ def get_chat_model(settings: WorkerSettings, name: str | None = None) -> BaseCha
             )
 
 
+def get_review_model(settings: WorkerSettings) -> BaseChatModel | None:
+    """The chat model with a shorter answer for the review agent, or None when it is off."""
+    if not settings.review_agent:
+        return None
+    limit = {"llm_max_output_tokens": settings.review_max_output_tokens}
+    return get_chat_model(settings.model_copy(update=limit))
+
+
 def get_vision_model(settings: WorkerSettings) -> BaseChatModel | None:
     """The model that looks at photos, or None when the photo agent is switched off."""
     if not settings.photo_agent:

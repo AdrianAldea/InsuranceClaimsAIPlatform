@@ -20,6 +20,7 @@ from claims_worker.llm import (
     embedding_model_id,
     get_chat_model,
     get_embeddings,
+    get_review_model,
     get_strong_chat_model,
     get_vision_model,
 )
@@ -62,10 +63,9 @@ class WorkflowContext:
 def create_context(settings: WorkerSettings) -> WorkflowContext:
     """The real thing, for the worker and for the release gate. In .NET terms: the service
     registrations in ``Program.cs``."""
-    model = get_chat_model(settings)
     return WorkflowContext(
-        model=model,
-        review_model=model if settings.review_agent else None,
+        model=get_chat_model(settings),
+        review_model=get_review_model(settings),
         embeddings=get_embeddings(settings),
         embedding_model=embedding_model_id(settings),
         policy=McpPolicyService(settings.policy_service_url),

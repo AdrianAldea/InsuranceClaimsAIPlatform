@@ -25,7 +25,7 @@ import yaml
 from langchain_core.language_models import BaseChatModel
 
 from claims_worker.agents.coverage import CoverageResult, check_result
-from claims_worker.llm import get_chat_model
+from claims_worker.llm import get_review_model
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval.loader import DEFAULT_DIR
 from claims_worker.retrieval.search import SearchHit
@@ -239,7 +239,7 @@ def main() -> int:
     parser.add_argument("--hidden", action="store_true", help="hidden.yaml, not cases.yaml")
     parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
-    model = None if args.code_only else get_chat_model(get_settings())
+    model = None if args.code_only else get_review_model(get_settings())
     cases = load_cases(HIDDEN_FILE if args.hidden else CASES_FILE)
     results = [run_review_eval(model, cases) for _ in range(args.repeat)]
     for result in results:

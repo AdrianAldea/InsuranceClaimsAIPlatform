@@ -150,20 +150,22 @@ uv run python -m claims_worker.eval_review --repeat 3    # with the model
 
 Code alone finds 10 of the 14, with no false alarm. The other 4 need somebody who reads.
 
-**The first measurement changed the design.** The agent used to write a list of problems. qwen3:8b found all 14
-errors that way, but it also complained about correct assessments, such as "L4 was not damaged, so its removal is
-correctly justified". In the app, that sends a good answer back to the coverage agent. A stricter prompt helps a
-little; a different question helps more:
+**Measuring changed the design twice.** Each version was run on the PC with qwen3:8b:
 
-| Before | Now |
-|---|---|
-| "Report the problems you find" | "Which exclusion describes line L4?", "Where does the customer say this?" |
-| The model decides what is wrong | `find_problems` in `agents/review.py` compares the answers with the assessment |
+| Version | What the model gets | What went wrong |
+|---|---|---|
+| 1 | The assessment. "Report the problems you find" | It found every error, and also "problems" that were none: "L4 was not damaged, so its removal is correctly justified". In the app, that sends a good answer back to the coverage agent |
+| 2 | The assessment, and small questions such as "does an exclusion describe line L1?" | It copied the mistakes. It read "L1 removed: a new bumper is cosmetic work" and answered that a bumper is cosmetic work |
+| 3 | The claim, the quoted clauses and the sentences of the explanation, **but not the answer and not the removed lines** | See the results |
 
-A line that is not paid and that an exclusion really describes gives no problem, whatever the model writes about it.
-And when the model says that the customer mentioned a race, code looks for those words in the claim.
+In version 3 the model gives its own reading, and `find_problems` in `agents/review.py` compares it with the
+assessment. It works like a second doctor who is not told what the first one found. A line that is not paid and that
+an exclusion really describes gives no problem, whatever the model writes about it.
 
-`evals/review/hidden.yaml` has 10 more cases that were written before this change and not used to tune it. A score on
+One more thing from these runs: sometimes the model did not stop and wrote until its last token, 47 seconds for one
+answer. Every list and every text in `ReviewResult` now has a maximum length, and the answer has 2,000 tokens.
+
+`evals/review/hidden.yaml` has 10 more cases that were written before version 2 and not used to tune it. A score on
 cases that you tuned with is always too good; it is the same reason why you don't test a trained model on its
 training data. The results are in [evals/README.md](../../evals/README.md#planted-errors-for-the-reviewer).
 

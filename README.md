@@ -36,7 +36,7 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Multi-agent orchestration | A LangGraph workflow runs three specialised agents (intake, coverage and review) with fixed routing | `workflow/graph.py` |
 | Human in the loop | A claim pauses for the customer, a fraud specialist or a handler, and resumes days later | `workflow/nodes.py` |
 | Durable workflow | State is saved in PostgreSQL after every step, so a claim survives a restart | `runner.py` |
-| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, the answers to five questions from review | `agents/` |
+| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, the answers to four questions from review | `agents/` |
 | Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
 | Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
 | Rules plus model | Code calculates the payout. A small trained model, not a language model, gives the fraud score with its reasons. The coverage model never sees amounts. | `rules/`, `ml/fraud/`, `docs/fraud-model.md` |
@@ -44,7 +44,7 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Model cascade and query rewrite | Off by default. An answer that cannot be used goes to one rewritten search, then to a stronger model. Each is switched on only if the test claims get better. | `workflow/cascade.py` |
 | Swappable models | Ollama or Azure OpenAI, chosen by a setting; tests use scripted answers | `llm.py` |
 | Audit log and prompt versions | An append-only log records each step, and each coverage answer stores the version of its prompt | `runner.py`, `prompts/` |
-| Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses it quotes and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
+| Model as reviewer | After the code checks, a review agent reads the claim, the explanation and the quoted clauses, without seeing the answer. Code compares its reading with the answer. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
 | Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse on the same PC shows every prompt and answer, one session per claim. | tracing.py, infra/local/langfuse.compose.yaml |
 | Document reading | Digital PDFs are read with pdfplumber, scans and photos of a paper with Docling. An estimate must add up to its total. Facts from reports come with a quote that code finds again on the page, and the handler’s screen marks that place. | services/documents, documents/, agents/documents.py |
 | Vision | A vision model picks the damaged parts in each photo from a fixed list. Code compares them with the estimate, and also finds a photo from before the incident or from another claim. | agents/photos.py, rules/documents.py |

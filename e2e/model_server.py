@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import base64
 import json
-import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -110,17 +109,13 @@ REPORT_FACTS = {
 }
 
 
-def review(message: str) -> dict[str, Any]:
-    """A reviewer who agrees with everything in the assessment it is shown."""
-    answer = re.search(r'"answer": "(\w+)"', message)
-    return {
-        "facts": [],
-        "explanation_says": answer.group(1) if answer else "unclear",
-        "clause_check": "Scripted: the clause fits.",
-        "clause_fits": True,
-        "lines": [],
-        "unrelated_lines": [],
-    }
+REVIEW = {  # a reviewer who finds nothing wrong with a covered claim
+    "statements": [],
+    "statements_say": "covered",
+    "clause_check": "Scripted: the clause fits.",
+    "clause_fits": True,
+    "lines": [],
+}
 
 
 def photo_findings(url: str) -> dict[str, Any]:
@@ -157,7 +152,7 @@ mode_changed = threading.Condition()
 
 def answer_for(schema: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
     if schema == "ReviewResult":
-        return review(str(messages[-1]["content"]))
+        return REVIEW
     if schema == "PhotoAnswer":
         [picture] = [part for part in messages[-1]["content"] if part["type"] == "image_url"]
         return photo_findings(picture["image_url"]["url"])
