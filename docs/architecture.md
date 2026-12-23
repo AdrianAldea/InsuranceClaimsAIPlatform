@@ -476,8 +476,9 @@ flowchart TD
 * **The document agent may only point.** It returns a value and the words that say it. Code
   looks the words up in the document. A quote that is not there, a date that is not in its
   quote, or a registration number that is not in the document is dropped.
-* **The photo agent only describes.** It picks parts from a fixed list (`rear_bumper`,
-  `bonnet`, ...), because in its own words the model listed the same door 90 times. Left and
+* **The photo agent only describes, and in short questions** (`agents/photos.py`): which words are
+  in the photo, then one state for each part of a fixed list (`rear_bumper`, `bonnet`, ...), then a
+  second look at each part that seems damaged. Only parts that are damaged twice count. Left and
   right are left out: they swap when a car is seen from the front.
 * **Code compares** (`rules/documents.py`). Parts named on a line are looked up in the photos.
   A line that will not be paid is not complained about.
