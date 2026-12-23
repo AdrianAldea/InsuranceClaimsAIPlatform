@@ -1,8 +1,10 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
-# Note: The policy was cancelled on 2026-06-30. The policy service reports the status; the agent should not need a clause.
 id: C07
 title: Radu, collision after the policy was cancelled
-status: todo
+group: limits
+status: draft
+why: >
+  The policy was cancelled on 2026-06-30, before the incident. The policy service says so and
+  code answers; no model is asked, so there is no clause to cite.
 input:
   policy_number: POL-2025-0009
   incident_date: 2026-07-15
@@ -13,8 +15,9 @@ input:
     - {id: L1, description: Replace front bumper, net: "743.80", vat: "156.20"}
     - {id: L2, description: Replace headlight, net: "330.58", vat: "69.42"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2025
+  policy_status: cancelled
+  answer: not_covered
+  must_cite: []
+  removed_lines: []
+  payout: "0.00"

@@ -27,7 +27,9 @@ from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
 from claims_worker.llm import describe_failure
 from claims_worker.pipeline import find_clauses
+from claims_worker.rules.cover_types import PayoutTerms, payout_terms
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
+from claims_worker.rules.notice import late_notice
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
@@ -66,24 +68,24 @@ def claim_facts(state: ClaimState) -> ClaimFacts:
         wording_version=state["policy"]["wordingVersion"],
         lines=estimate_lines(state),
         documents=tuple(state.get("documents", [])),
+        reported_on=date.fromisoformat(state["reported_on"]),
+        country=state["facts"].get("country"),  # not there in a claim from before this field
+        incident_type=state["facts"]["incident_type"],
     )
 
 
 def payout_without(
-    removed: list[str], state: ClaimState, ctx: WorkflowContext
-) -> tuple[PayoutResult, dict[str, Any]]:
-    """The amount when ``removed`` lines are not paid, and the policy limits it used."""
+    removed: list[str], cover_type: str | None, state: ClaimState, ctx: WorkflowContext
+) -> tuple[PayoutResult, PayoutTerms]:
+    """The amount when ``removed`` lines are not paid, and the limit and excess it used."""
     limits = ctx.policy.get_limits(
         state["policy_number"], date.fromisoformat(state["incident_date"])
     )
+    terms = payout_terms(cover_type, state["policy"].get("wordingVersion"), limits)
     result = calculate_payout(
-        estimate_lines(state),
-        removed,
-        limit=Decimal(limits["coverLimit"]),
-        excess=Decimal(limits["excess"]),
-        covered=True,
+        estimate_lines(state), removed, limit=terms.limit, excess=terms.excess, covered=True
     )
-    return result, limits
+    return result, terms
 
 
 def coverage_record(assessment: CoverageAssessment) -> dict[str, Any]:
@@ -106,6 +108,7 @@ def run_coverage(state: ClaimState, ctx: WorkflowContext, feedback: list[str]) -
         # No cover on that date. Code decides this; there is nothing for a model to read.
         return {
             "answer": "not_covered",
+            "cover_type": "none",
             "removed_items": [],
             "citations": [],
             "missing_information": [],
@@ -204,17 +207,19 @@ def payout(state: ClaimState, runtime: Ctx) -> Update:
     if cover["answer"] != "covered" or not cover["passed_checks"]:
         return {"payout": None}  # a person decides; no amount is proposed
     removed = [item["line_id"] for item in cover["removed_items"]]
-    result, limits = payout_without(removed, state, runtime.context)
+    cover_type = cover.get("cover_type")
+    result, terms = payout_without(removed, cover_type, state, runtime.context)
     return {
         "payout": {
+            "cover_type": cover_type,
             "amount": str(result.amount),
             "eligible_total": str(result.eligible_total),
             "removed_total": str(result.removed_total),
             "capped_at_limit": result.capped_at_limit,
             "excess_applied": str(result.excess_applied),
             "removed_line_ids": list(result.removed_line_ids),
-            "limit": limits["coverLimit"],
-            "excess": limits["excess"],
+            "limit": str(terms.limit),
+            "excess": str(terms.excess),
         }
     }
 
@@ -236,6 +241,8 @@ def review(state: ClaimState, runtime: Ctx) -> Update:
             problems.append({"source": "payout", "text": "Kept lines do not add up"})
         if Decimal(paid["amount"]) > Decimal(state["amount_claimed"]):
             problems.append({"source": "payout", "text": "Payout is above the amount claimed"})
+    if late := late_notice(claim_facts(state).incident_date, claim_facts(state).reported_on):
+        problems.append({"source": "open_point", "text": late})
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):
@@ -315,12 +322,15 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
         letter = rejection_letter(**common, reason=choice.get("reason", ""))
         return {"outcome": {"status": "rejected", "amount": "0.00", "letter": letter}}
 
-    # Approve or change: code recalculates the amount from the lines the person kept.
+    # Approve or change: code recalculates the amount from the lines the person kept, with the
+    # limit and excess of the cover type (the agents' one, unless the person corrected it).
+    cover = state.get("coverage", {})
+    cover_type = choice.get("cover_type") or cover.get("cover_type")
     if choice["action"] == "change":
         removed = list(choice.get("removed_line_ids", []))
     else:
-        removed = [item["line_id"] for item in state.get("coverage", {}).get("removed_items", [])]
-    result, limits = payout_without(removed, state, runtime.context)
+        removed = [item["line_id"] for item in cover.get("removed_items", [])]
+    result, terms = payout_without(removed, cover_type, state, runtime.context)
     if result.amount > TEAM_LEAD_ABOVE and choice.get("role") != "team_lead":
         # The person kept lines the agents removed and the payout is now above the
         # handler's limit: a team lead decides instead. Checked on the FINAL amount.
@@ -328,6 +338,9 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
             f"{choice.get('user', 'The handler')} chose to pay {result.amount} EUR, above "
             f"{TEAM_LEAD_ABOVE} EUR: a team lead decides."
         )
+        if cover_type != cover.get("cover_type"):
+            # The proposal on the screen is still the agents' one, so say what was corrected.
+            note += f" The handler changed the cover type to {cover_type}."
         problems = [*state.get("review", {}).get("problems", [])]
         return {
             "decided_by_role": "team_lead",
@@ -335,6 +348,10 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
             "outcome": {"status": "needs_team_lead"},
         }
     letter = approval_letter(
-        **common, amount=str(result.amount), excess=limits["excess"], removed=removed
+        **common,
+        amount=str(result.amount),
+        excess=str(terms.excess),
+        limit=str(terms.limit) if result.capped_at_limit else None,
+        removed=removed,
     )
     return {"outcome": {"status": "approved", "amount": str(result.amount), "letter": letter}}

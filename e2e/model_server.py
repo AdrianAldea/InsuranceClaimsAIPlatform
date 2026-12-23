@@ -29,6 +29,7 @@ def intake(kind: str, other_driver_known: bool | None, parts: list[str]) -> dict
         "incident_type": kind,
         "other_driver_known": other_driver_known,
         "place": "street",
+        "country": None,
         "damaged_parts": parts,
         "summary": "Scripted summary.",
     }
@@ -44,6 +45,7 @@ def coverage(
         )
     return {
         "answer": answer,
+        "cover_type": {"4.1": "collision", "4.2": "parked", "4.4": "theft_of_parts"}[clause],
         "removed_items": [
             {"line_id": line, "clause_id": "6.1", "reason": reason}
             for line, reason in (removed or {}).items()
@@ -57,6 +59,7 @@ def coverage(
 # The quotes are copied from data/policies: the worker checks them against the real clauses.
 PARKED = "caused by another vehicle while your car is parked"
 COLLISION = "accidental damage to your car caused by a collision"
+THEFT = "We pay for parts stolen from your car and for damage"
 
 # phrase in the description -> (intake answer, coverage answer). First match wins.
 SCENARIOS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
@@ -71,6 +74,10 @@ SCENARIOS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "polish the door too": (
         intake("collision", None, ["front bumper"]),
         coverage("4.1", COLLISION, {"L2": "The door was not damaged"}),
+    ),
+    "stole the seats": (
+        intake("theft", None, ["seats"]),
+        coverage("4.4", THEFT),
     ),
     # The model invents a quote every time: the quote check must catch it.
     "hit a deer": (

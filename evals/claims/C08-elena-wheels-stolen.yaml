@@ -1,8 +1,10 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
-# Note: Theft of parts has its own limit of 3,000 euro (4.4). Decide which limit the payout uses.
 id: C08
 title: Elena, four wheels stolen overnight
-status: todo
+group: limits
+status: draft
+why: >
+  Theft of parts has its own limit of 3,000 euro (4.4). Like the cover limit (5.1), it is
+  applied first and the excess is deducted after it.
 input:
   policy_number: POL-2026-0203
   incident_date: 2026-08-20
@@ -14,8 +16,9 @@ input:
     - {id: L1, description: Four alloy wheels with tyres, net: "2892.56", vat: "607.44"}
     - {id: L2, description: Labour and wheel bolts, net: "123.97", vat: "26.03"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: theft_of_parts
+  must_cite: ["4.4"]
+  removed_lines: []
+  payout: "2850.00"  # 3650.00, limited to 3000.00 (4.4), - 150.00 excess

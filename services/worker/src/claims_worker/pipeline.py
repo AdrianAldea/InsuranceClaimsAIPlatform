@@ -5,17 +5,19 @@ The platform itself runs ``workflow/graph.py``: the same steps, with routing to 
 retries and saved state. The steps in order:
 
 1. ``get_policy`` / ``get_limits`` over MCP: which wording applies on the incident date,
-   and the limit and excess. Code, not the model, decides this.
-2. Hybrid search in that wording version only.
-3. The coverage agent proposes an answer with citations; code checks the quotes.
-4. ``calculate_payout`` turns the kept lines into an amount. Only when the answer is
-   "covered" and the checks passed; otherwise a handler decides.
+   and the limits and excesses. Code, not the model, decides this.
+2. The intake agent reads the facts. If a document is missing, the customer is asked and the
+   assessment ends here.
+3. Hybrid search in that wording version only.
+4. The coverage agent proposes an answer with citations; code checks the quotes.
+5. ``calculate_payout`` turns the kept lines into an amount, with the limit and excess of
+   the cover type. Only when the answer is "covered" and the checks passed; otherwise a
+   handler decides.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from decimal import Decimal
 
 import psycopg
 from langchain_core.embeddings import Embeddings
@@ -28,7 +30,9 @@ from claims_worker.agents.coverage import (
     CoverageResult,
     assess_coverage,
 )
+from claims_worker.agents.intake import IntakeFacts, extract_facts, missing_items
 from claims_worker.retrieval.search import SearchHit, hybrid_search
+from claims_worker.rules.cover_types import payout_terms
 from claims_worker.rules.payout import PayoutResult, calculate_payout
 
 
@@ -36,8 +40,10 @@ from claims_worker.rules.payout import PayoutResult, calculate_payout
 class ClaimAssessment:
     wording_version: str | None
     policy_status: str
-    coverage: CoverageAssessment | None
+    coverage: CoverageAssessment | None  # None: no model was asked
     payout: PayoutResult | None  # None: no amount until a handler decides
+    facts: IntakeFacts | None = None
+    missing: tuple[str, ...] = ()  # documents the customer is asked for
 
 
 def search_query(claim: ClaimFacts) -> str:
@@ -49,7 +55,12 @@ def find_clauses(
     conn: psycopg.Connection, embeddings: Embeddings, embedding_model: str, claim: ClaimFacts
 ) -> list[SearchHit]:
     return hybrid_search(
-        conn, embeddings, embedding_model, claim.wording_version, search_query(claim)
+        conn,
+        embeddings,
+        embedding_model,
+        claim.wording_version,
+        search_query(claim),
+        required=claim.required_clauses,
     )
 
 
@@ -71,7 +82,19 @@ async def assess_claim(
         # No cover on that date: nothing for the model to decide.
         return ClaimAssessment(policy.get("wordingVersion"), policy["status"], None, None)
 
-    claim = replace(claim, wording_version=policy["wordingVersion"])
+    facts, _ = extract_facts(model, claim.description)
+    missing = missing_items(facts, policy["wordingVersion"], claim.documents, len(claim.lines))
+    if missing:
+        return ClaimAssessment(
+            policy["wordingVersion"], "active", None, None, facts, tuple(missing)
+        )
+
+    claim = replace(
+        claim,
+        wording_version=policy["wordingVersion"],
+        country=facts.country,
+        incident_type=facts.incident_type,
+    )
     clauses = find_clauses(conn, embeddings, embedding_model, claim)
     coverage = assess_coverage(model, claim, clauses)
     payout = await _payout(
@@ -82,7 +105,7 @@ async def assess_claim(
         coverage.passed_checks,
         policy_service_url,
     )
-    return ClaimAssessment(claim.wording_version, "active", coverage, payout)
+    return ClaimAssessment(claim.wording_version, "active", coverage, payout, facts)
 
 
 async def _payout(
@@ -96,10 +119,11 @@ async def _payout(
     if not passed_checks or result.answer == "unclear":
         return None
     limits = await policy_client.get_limits(policy_number, claim.incident_date, customer_id, url)
+    terms = payout_terms(result.cover_type, claim.wording_version, limits)
     return calculate_payout(
         claim.lines,
         [item.line_id for item in result.removed_items],
-        limit=Decimal(limits["coverLimit"]),
-        excess=Decimal(limits["excess"]),
+        limit=terms.limit,
+        excess=terms.excess,
         covered=result.answer == "covered",
     )

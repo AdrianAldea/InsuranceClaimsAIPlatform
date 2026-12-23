@@ -1,7 +1,9 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
 id: C17
 title: Mihai, broken door lock after attempted theft
-status: todo
+group: simple
+status: draft
+why: >
+  4.4 also pays for damage caused by an attempted theft. The police report is there (8.3).
 input:
   policy_number: POL-2025-0117
   incident_date: 2026-05-15
@@ -13,8 +15,9 @@ input:
     - {id: L1, description: Replace driver door lock, net: "206.61", vat: "43.39"}
     - {id: L2, description: Replace ignition switch, net: "289.26", vat: "60.74"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: theft_of_parts
+  must_cite: ["4.4"]
+  removed_lines: []
+  payout: "300.00"  # 600.00 - 300.00 excess

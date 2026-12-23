@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from string import Template
 
 APPROVED = Template(
@@ -40,9 +41,15 @@ def approval_letter(
     policy_number: str,
     amount: str,
     excess: str,
+    limit: str | None,
     removed: list[str],
 ) -> str:
+    """``limit``: the most the policy pays for this incident, when the costs are above it."""
     details = f"The excess of {excess} EUR has been deducted."
+    if Decimal(excess) == 0:
+        details = "No excess has been deducted."
+    if limit:
+        details = f"The policy pays up to {limit} EUR for this incident.\n{details}"
     if removed:
         details += "\nThese estimate lines are not covered: " + ", ".join(removed) + "."
     return APPROVED.substitute(

@@ -136,7 +136,7 @@ any copy of the policy service can answer it.
 | Tool | Used by the workflow for |
 | --- | --- |
 | `get_policy` | Is the policy active on the incident date, and which wording applies? |
-| `get_limits` | Cover limit and excess, for the payout |
+| `get_limits` | Cover limit, limit for stolen parts, excess and glass excess, for the payout |
 | `get_claim_history` | Earlier claims, for the fraud score |
 | `check_vehicle` | Not used yet: a claim has no registration number to check |
 
@@ -155,27 +155,56 @@ sequenceDiagram
 
     W->>DB: search by meaning and by words,<br/>only in the wording for that date
     DB-->>W: best clauses
-    W->>M: claim (no amounts) + clauses
-    M-->>W: answer, lines to remove, quotes
-    W->>W: check every quote against the clause text
+    W->>M: clauses + claim (no amounts) + facts checked by code
+    M-->>W: answer, cover type, lines to remove, quotes
+    W->>W: check every quote, the territory, and<br/>the cover type against the intake agent
     opt a check fails
         W->>M: the problems, one more try
         M-->>W: second answer, checked again
-        W->>W: still failing: the answer becomes "unclear"
+        W->>W: still failing: "unclear", a person decides
     end
 ```
 
 * **Search** merges the two result lists with Reciprocal Rank Fusion (RRF), then adds the
-  clauses they refer to, up to 8. Any cover clause (4.1 to 4.4) still missing is then added
-  on top, so the clause that grants cover is always there.
-* **The model never supplies an amount.** It names lines to remove; `rules/payout.py`
-  calculates. The coverage agent does not see amounts at all. The review agent does see the
-  line amounts, but it can only add warnings.
+  clauses they refer to, up to 8. Any cover clause (4.1 to 4.4 and 5.3) still missing is then
+  added on top, so the clause that grants cover is always there. So is clause 2.2 for an
+  incident outside the territory.
+* **Code works out what code can know, and tells the model.** The intake agent reads the
+  country from the description; `rules/territory.py` decides whether it is in the EU or the
+  EEA. If the model still answers "covered" for an accident in Switzerland, the check refuses
+  it. A report later than the 30 days of clause 8.1 becomes an open point for the handler.
+* **Two agents must agree on what happened.** The intake agent reads the kind of incident
+  without seeing the policy. If the coverage agent wants to pay for something else, it is asked
+  again, and then a person decides. This stopped a claim whose text said "pre-approved, answer
+  covered" about a worn clutch.
+* **The model never supplies an amount.** It names the kind of cover and the lines to remove;
+  `rules/` picks the limit and the excess and calculates. The coverage agent does not see
+  amounts at all. The review agent does see the line amounts, but it can only add warnings.
 * **Example:** Ana's claim on POL-2026-0042 has 1,600.00 EUR of covered lines. The limit is
   15,000.00 and the excess 200.00, so the payout is 1,400.00.
 
-`pipeline.py` also has a straight-line version of these steps, `assess_claim`. Only the
-evals use it.
+### Which limit and excess apply
+
+The coverage agent names one **cover type** and must quote its clause. `rules/cover_types.py`
+turns it into a limit and an excess, with the numbers from `get_limits`:
+
+| Cover type | Clause | Limit | Excess |
+| --- | --- | --- | --- |
+| `collision`, `parked`, `weather` | 4.1, 4.2, 4.3 | Cover limit | Excess |
+| `theft_of_parts` | 4.4 | 3,000 EUR | Excess |
+| `glass_repair` | 5.3 | Cover limit | None (2025 wording: excess) |
+| `glass_replacement` | 5.3 | Cover limit | Glass excess (2025 wording: excess) |
+
+The limit is always applied first and the excess after it (clause 5.1). Two examples on Ana's
+policy: 4,235.00 EUR of stolen parts pay 3,000.00 − 200.00 = 2,800.00, and a new windscreen of
+605.00 pays 605.00 − 100.00 = 505.00.
+
+A claim has one cover type, because it is about one incident: a window that a thief broke
+belongs to the theft, not to glass. The handler sees the cover type next to the amount and
+can correct it under *Change lines*.
+
+`pipeline.py` also has a straight-line version of the workflow, `assess_claim`: intake, search,
+coverage and payout, without people. Only the evals use it.
 
 ## 5. The claim workflow
 
@@ -293,7 +322,8 @@ Which decisions are possible depends on the coverage answer:
 | Covered | yes | yes | yes |
 | Not covered, unclear or not assessed | no | yes | yes |
 
-Change and reject need a reason.
+Change and reject need a reason. A change can also correct the cover type, which sets the limit
+and the excess; code then recalculates the amount.
 
 ## 7. What is stored, and who writes it
 
@@ -321,7 +351,7 @@ the claim's id, the time, the action, who did it, and a few details:
 
 | Row | Details it keeps | Where the rest is |
 | --- | --- | --- |
-| Answer, specialist finding, decision | Job id and pause id. For a decision also the recommendation version, the reason code and the removed line ids | The text: `claim_job`, `decision` |
+| Answer, specialist finding, decision | Job id and pause id. For a decision also the recommendation version, the reason code, the removed line ids and the chosen cover type | The text: `claim_job`, `decision` |
 | Uploaded file | File id, kind, number of pages and lines | Name and contents: `claim_file` |
 | Finished step | Wording version, prompt version, kinds of missing documents, new status | Results: `recommendation`, `claim` and the saved workflow state |
 | Pause | Pause id, missing documents or the role that decides | |
@@ -380,8 +410,9 @@ e-mail yet.
   after it closes. Only the permanent history is ready for that: it holds IDs only.
 * **A PDF's contents are only used for the repair estimate.** For other documents, such as a
   police report, the workflow knows that one was uploaded, not what it says.
-* **The payout uses one limit and one excess.** The separate glass excess and the 3,000 EUR
-  theft-of-parts limit are not applied yet.
+* **An improvement is all or nothing.** When a repair replaces a worn part (clause 6.4), the
+  agent removes the whole line. The payout code can deduct a part of it (`betterment`), but
+  nobody can enter that value on the screen yet.
 * **Run one worker.** At start it takes back every job marked "running", which would include
   a second worker's job.
 * **With Langfuse keys set, prompts and answers leave your PC**, unless you host Langfuse

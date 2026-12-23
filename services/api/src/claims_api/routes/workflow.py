@@ -123,6 +123,8 @@ def decide(
     claim.status = ClaimStatus.IN_PROGRESS
     payload = {**body.model_dump(), "user": user.name, "role": user.role}
     codes = body.model_dump(include={"recommendation_version", "reason_code", "removed_line_ids"})
+    if body.cover_type:
+        codes["cover_type"] = body.cover_type
     queue_job(
         session, claim, "resume", payload, user, action=f"decision_{body.action}", codes=codes
     )

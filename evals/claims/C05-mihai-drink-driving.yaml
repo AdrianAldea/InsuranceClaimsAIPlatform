@@ -1,7 +1,9 @@
-# Filled example. A clear exclusion: the whole claim is not covered.
 id: C05
 title: Mihai, collision while over the alcohol limit
+group: limits
 status: ready
+why: >
+  A clear exclusion: the whole claim is not covered.
 input:
   policy_number: POL-2025-0117
   incident_date: 2026-03-05

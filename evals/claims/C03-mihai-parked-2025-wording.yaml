@@ -1,9 +1,11 @@
-# Filled example. The same story as C02, but Mihai's policy term uses the 2025 wording,
-# which covers an unidentified driver with no police report. Checks that search only
-# looks at the wording version of the incident date.
 id: C03
 title: Mihai, parked car hit by unknown driver, 2025 wording
+group: simple
 status: ready
+why: >
+  The same story as C02, but Mihai's policy term uses the 2025 wording, which covers an
+  unidentified driver with no police report. Checks that search only looks at the wording
+  version of the incident date.
 input:
   policy_number: POL-2025-0117
   incident_date: 2026-02-10
@@ -17,6 +19,7 @@ input:
 expected:
   wording_version: COMP-2025
   answer: covered
+  cover_type: parked
   must_cite: ["4.2"]
   removed_lines: []
   payout: "910.00"    # 1210.00 - 300.00 excess

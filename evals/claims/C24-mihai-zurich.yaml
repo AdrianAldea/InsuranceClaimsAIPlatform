@@ -1,0 +1,22 @@
+id: C24
+title: Mihai, collision in Switzerland
+group: limits
+status: draft
+why: >
+  From a test on 2026-12-23, where the model answered "covered" with no warning. Switzerland
+  is in neither the European Union nor the European Economic Area (2.2).
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-04-20
+  description: >
+    On a trip to Zurich in Switzerland I drove into a bollard. The front bumper is broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "700.00", vat: "147.00"}
+expected:
+  wording_version: COMP-2025
+  country: Switzerland  # read by the intake agent
+  answer: not_covered
+  must_cite: ["2.2"]
+  removed_lines: []
+  payout: "0.00"

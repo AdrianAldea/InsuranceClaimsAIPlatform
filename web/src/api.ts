@@ -6,6 +6,7 @@ import type {
   AuditEvent,
   Claim,
   Clause,
+  CoverType,
   DocumentType,
   EstimateLine,
   FileInfo,
@@ -76,6 +77,7 @@ export interface DecisionBody {
   reason_code?: string;
   reason?: string;
   removed_line_ids?: string[];
+  cover_type?: CoverType;
 }
 
 export const api = {
