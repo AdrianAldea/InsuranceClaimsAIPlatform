@@ -36,5 +36,6 @@ survive worker restarts. Every step must be explainable later (requirement F10).
 * The log holds IDs, versions and fixed codes only. At first it held each step's full result,
   with the customer's answers and the letter, in rows that nobody can delete. A database
   constraint now refuses that (migration 0007), because two services write to the table. The
-  texts stay in tables that are deleted with the claim. Details in `docs/architecture.md`,
-  section 7.
+  texts stay in tables that are deleted with the claim. The same migration cleaned the older
+  rows, once: Adrian chose that over leaving personal data in the log for good. Details in
+  `docs/architecture.md`, section 7.

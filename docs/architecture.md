@@ -274,8 +274,9 @@ the claim's id, the time, the action, who did it, and a few details:
   it shows the history, so the claim page still says `customer:ana`.
 * **The database checks it.** The constraint `ck_audit_ids_only` refuses a row with any other
   detail, whichever service writes it. A new detail needs a migration, on purpose.
-* **Rows from before migration 0007 are not changed.** On a database that is older, they still
-  hold the customer's answers and the letter.
+* **Older rows were cleaned once.** They held each step's full result, with the customer's
+  answers and the letter. Migration 0007 removed those details and the names, and kept who,
+  what and when. This was the only change ever made to existing rows, and it can't be undone.
 
 ## 8. When something fails
 

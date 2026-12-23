@@ -278,13 +278,11 @@ class AuditEvent(Base):
 
     __tablename__ = "audit_event"
     __table_args__ = (
-        # NOT VALID: rows from before migration 0007 are not checked.
         CheckConstraint(
             "detail - ARRAY['error_type', 'file_id', 'interrupt_id', 'job_id', 'kind', 'lines',"
             " 'missing', 'pages', 'prompt_version', 'reason_code', 'recommendation_version',"
             " 'removed_line_ids', 'role', 'status', 'wording_version'] = '{}'::jsonb",
             name="ck_audit_ids_only",
-            postgresql_not_valid=True,
         ),
     )
 

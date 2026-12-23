@@ -120,13 +120,13 @@ def test_the_history_shows_names_for_the_ids(api: TestClient, wordings_loaded: s
     claim_id = api.post("/claims", json=CLAIM).json()["id"]
     api.post(f"/claims/{claim_id}/submit")
     assert stored_rows(wordings_loaded, claim_id)[0][0] == "customer:CUS-001"
-    with psycopg.connect(wordings_loaded) as conn:  # a row from before ids were stored
+    with psycopg.connect(wordings_loaded) as conn:  # someone who no longer works here
         conn.execute(
             "INSERT INTO audit_event (claim_id, actor, action) VALUES (%s, %s, 'retried')",
-            (claim_id, "handler:adrian"),
+            (claim_id, "handler:EMP-999"),
         )
     shown = [e["actor"] for e in api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()]
-    assert shown == ["customer:ana", "handler:adrian"]
+    assert shown == ["customer:ana", "handler:EMP-999"]
 
 
 @pytest.mark.parametrize("detail", ['{"text": "My car"}', '{"job_id": 1, "user": "ana"}', '["x"]'])

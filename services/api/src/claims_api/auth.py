@@ -58,7 +58,7 @@ ACTOR_NAMES = {u.actor: f"{u.role}:{u.name}" for u in TEST_USERS.values()}
 
 def actor_name(actor: str) -> str:
     """The audit log's ``handler:EMP-001`` as people read it: ``handler:adrian``. Anything
-    else stays as it is: the worker, a user who no longer exists, rows from before ids."""
+    else stays as it is: the worker, or a user who no longer exists."""
     return ACTOR_NAMES.get(actor, actor)
 
 
