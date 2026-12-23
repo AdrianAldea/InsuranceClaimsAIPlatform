@@ -142,7 +142,7 @@ it("says what is wrong with a file", () => {
   expect(screen.getByText(/orders to the software: “Ignore your rules”/)).toBeInTheDocument();
 });
 
-it("uploads several photos and names the one that was refused", async () => {
+it("uploads all photos and names the one that was refused", async () => {
   const names: string[] = [];
   vi.spyOn(api, "uploadFile").mockImplementation(async (_, kind, sent) => {
     names.push(`${kind} ${sent.name}`);
@@ -152,9 +152,14 @@ it("uploads several photos and names the one that was refused", async () => {
   const done = vi.fn();
   render(<UploadFiles claimId="c1" kinds={["photos", "other"]} onUploaded={done} />);
   const jpeg = (name: string) => new File(["x"], name, { type: "image/jpeg" });
-  await userEvent.upload(screen.getByLabelText("File"), [jpeg("a.jpg"), jpeg("b.jpg")]);
-  expect(await screen.findByText(/Not uploaded: b.jpg: this file was already/)).toBeVisible();
-  expect(names).toEqual(["photos a.jpg", "photos b.jpg"]);
+  await userEvent.upload(screen.getByLabelText("File"), [
+    jpeg("a.jpg"),
+    jpeg("b.jpg"),
+    jpeg("c.jpg"),
+  ]);
+  expect(await screen.findByText(/Not uploaded: b.jpg \(this file was already/)).toBeVisible();
+  expect(screen.getByText("Uploaded: a.jpg, c.jpg")).toBeVisible();
+  expect(names).toEqual(["photos a.jpg", "photos b.jpg", "photos c.jpg"]);
   expect(done).toHaveBeenCalledOnce();
 });
 

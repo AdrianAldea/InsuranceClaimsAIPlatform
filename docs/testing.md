@@ -12,8 +12,9 @@ Four kinds of test, from fast and narrow to slow and wide. Each answers a differ
 Test files are named after what they check. What several of them share is in `conftest.py`
 (fixtures, found by pytest on its own) and in `workflow_helpers.py` for the worker.
 
-How good the **model** is, is none of these: `claims_worker.evals` measures that. A test must
-give the same result every time; a model does not.
+How good the **model** is, is none of these: `claims_worker.evals`, `eval_review` and
+`eval_documents` measure that ([evals/README.md](../evals/README.md)). A test must give the same
+result every time; a model does not.
 
 ## The end-to-end tests
 
@@ -27,6 +28,7 @@ flowchart LR
         worker[worker] --> db
         worker -->|MCP| policy[".NET policy service"]
         worker -->|"OpenAI API over HTTP"| model["model_server.py<br/>(instead of Ollama)"]
+        worker -->|"files over HTTP"| scans["scan_server.py<br/>(instead of Docling)"]
     end
 ```
 
@@ -35,16 +37,20 @@ flowchart LR
 | `compose.e2e.yaml` | Changes to `compose.yaml` for tests: other ports, own database, scripted model | an `appsettings.Test.json` |
 | `stack.py` | Starts and stops the containers, calls the API, waits for a status | Testcontainers + a typed `HttpClient` |
 | `model_server.py` | Answers like Ollama, with an answer chosen by a phrase in the description | WireMock.Net |
+| `scan_server.py` | Answers like Docling, with the words of the two sample scans and their places | WireMock.Net |
 | `conftest.py` | The `stack` and `sign_in` fixtures | xUnit collection fixture |
 | `screen.py` | Steps several tests share (`open_quoted_clauses`, `confirm`) | page objects |
 | `test_claim_journeys.py` | 7 whole claims: approve, reject, fraud specialist, team lead, a change above 5,000 EUR, cancelled policy, invented quote | |
 | `test_when_things_break.py` | Model down and *Run again*, worker killed in the middle of a model call, everything restarted, API answering 502 | |
+| `test_documents_and_photos.py` | Ana's claim with scans and a photo up to the letter, a marked source, a file opened by staff, orders to the software in a report and in a photo | |
 | `test_files_and_privacy.py` | Refused PDF, deleted draft, the 5 MB limit through nginx, what customers must not see | |
 
 Three choices to know when you read them:
 
 1. **The worker is not told that it is a test.** It runs with `LLM_PROVIDER=ollama` and
    sends real HTTP requests, so the prompt, the JSON schema and the retries are tested too.
+   The scripted photo answer depends on the picture's shape: a wide one shows a rear bumper, a
+   high one a headlight.
 2. **`sign_in("Ana")` and `sign_in("Adrian")` are two separate windows** on one claim. Ana's
    page has to change by itself when Adrian decides, which tests the live updates.
 3. **No fixed sleeps.** `expect(...)` and `wait_until(...)` go on as soon as the app is ready.

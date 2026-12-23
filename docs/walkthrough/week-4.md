@@ -203,6 +203,9 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
 * The audit log holds IDs only, and the database checks it
   ([architecture.md, section 7](../architecture.md#what-the-permanent-history-keeps)).
 
+* Files are in a Docker volume, scans and photos are accepted, and the worker reads them
+  ([Phase 3](phase-3.md)). The PDF code of step 4 is now in `services/documents`.
+
 ## What is left after the first release
 
 See the plan's section *AI features: built and planned*. Next in line: OCR for scanned PDFs,

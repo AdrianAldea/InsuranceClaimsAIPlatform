@@ -96,6 +96,19 @@ export const api = {
     form.append("file", file);
     return call<FileInfo>(`/claims/${id}/files`, { method: "POST", body: form });
   },
+  // Sends the files one after the other. A refused file does not stop the ones after it.
+  uploadFiles: async (id: string, files: [DocumentType, File][]) => {
+    const done: string[] = [];
+    const refused: string[] = [];
+    for (const [kind, file] of files) {
+      try {
+        done.push((await api.uploadFile(id, kind, file)).file_name);
+      } catch (e) {
+        refused.push(`${file.name} (${(e as Error).message})`);
+      }
+    }
+    return { done, refused };
+  },
   listFiles: (id: string) => call<FileInfo[]>(`/claims/${id}/files`),
   getFacts: (id: string) => call<Fact[]>(`/claims/${id}/facts`),
   // Files and page pictures are fetched like everything else, with the token in a header.

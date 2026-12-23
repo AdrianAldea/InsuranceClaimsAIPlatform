@@ -127,7 +127,10 @@ def test_orders_to_the_software_reach_the_handler_and_not_the_agents(
     expect(points).to_contain_text(order)
     expect(points).to_contain_text("in a photo")
     expect(points).to_contain_text("No photo shows damage to the rear bumper (L1, L2).")
-    expect(adrian.get_by_text("Read from the documents")).to_have_count(0)
+    # The facts of the clean estimate are there, none of the police report.
+    facts = adrian.locator("section", has_text="Read from the documents")
+    expect(facts.get_by_role("cell", name="repair estimate", exact=True).first).to_be_visible()
+    expect(facts.get_by_role("cell", name="police report", exact=True)).to_have_count(0)
     # Ana is not told what was found: that would teach an attacker.
     expect(ana.get_by_role("button", name="report.pdf")).to_be_visible()
     expect(ana.get_by_text("orders to the software")).to_have_count(0)

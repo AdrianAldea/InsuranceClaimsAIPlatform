@@ -93,7 +93,7 @@ function DraftActions({ claimId, onChange }: { claimId: string; onChange: () => 
   // The "Report a claim" form leaves its message here when the API refuses a file.
   const [refused] = useState(() => sessionStorage.getItem("uploadError"));
   useEffect(() => sessionStorage.removeItem("uploadError"), []);
-  const { busy, error, run } = useAction(refused ? `The file was not accepted: ${refused}` : "");
+  const { busy, error, run } = useAction(refused ? `Not uploaded: ${refused}` : "");
 
   const submit = async () => {
     await api.submit(claimId);

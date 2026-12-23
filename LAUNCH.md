@@ -47,11 +47,15 @@ To get later changes: `git switch main`, then `git pull`, then start the app aga
 
 ```powershell
 ollama pull qwen3:8b                 # chat model, about 5 GB
+ollama pull qwen3-vl:8b-instruct     # looks at damage photos, about 6 GB
 setx OLLAMA_CONTEXT_LENGTH 16384     # then quit and start the Ollama app again
 ```
 
 The second line matters: Ollama gives a model only 4,096 tokens of context by default, and
 cuts longer prompts without a warning.
+
+Without the second model everything works, but photos are not described and the handler is told
+to look at them. `PHOTO_AGENT=false` in `.env` switches the photo agent off.
 
 Keep the Ollama app running while you use the claims app. Without it a claim stops at *Needs
 attention*, and *Run again* continues it once Ollama is back.
@@ -77,6 +81,21 @@ the logs of all services. It is ready when the `api` log shows
 | Policy service MCP endpoint | http://localhost:5080/mcp |
 | Database | `localhost:5432`, user `claims`, password `claims`, database `claims` |
 
+### With scanned documents
+
+A scan is a picture of a page, so its text has to be recognised first. That is the work of
+[Docling](https://github.com/docling-project/docling), in a container of its own that is off by
+default because it needs about 5 GB of disk:
+
+```powershell
+docker compose --profile scans up --build
+```
+
+Without it, digital PDFs and photos work as usual, and a claim with a scanned estimate stops at
+*Needs attention*. Use the same `--profile scans` with `down` and `stop`.
+
+### In the background
+
 To run in the background instead, add `-d`: `docker compose up --build -d`.
 See the logs of one service with `docker compose logs -f worker` (or `api`).
 
@@ -85,8 +104,8 @@ See the logs of one service with `docker compose logs -f worker` (or `api`).
 Open **http://localhost:3000**.
 
 1. Sign in as **Ana Marin (customer)**, choose *Report a claim*, press *Fill in Ana's
-   example*. Optional: under *PDF documents* choose `data/samples/ana-repair-estimate.pdf`;
-   the typed lines disappear, because the API reads them from the PDF. Then *Submit the claim*.
+   example*. Optional: under *Files* choose `data/samples/ana-repair-estimate.pdf`; the typed
+   lines disappear, because they are read from the PDF. Then *Submit the claim*.
 2. A few seconds later the page says *We need something from you*. Upload
    `data/samples/ana-police-report.pdf` (type *police report*), or tick *police report*,
    write a message and press *Send*.
@@ -97,7 +116,26 @@ Open **http://localhost:3000**.
 4. The decision letter appears on the page, for Adrian and for Ana.
 
 Adrian's page also shows the uploaded files, the **Model calls** table (every model call:
-step, model, tokens, time) and the history. Ana sees none of that except her own files.
+step, model, tokens, time, cost) and the history. Ana sees none of that except her own files.
+
+### The same claim with a scan and a photo
+
+Start with `--profile scans` and get the sample photos once (they are other people's work, so
+they are not in the repository):
+
+```powershell
+uv run python data/samples/get_photos.py
+```
+
+1. As Ana, choose *Report a claim*, *Fill in Ana's example*, and under *Files*:
+   `ana-repair-estimate-scan.pdf`, `ana-police-report-scan.pdf` and, for the photos,
+   `photos/ana-rear-bumper.jpg`, all in `data/samples`. Submit.
+2. As Adrian, open the claim. *Photos* shows what the model saw, *Read from the documents* the
+   facts of the police report, and the estimate has the lines that were read from the scan.
+3. Press a quote, or *page 1* next to an estimate line. The page opens with that place marked.
+4. Try a photo that does not fit: `photos/front-damage.jpg`. *Open points* then says that no
+   photo shows damage to the rear bumper. `photos/ana-rear-bumper-with-note.jpg` has a note that
+   gives orders to the software; that is an open point too.
 
 ### Test users
 
@@ -112,10 +150,10 @@ every request and the API checks the role. Anyone can pick any of them.
 | Ioana | `dev-ioana` | Team lead: also decides claims above 5,000 EUR |
 | Radu | `dev-radu` | Fraud specialist: reviews claims with a fraud score of 0.5 or more |
 
-### PDF rules
+### File rules
 
-PDF only, up to 5 MB and 20 pages, with real text (a scanned PDF is refused with a message).
-An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a `Total` line that
+Up to 5 MB for each file and 20 files for each claim. A document is a PDF of up to 20 pages, or
+a JPEG or PNG of the paper; a photo is a JPEG or PNG. An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a `Total` line that
 matches them. It can have up to 200 lines, each with a description of 2 to 500 characters.
 Make the samples again with `uv run python data/samples/make_samples.py`.
 
@@ -127,6 +165,9 @@ Put settings in a file called `.env` next to `compose.yaml`; `.env.example` list
 | --- | --- |
 | `REVIEW_AGENT=false` | No review agent: one model call less per claim, only the checks in code |
 | `LLM_TIMEOUT_SECONDS=300` | More time for one model call, for a PC without a GPU |
+| `PHOTO_AGENT=false` | Photos are not described |
+| `GUARD_MODEL=` (empty) | Only fixed phrases are looked for in documents, no classifier (about 300 MB, downloaded at the first start) |
+| `OLLAMA_USD_PER_HOUR=0.09` | The *Model calls* table counts the electricity of your PC |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Every model call also goes to [Langfuse](https://cloud.langfuse.com) (free project). Prompts and answers then leave your PC. Without the keys nothing is sent |
 
 After a change: `docker compose up -d worker`.
@@ -236,6 +277,16 @@ uv run python -m claims_worker.evals full
 uv run python -m claims_worker.evals full --only C01,C24 --repeat 3 --out result.json
 ```
 
+Two more evals measure what a claim's files need. They use no database:
+
+```powershell
+uv run python -m claims_worker.eval_review      # does the review find planted errors?
+uv run python -m claims_worker.eval_documents   # are documents and photos read correctly?
+```
+
+Outside Docker the second one reaches Docling only when its port is published, so it skips the
+scans and says so.
+
 The last results are in [evals/README.md](evals/README.md).
 
 To try the search with a real embedding model, load the clauses for that model first. The app
@@ -342,7 +393,7 @@ its tests.
 
 ```powershell
 docker compose down        # stop, keep the data
-docker compose down -v     # stop and delete the database (start from empty)
+docker compose down -v     # stop and delete the database and the uploaded files
 ```
 
 ## Troubleshooting
@@ -357,4 +408,7 @@ docker compose down -v     # stop and delete the database (start from empty)
 | A claim shows *Needs attention* | The worker tried 3 times (waiting 30 s, then 60 s) and gave up, usually because Ollama was not running. Start Ollama, open the claim as Adrian and press **Run again**: it continues from its last finished step |
 | *Open points* says "Not reviewed by the model: it gave no answer within the time limit", or claims stop with `APITimeoutError` | The model is slow, usually because it runs without a GPU. Set `LLM_TIMEOUT_SECONDS=300` in `.env` and run `docker compose up -d worker` |
 | The worker restarts in a loop with `LLM_PROVIDER=fake` | A `.env` file next to `compose.yaml` sets it, and Docker Compose reads that file too. Set `LLM_PROVIDER=ollama` there (the current `.env.example` does) |
+| The error on a claim says that the scan reader (Docling) is not running | Start it with `docker compose --profile scans up -d` and press **Run again** |
+| *Open points* says that photos were not described | Is the vision model there? `ollama list` must show `qwen3-vl:8b-instruct` |
+| Docker says "no space left on device" | `docker system df` shows what uses the space. `docker image prune` removes old images of this project; the scan reader alone needs about 5 GB |
 | A PDF upload fails with *413* | Rebuild the web image: `docker compose up -d --build web` (nginx now accepts up to 6 MB) |

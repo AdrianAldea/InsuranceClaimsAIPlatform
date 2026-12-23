@@ -78,17 +78,16 @@ export function NewClaimForm({ user }: { user: User }) {
         documents,
         estimate: estimateFile ? [] : valid,
       });
-      try {
-        if (estimateFile) await api.uploadFile(claim.id, "repair_estimate", estimateFile);
-        if (policeFile) await api.uploadFile(claim.id, "police_report", policeFile);
-        for (const photo of photos) await api.uploadFile(claim.id, "photos", photo);
-      } catch (e) {
+      const files: [DocumentType, File][] = photos.map((photo) => ["photos", photo]);
+      if (policeFile) files.unshift(["police_report", policeFile]);
+      if (estimateFile) files.unshift(["repair_estimate", estimateFile]);
+      const { refused } = await api.uploadFiles(claim.id, files);
+      if (refused.length > 0) {
         // The draft exists: its page lets the customer upload another file, or delete it.
-        sessionStorage.setItem("uploadError", (e as Error).message);
-        window.location.hash = `#/claims/${claim.id}`;
-        return;
+        sessionStorage.setItem("uploadError", refused.join(", "));
+      } else {
+        await api.submit(claim.id);
       }
-      await api.submit(claim.id);
       window.location.hash = `#/claims/${claim.id}`;
     } catch (e) {
       setError((e as Error).message);

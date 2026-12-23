@@ -41,7 +41,8 @@ export function FileList({ claimId, files }: { claimId: string; files: FileInfo[
               {f.file_name}
             </button>{" "}
             <span className="muted">
-              {words(f.kind)}, {f.page_count} page(s), {kilobytes(f.size_bytes)}
+              {words(f.kind)}, {f.kind !== "photos" && `${f.page_count} page(s), `}
+              {kilobytes(f.size_bytes)}
               {f.read_by && `, ${READER[f.read_by] ?? f.read_by}`}
             </span>
             {f.read_status === "failed" && f.kind !== "photos" && (
@@ -73,24 +74,20 @@ export function UploadFiles({
   onUploaded: () => void;
 }) {
   const [kind, setKind] = useState<DocumentType>(kinds[0]);
-  const [message, setMessage] = useState("");
+  const [result, setResult] = useState<{ done: string[]; refused: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const upload = async (files: File[]) => {
     if (files.length === 0) return;
     setBusy(true);
-    setMessage("");
-    const done: string[] = [];
-    try {
-      for (const file of files) done.push((await api.uploadFile(claimId, kind, file)).file_name);
-      setMessage(`Uploaded: ${done.join(", ")}.`);
-    } catch (e) {
-      const name = files[done.length].name;
-      setMessage(`Not uploaded: ${name}: ${(e as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-    if (done.length > 0) onUploaded();
+    setResult(null);
+    const sent = await api.uploadFiles(
+      claimId,
+      files.map((file) => [kind, file]),
+    );
+    setResult(sent);
+    setBusy(false);
+    if (sent.done.length > 0) onUploaded();
   };
 
   return (
@@ -117,7 +114,12 @@ export function UploadFiles({
         }}
       />
       {busy && <p className="muted">Uploading...</p>}
-      {message && <p className={message.startsWith("Not") ? "error" : "muted"}>{message}</p>}
+      {result && result.done.length > 0 && (
+        <p className="muted">Uploaded: {result.done.join(", ")}</p>
+      )}
+      {result && result.refused.length > 0 && (
+        <p className="error">Not uploaded: {result.refused.join(", ")}</p>
+      )}
     </div>
   );
 }

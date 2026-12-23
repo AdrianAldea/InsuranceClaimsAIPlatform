@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from threading import Timer
 
 import pytest
 from fastapi.testclient import TestClient
@@ -73,6 +74,24 @@ def test_live_events_send_the_status(client: TestClient, staff: TestClient) -> N
     with client.stream("GET", url) as response:
         body = "".join(response.iter_text())
     assert "event: step" not in body and "Being assessed" in body
+
+
+def test_a_customer_page_is_refreshed_when_a_file_was_read(client: TestClient) -> None:
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    client.post(f"/claims/{claim_id}/submit")
+
+    def the_worker_reads_a_file() -> None:
+        row = "INSERT INTO audit_event (claim_id, actor, action, detail) VALUES (:id, :a, :b, '{}')"
+        with db.get_engine().begin() as conn:
+            conn.execute(text(row), {"id": claim_id, "a": "worker", "b": "file_read"})
+
+    later = Timer(0.5, the_worker_reads_a_file)  # between the first and the second look
+    later.start()
+    with client.stream("GET", f"/claims/{claim_id}/events?timeout_seconds=2") as response:
+        body = "".join(response.iter_text())
+    later.join()
+    # The same status twice: the page loads the lines of the scan. What was read is not said.
+    assert body.count("event: status") == 2 and "file_read" not in body
 
 
 def test_decision_needs_a_reason_to_reject(staff: TestClient, client: TestClient) -> None:

@@ -45,3 +45,27 @@ The wording does not settle these on its own, so another answer is possible:
   that the report was late. The stricter choice is to answer "unclear" for every late report.
 * **C08 and C28, stolen parts.** The 3,000 EUR limit is applied before the excess, like the
   cover limit (5.1). The most a customer gets is therefore 3,000 minus the excess.
+
+## Planted errors for the reviewer
+
+`review/cases.yaml` has 20 assessments. 14 have one planted error, such as the excess of another
+cover, a part that no photo shows, or an explanation that contradicts its clause. 6 are right, to
+count false alarms.
+
+```powershell
+uv run python -m claims_worker.eval_review --code-only   # checks in code, no model
+uv run python -m claims_worker.eval_review --repeat 3    # with the review agent
+```
+
+An error counts as caught only when a problem names it. The target is 9 of 10.
+
+## Documents and photos to read
+
+`documents/cases.yaml` has 8 documents as text, 3 sample PDFs and the 5 [sample
+photos](../data/samples/README.md). Each expected fact, damaged part and hidden order is a point.
+So is each thing that must not be reported, because a model that names every part finds all damage.
+
+```powershell
+uv run python data/samples/get_photos.py                 # once
+uv run python -m claims_worker.eval_documents            # what is not there is skipped
+```
