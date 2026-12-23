@@ -19,13 +19,10 @@ checkpointer playing the part of a durable orchestration (like Durable Functions
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
 from typing import Any
 
 import psycopg
@@ -139,12 +136,36 @@ def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
 
 
 def audit(
-    conn: psycopg.Connection[Any], claim_id: str, actor: str, action: str, detail: dict[str, Any]
+    conn: psycopg.Connection[Any], claim_id: str, action: str, detail: dict[str, Any]
 ) -> None:
+    """One row in the permanent log. ``detail`` holds IDs, versions and fixed codes only: the
+    database refuses any other key (migration 0007), because rows can never be deleted."""
     conn.execute(
-        "INSERT INTO audit_event (claim_id, actor, action, detail) VALUES (%s, %s, %s, %s)",
-        (claim_id, actor, action, Jsonb(_json_safe(detail))),
+        "INSERT INTO audit_event (claim_id, actor, action, detail) VALUES (%s, 'worker', %s, %s)",
+        (claim_id, action, Jsonb(detail)),
     )
+
+
+def step_detail(step: str, update: dict[str, Any]) -> dict[str, Any]:
+    """What the permanent log keeps of a finished step. The step's full result can hold the
+    customer's words and the letter; it stays in the saved workflow state, and the parts a
+    person needs are in ``recommendation`` and ``claim``."""
+    detail = {
+        "missing": update.get("missing"),  # document kinds, such as "police_report"
+        "wording_version": update.get("policy", {}).get("wordingVersion"),
+        "prompt_version": update.get("prompt_versions", {}).get(step)
+        or update.get("coverage", {}).get("prompt_version"),
+        "status": update.get("outcome", {}).get("status"),
+    }
+    return {key: value for key, value in detail.items() if value}
+
+
+def pause_detail(interrupt: Any) -> dict[str, Any]:
+    """The pause's id, which lets the API tie the person's answer to this exact pause, and
+    what it waits for. The API reads both from this row."""
+    pause = interrupt.value
+    asked = {key: pause[key] for key in ("missing", "role") if key in pause}
+    return {"interrupt_id": interrupt.id, **asked}
 
 
 def set_status(conn: psycopg.Connection[Any], claim_id: str, status: str) -> None:
@@ -261,7 +282,7 @@ def run_job(
                 if step.startswith("__"):  # __interrupt__: a pause, not a finished step
                     continue
                 # One row per finished step, committed at once, so the live status moves.
-                audit(conn, job.claim_id, "worker", step, update or {})
+                audit(conn, job.claim_id, step, step_detail(step, update or {}))
                 # Its model calls too: a stopped worker never reaches the end of the job, and
                 # a finished step does not run again, so its calls would be lost.
                 save_model_calls(conn, job.claim_id, recorder.take())
@@ -277,20 +298,18 @@ def record_result(conn: psycopg.Connection[Any], claim_id: str, snapshot: Any) -
         # Record the pause now, so the history shows the question before the answer.
         # (The pausing step itself gets its row when it finishes, after the resume.)
         pause = snapshot.interrupts[0].value
-        # The id lets the API tie the person's answer to this exact pause.
-        detail = {**pause, "interrupt_id": snapshot.interrupts[0].id}
-        audit(conn, claim_id, "worker", f"waiting_{pause['type']}", detail)
+        audit(conn, claim_id, f"waiting_{pause['type']}", pause_detail(snapshot.interrupts[0]))
         if pause["type"] in ("approval", "fraud_review"):
             # The fraud specialist and the person deciding both read the recommendation.
             version = save_recommendation(conn, claim_id, snapshot.values)
-            audit(conn, claim_id, "worker", "recommendation", {"version": version})
+            audit(conn, claim_id, "recommendation", {"recommendation_version": version})
     if not snapshot.next:
         outcome = snapshot.values.get("outcome", {})
         conn.execute(
             "UPDATE claim SET amount_approved = %s, decision_letter = %s WHERE id = %s",
             (outcome.get("amount"), outcome.get("letter"), claim_id),
         )
-        audit(conn, claim_id, "worker", "finished", {"status": status})
+        audit(conn, claim_id, "finished", {"status": status})
     set_status(conn, claim_id, status)
     return status
 
@@ -320,7 +339,9 @@ def finish_job(conn: psycopg.Connection[Any], job: Job, error: Exception | None)
             (repr(error), job.id),
         )
         set_status(conn, job.claim_id, "needs_attention")
-        audit(conn, job.claim_id, "worker", "needs_attention", {"error": repr(error)})
+        # Only the kind of error: its message can quote the claim. The message is in the job.
+        detail = {"job_id": job.id, "error_type": type(error).__name__}
+        audit(conn, job.claim_id, "needs_attention", detail)
     conn.commit()
 
 
@@ -347,16 +368,6 @@ def work_once(
         save_model_calls(conn, job.claim_id, recorder.take())  # the failed step's calls
         finish_job(conn, job, error)
     return True
-
-
-def _json_safe(value: Any) -> Any:
-    return json.loads(json.dumps(value, default=_default))
-
-
-def _default(value: Any) -> str:
-    if isinstance(value, Decimal | date):
-        return str(value)
-    raise TypeError(f"cannot store {type(value).__name__} in the audit log")
 
 
 def main() -> None:

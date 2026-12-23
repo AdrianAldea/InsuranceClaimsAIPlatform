@@ -22,6 +22,7 @@ def test_the_model_is_down_and_adrian_runs_the_claim_again(stack: Stack, sign_in
         open_claim(adrian, claim_id)
         expect_status(adrian, "Needs attention")
         expect(adrian.get_by_text("The agents stopped on this claim")).to_be_visible()
+        expect(adrian.get_by_text("Last error:")).not_to_contain_text("unknown error")
 
     adrian.get_by_role("button", name="Run again").click()  # the model is back
     expect_status(adrian, "Ready for decision")

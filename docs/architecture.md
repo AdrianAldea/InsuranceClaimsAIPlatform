@@ -249,13 +249,34 @@ Change and reject need a reason.
 | `claim_job` | The queue between the API and the worker | API adds, worker updates |
 | `recommendation` | What the agents propose, one row per version | Worker |
 | `decision` | What a person decided, on which version | API |
-| `audit_event` | History. A database trigger refuses changes and deletes | API and worker |
+| `audit_event` | Permanent history: who did what and when, with IDs only. The database refuses changes, deletes and any other content | API and worker |
 | `agent_run` | One row per model call: model, tokens, time | Worker |
 | `policy_wording`, `policy_clause` | Policy wordings, search words and vectors | Worker, at start |
 | `checkpoints` and related | Saved workflow state | LangGraph, in the worker |
 
 Customers, policies and past claims belong to the .NET policy service. It reads them from
 `seed.json` and keeps them in memory, not in PostgreSQL.
+
+### What the permanent history keeps
+
+A row in `audit_event` can never be deleted, so personal data may not get in. Each row has
+the claim's id, the time, the action, who did it, and a few details:
+
+| Row | Details it keeps | Where the rest is |
+| --- | --- | --- |
+| Answer, specialist finding, decision | Job id and pause id. For a decision also the recommendation version, the reason code and the removed line ids | The text: `claim_job`, `decision` |
+| Uploaded file | File id, kind, number of pages and lines | Name and contents: `claim_file` |
+| Finished step | Wording version, prompt version, kinds of missing documents, new status | Results: `recommendation`, `claim` and the saved workflow state |
+| Pause | Pause id, missing documents or the role that decides | |
+| The worker gave up | Job id and the type of error | The message: `claim_job.last_error`, shown to staff on the claim page |
+
+* **People are stored as an id**, such as `customer:CUS-001`. The API puts the name back when
+  it shows the history, so the claim page still says `customer:ana`.
+* **The database checks it.** The constraint `ck_audit_ids_only` refuses a row with any other
+  detail, whichever service writes it. A new detail needs a migration, on purpose.
+* **Older rows were cleaned once.** They held each step's full result, with the customer's
+  answers and the letter. Migration 0007 removed those details and the names, and kept who,
+  what and when. This was the only change ever made to existing rows, and it can't be undone.
 
 ## 8. When something fails
 
@@ -274,9 +295,8 @@ Customers, policies and past claims belong to the .NET policy service. It reads 
 
 * **The sign-in is not secure**, and the policy service has no sign-in at all. Do not make
   the ports reachable from outside your PC.
-* **The permanent history contains personal data.** `audit_event` stores the full result of
-  each step, including the customer's answers and the letter, and cannot be deleted. The
-  plan says IDs only. Nothing deletes claim files after 90 days yet either.
+* **Nothing is deleted after 90 days yet.** The plan deletes a claim and its files 90 days
+  after it closes. Only the permanent history is ready for that: it holds IDs only.
 * **A PDF's contents are only used for the repair estimate.** For other documents, such as a
   police report, the workflow knows that one was uploaded, not what it says.
 * **The payout uses one limit and one excess.** The separate glass excess and the 3,000 EUR

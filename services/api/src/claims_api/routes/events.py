@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from sqlalchemy import select
 
-from claims_api.auth import CurrentUser, User
+from claims_api.auth import CurrentUser, User, actor_name
 from claims_api.claim_service import find_claim
 from claims_api.db import session_factory
 from claims_api.models import AuditEvent, Claim, ClaimStatus
@@ -83,7 +83,12 @@ def _read_progress(
             .order_by(AuditEvent.id)
         )
         steps = [
-            {"id": e.id, "actor": e.actor, "action": e.action, "at": e.created_at.isoformat()}
+            {
+                "id": e.id,
+                "actor": actor_name(e.actor),
+                "action": e.action,
+                "at": e.created_at.isoformat(),
+            }
             for e in session.scalars(query)
         ]
         return claim.status, steps

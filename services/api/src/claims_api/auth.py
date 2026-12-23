@@ -25,6 +25,7 @@ STAFF: frozenset[str] = frozenset({"handler", "team_lead", "specialist"})
 
 @dataclass(frozen=True)
 class User:
+    id: str  # customers have the id the policy service knows them by
     name: str
     role: Role
     policies: tuple[str, ...] = ()  # customers: the policies they hold
@@ -35,22 +36,31 @@ class User:
 
     @property
     def actor(self) -> str:
-        """How this person appears in the audit log, for example ``handler:adrian``."""
-        return f"{self.role}:{self.name}"
+        """How this person is stored in the audit log, for example ``handler:EMP-001``. An
+        id, not a name, because the log is kept for ever."""
+        return f"{self.role}:{self.id}"
 
 
 TEST_USERS: dict[str, User] = {
     f"dev-{u.name}": u
     for u in (
-        User("ana", "customer", ("POL-2026-0042",)),
-        User("mihai", "customer", ("POL-2025-0117",)),
-        User("elena", "customer", ("POL-2026-0203",)),
-        User("radu.ilie", "customer", ("POL-2025-0009",)),
-        User("adrian", "handler"),
-        User("ioana", "team_lead"),
-        User("radu", "specialist"),
+        User("CUS-001", "ana", "customer", ("POL-2026-0042",)),
+        User("CUS-002", "mihai", "customer", ("POL-2025-0117",)),
+        User("CUS-003", "elena", "customer", ("POL-2026-0203",)),
+        User("CUS-004", "radu.ilie", "customer", ("POL-2025-0009",)),
+        User("EMP-001", "adrian", "handler"),
+        User("EMP-002", "ioana", "team_lead"),
+        User("EMP-003", "radu", "specialist"),
     )
 }
+ACTOR_NAMES = {u.actor: f"{u.role}:{u.name}" for u in TEST_USERS.values()}
+
+
+def actor_name(actor: str) -> str:
+    """The audit log's ``handler:EMP-001`` as people read it: ``handler:adrian``. Anything
+    else stays as it is: the worker, or a user who no longer exists."""
+    return ACTOR_NAMES.get(actor, actor)
+
 
 # Declares the Bearer scheme in OpenAPI, so Swagger UI (/docs) shows an "Authorize" button
 # where you paste dev-ana, dev-adrian, ... auto_error=False: we raise our own 401 below.

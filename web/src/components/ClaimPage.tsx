@@ -124,7 +124,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
         <RecommendationView recommendation={recommendation} opened={opened} onOpen={open} />
       )}
       {claim.status === "needs_attention" && (
-        <RetryPanel claimId={claim.id} user={user} audit={audit} onDone={load} />
+        <RetryPanel claim={claim} user={user} onDone={load} />
       )}
       {claim.status === "with_specialist" && user.role === "specialist" && (
         <SpecialistPanel claim={claim} onDone={load} />

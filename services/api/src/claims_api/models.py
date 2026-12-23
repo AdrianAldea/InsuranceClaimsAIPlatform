@@ -271,14 +271,24 @@ class AuditEvent(Base):
     DELETE, so not even a bug in the code can rewrite history.
 
     No foreign key to ``claim`` on purpose: claim files are deleted after 90 days, the
-    audit log is kept, with IDs only (see the plan, "Data kept").
+    audit log is kept, with IDs only (see the plan, "Data kept"). So ``detail`` may only
+    have the keys below. They hold IDs, versions, counts and fixed codes, never text that a
+    person or a model wrote. A new key needs a migration, on purpose.
     """
 
     __tablename__ = "audit_event"
+    __table_args__ = (
+        CheckConstraint(
+            "detail - ARRAY['error_type', 'file_id', 'interrupt_id', 'job_id', 'kind', 'lines',"
+            " 'missing', 'pages', 'prompt_version', 'reason_code', 'recommendation_version',"
+            " 'removed_line_ids', 'role', 'status', 'wording_version'] = '{}'::jsonb",
+            name="ck_audit_ids_only",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     claim_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    actor: Mapped[str] = mapped_column(String(64))  # "worker", "customer:ana", "handler:adrian"
+    actor: Mapped[str] = mapped_column(String(64))  # "worker", "customer:CUS-001"
     action: Mapped[str] = mapped_column(String(64))  # a step name or an API action
     detail: Mapped[dict[str, object]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -633,7 +633,7 @@ This section supports design choices and is not legal advice. A real insurer wou
 
 ### Data retention
 
-This is the target. Today nothing is deleted automatically, and `audit_event` also holds the customer’s answers and the letter.
+This is the target. Today nothing is deleted automatically. `audit_event` holds IDs only, and the database refuses anything else.
 
 | Store | Holds personal data | Kept |
 | --- | --- | --- |

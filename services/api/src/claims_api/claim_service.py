@@ -87,20 +87,35 @@ def replace_estimate(
 def record(
     session: Session, claim_id: uuid.UUID, user: User, action: str, detail: dict[str, Any]
 ) -> None:
-    """One audit row, saved with the rest of the caller's transaction."""
+    """One audit row, saved with the rest of the caller's transaction. ``detail`` holds IDs
+    and fixed codes only, never what a person typed: the row can never be deleted, and the
+    database refuses any other key (migration 0007)."""
     session.add(AuditEvent(claim_id=claim_id, actor=user.actor, action=action, detail=detail))
 
 
 def queue_job(
-    session: Session, claim: Claim, kind: str, payload: dict[str, Any], user: User, action: str
+    session: Session,
+    claim: Claim,
+    kind: str,
+    payload: dict[str, Any],
+    user: User,
+    action: str,
+    codes: dict[str, Any] | None = None,
 ) -> None:
-    """Job and audit row in the same transaction as the change: all three or none."""
+    """Job and audit row in the same transaction as the change: all three or none.
+
+    What the person wrote is in the job, which is deleted with the claim. The audit row gets
+    the job's id, and ``codes``: what else the permanent log should say about this action."""
+    detail = codes or {}
     if kind == "resume":
         # Ties the answer to the pause it answers (see the worker's run_job).
-        payload = {**payload, "interrupt_id": _latest_pause(session, claim).get("interrupt_id")}
-    detail: dict[str, Any] = jsonable_encoder(payload)
-    session.add(ClaimJob(claim_id=claim.id, kind=kind, payload=detail))
-    record(session, claim.id, user, action, detail)
+        interrupt_id = _latest_pause(session, claim).get("interrupt_id")
+        payload = {**payload, "interrupt_id": interrupt_id}
+        detail = {**detail, "interrupt_id": interrupt_id}
+    job = ClaimJob(claim_id=claim.id, kind=kind, payload=jsonable_encoder(payload))
+    session.add(job)
+    session.flush()  # gets the id, still inside the transaction
+    record(session, claim.id, user, action, {**detail, "job_id": job.id})
     session.commit()
     session.refresh(claim)
 
@@ -122,8 +137,11 @@ def _latest_pause(session: Session, claim: Claim) -> dict[str, Any]:
 
 def present(session: Session, claim: Claim, user: User) -> AnyClaimRead:
     """The claim as this person may see it: customers never get the internal status."""
-    question = _open_question(session, claim)
-    everything = ClaimRead.model_validate(claim).model_copy(update={"question": question})
+    extra = {
+        "question": _open_question(session, claim),
+        "last_error": _last_error(session, claim),
+    }
+    everything = ClaimRead.model_validate(claim).model_copy(update=extra)
     if user.is_staff:
         return everything
     return CustomerClaimRead.model_validate(everything, from_attributes=True)
@@ -133,3 +151,16 @@ def _open_question(session: Session, claim: Claim) -> list[str] | None:
     if claim.status != ClaimStatus.WAITING_FOR_CUSTOMER:
         return None
     return [str(item) for item in _latest_pause(session, claim).get("missing", [])]
+
+
+def _last_error(session: Session, claim: Claim) -> str | None:
+    """Why the worker gave up on the claim, for the staff member who runs it again."""
+    if claim.status != ClaimStatus.NEEDS_ATTENTION:
+        return None
+    query = (
+        select(ClaimJob.last_error)
+        .where(ClaimJob.claim_id == claim.id, ClaimJob.status == "failed")
+        .order_by(ClaimJob.id.desc())
+        .limit(1)
+    )
+    return session.scalar(query)
