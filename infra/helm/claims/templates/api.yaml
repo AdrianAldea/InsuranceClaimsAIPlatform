@@ -22,6 +22,7 @@ spec:
             {{- include "claims.secretEnv" (dict "name" "DB_PASSWORD" "key" "db-password") | nindent 12 }}
             - name: DATABASE_URL
               value: postgresql+psycopg://claims:$(DB_PASSWORD)@db:5432/claims
+            - { name: FILES_DIR, value: /data/files }
             - name: OIDC_ISSUER
               value: {{ .Values.urls.web }}/auth/realms/claims
             - name: OIDC_JWKS_URL
@@ -32,3 +33,5 @@ spec:
           livenessProbe: { httpGet: { path: /health/live, port: main }, timeoutSeconds: 5 }
           resources: {{- toYaml .Values.resources.api | nindent 12 }}
           {{- include "claims.containerSecurity" . | nindent 10 }}
+          volumeMounts: [{ name: files, mountPath: /data/files }]
+      volumes: [{ name: files, persistentVolumeClaim: { claimName: claim-files } }]

@@ -24,6 +24,7 @@ images:
   postgres: pgvector/pgvector:pg16
   keycloak: keycloak/keycloak:26.8.4
   grafana: grafana/grafana:13.4.0
+  docling: ghcr.io/docling-project/docling-serve-cpu:v1.43.0
 
 # Passwords. An empty one is generated at the first install and kept afterwards
 # (templates/secrets.yaml), so none has to be written down in Git.
@@ -44,6 +45,10 @@ replicas:
   policyService: 1
   web: 1
 
+# The reader of scanned documents. Its image needs about 5 GB of disk.
+scans:
+  enabled: false
+
 # Settings of the worker, by the names in .env.example.
 worker:
   LLM_PROVIDER: ollama
@@ -58,6 +63,13 @@ worker:
   STRONG_CHAT_MODEL: ""
   QUERY_REWRITE: "false"
   MAX_CLAUSES: "8"
+  # The photo agent: a second model in Ollama that can see.
+  PHOTO_AGENT: "true"
+  OLLAMA_VISION_MODEL: qwen3-vl:8b-instruct
+  DOCLING_URL: http://docling:5001 # answers only when "scans" above is enabled
+  # The classifier for hidden instructions: about 300 MB, downloaded at the first start.
+  GUARD_MODEL: Horizon-Labs/prompt-injection-guard-small
+  OLLAMA_USD_PER_HOUR: "0"
   REVIEW_AGENT: "true"
   FRAUD_SCORE: model # or "rules"
   # Only used when langfuse has keys. The address is infra/local/langfuse.compose.yaml's.
@@ -66,14 +78,17 @@ worker:
 
 storage:
   database: 5Gi
+  files: 5Gi # uploaded documents and photos
+  models: 1Gi # the classifier for hidden instructions
 
 # "requests" is what the cluster reserves for a container; at the memory limit it is stopped
 # and started again. No CPU limits: they slow a service down while the machine is idle.
 resources:
   db: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
   api: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi } }
-  worker: { requests: { cpu: 50m, memory: 256Mi }, limits: { memory: 1Gi } }
+  worker: { requests: { cpu: 50m, memory: 512Mi }, limits: { memory: 2Gi } }
   policyService: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 512Mi } }
   web: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
   keycloak: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 1Gi } }
   grafana: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 768Mi } }
+  docling: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 4Gi } }

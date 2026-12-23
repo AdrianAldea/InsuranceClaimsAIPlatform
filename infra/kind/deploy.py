@@ -1,6 +1,7 @@
 """Puts the whole platform on a Kubernetes cluster on this computer, from this repository alone.
 
     uv run python infra/kind/deploy.py                    install, or update after a change
+    uv run python infra/kind/deploy.py --scans            with the scan reader (5 GB of disk)
     uv run python infra/kind/deploy.py --scripted-model   without Ollama: fixed answers (CI)
     uv run python infra/kind/deploy.py --delete           remove the cluster and its data
 
@@ -74,23 +75,32 @@ def load_images() -> dict[str, str]:
 
 
 def start_scripted_model() -> None:
-    """The model server of the end-to-end tests, instead of Ollama."""
+    """The model server and the scan reader of the end-to-end tests, instead of the real ones."""
     kubectl = ("kubectl", "--context", CONTEXT)
-    script = output(
+    scripts = output(
         *kubectl, "create", "configmap", "scripted-model", "--namespace", NAMESPACE,
-        "--from-file", "e2e/model_server.py", "--dry-run=client", "--output", "yaml",
+        "--from-file", "e2e/model_server.py", "--from-file", "e2e/scan_server.py",
+        "--from-file", "data/samples/ana-police-report-scan.pdf",
+        "--dry-run=client", "--output", "yaml",
     )  # fmt: skip
     namespace = output(
         *kubectl, "create", "namespace", NAMESPACE, "--dry-run=client", "--output", "yaml"
     )
-    run(*kubectl, "apply", "--filename", "-", stdin=f"{namespace}\n---\n{script}\n")
+    run(*kubectl, "apply", "--filename", "-", stdin=f"{namespace}\n---\n{scripts}\n")
     run(*kubectl, "apply", "--filename", "infra/kind/scripted-model.yaml")
 
 
-def install(images: dict[str, str], scripted_model: bool) -> None:
+def install(images: dict[str, str], scripted_model: bool, scans: bool) -> None:
     settings = [f"--set=images.{name}={image}" for name, image in images.items()]
     if scripted_model:
-        settings.append("--set=worker.OLLAMA_BASE_URL=http://model:11434/v1")
+        # GUARD_MODEL empty: no download, only the fixed phrases for hidden instructions.
+        settings += [
+            "--set=worker.OLLAMA_BASE_URL=http://model:11434/v1",
+            "--set=worker.DOCLING_URL=http://scans:5001",
+            "--set=worker.GUARD_MODEL=",
+        ]
+    if scans:
+        settings.append("--set=scans.enabled=true")
     # --wait: come back when every container is ready, and fail if that takes too long.
     run(
         "helm", "upgrade", "--install", "claims", "infra/helm/claims",
@@ -103,6 +113,7 @@ def install(images: dict[str, str], scripted_model: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="The claims platform on a local kind cluster")
     parser.add_argument("--scripted-model", action="store_true", help="fixed answers, no Ollama")
+    parser.add_argument("--scans", action="store_true", help="also read scanned documents (5 GB)")
     parser.add_argument("--delete", action="store_true", help="remove the cluster and its data")
     options = parser.parse_args()
     check_tools()
@@ -114,7 +125,7 @@ def main() -> None:
         images = load_images()
         if options.scripted_model:
             start_scripted_model()
-        install(images, options.scripted_model)
+        install(images, options.scripted_model, options.scans)
     except subprocess.CalledProcessError as error:
         sys.exit(f"\nThis command failed: {shlex.join(error.cmd)}")
 

@@ -34,9 +34,17 @@ spec:
               value: http://policy-service:8080/mcp
             - name: OIDC_TOKEN_URL
               value: http://keycloak:8080/auth/realms/claims/protocol/openid-connect/token
+            - { name: FILES_DIR, value: /data/files }
+            - { name: MODELS_DIR, value: /data/models }
             {{- range $name, $value := .Values.worker }}
             - name: {{ $name }}
               value: {{ $value | quote }}
             {{- end }}
           resources: {{- toYaml .Values.resources.worker | nindent 12 }}
           {{- include "claims.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: files, mountPath: /data/files }
+            - { name: models, mountPath: /data/models }
+      volumes:
+        - { name: files, persistentVolumeClaim: { claimName: claim-files } }
+        - { name: models, persistentVolumeClaim: { claimName: models } }
