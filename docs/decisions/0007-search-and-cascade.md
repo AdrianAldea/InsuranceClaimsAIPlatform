@@ -21,6 +21,7 @@ is dropped.
 | Meaning only, MiniLM | 79% | 0.39 | 0.47 | 99% | 8.9 |
 | **Hybrid with hashing (today)** | 69% | 0.43 | 0.48 | 96% | 9.9 |
 | Hybrid with MiniLM | 79% | 0.37 | 0.45 | 98% | 8.8 |
+| Hybrid, then reranked | 86% | 0.67 | 0.71 | 99% | 10.0 |
 | The whole wording | | | | 100% | 19 |
 
 * 29 claims are few: one claim more or less is 3 points. No difference between the hybrid methods
@@ -28,6 +29,9 @@ is dropped.
 * A wording has only 19 clauses, about 1,100 tokens. Sending all of them misses nothing, and makes
   the start of the prompt the same for every claim, which prompt caching needs. The question
   is whether qwen3:8b gets confused by the clauses it does not need.
+* **Reranking orders the clauses clearly best**: a cross-encoder (`bge-reranker-v2-m3`, which also reads
+  Romanian) reads the question together with each clause. It costs a 2.3 GB model in the worker and
+  about 7 seconds a claim on 4 processor cores.
 
 ## Decision so far
 
@@ -37,10 +41,13 @@ is dropped.
   `workflow/cascade.py` has the order in which they help.
 * **Prompt caching needs no setting.** The instructions and the clauses come first in every
   message and the claim comes last, so Ollama can skip the part it has just read.
+* **Reranking waits for the whole wording.** It beats today's search, but the order only matters when
+  some clauses are left out. If qwen3:8b answers at least as well with all 19, a reranker has nothing
+  left to do. If it answers worse, reranking is the next thing to build into the worker. With
+  wordings of a hundred clauses it would be needed in any case.
 * **The price of the cascade:** a claim where everything goes wrong takes up to 12 model calls instead
   of 7, and Ollama has to swap two models if both don't fit on the graphics card.
 
 ## Still to do
 
-* Reranking with a cross-encoder: `ml.retrieval.compare --rerank`.
-* The three settings with qwen3:8b on the PC. What does not win is removed from the code.
+* The three settings with qwen3:8b on the PC, the whole wording first. What does not win is removed from the code.

@@ -6,6 +6,9 @@ Runs every test claim (60 main, 15 hidden) through several search methods and co
 rankings. The database must hold the policy wordings (``claims_worker.retrieval.loader``).
 No language model is needed.
 
+``--rerank`` adds a cross-encoder that reads the question together with each clause. Its first
+use downloads 2.3 GB, and it needs a few seconds for each claim on a normal CPU.
+
 The four cover clauses are left out of the ranking numbers. The worker always sends them to
 the agent, whatever the search says, so finding them proves nothing.
 
@@ -23,6 +26,7 @@ import argparse
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 
 import psycopg
 from langchain_core.embeddings import Embeddings
@@ -62,8 +66,9 @@ def score(ranked: list[str], needed: set[str]) -> Scores:
 class Methods:
     """Every search method, as a function from a claim to clause numbers, best first."""
 
-    def __init__(self, conn: psycopg.Connection, rerank: bool) -> None:
+    def __init__(self, conn: psycopg.Connection, claims: list[EvalClaim], rerank: bool) -> None:
         self.conn = conn
+        self.claims = {claim.id: claim for claim in claims}
         wordings = [parse_wording(path) for path in sorted(POLICIES.glob("c*.md"))]
         self.texts = {
             w.version: {c.clause_no: c.embedding_text for c in w.clauses} for w in wordings
@@ -79,9 +84,7 @@ class Methods:
             "hybrid: words + MiniLM": self.hybrid(minilm),
         }
         if rerank:
-            model = Reranker()
-            self.all["  the same, reranked (today)"] = self.reranked(self.hybrid(hashing), model)
-            self.all["  the same, reranked (MiniLM)"] = self.reranked(self.hybrid(minilm), model)
+            self.all["hybrid, then reranked"] = self.reranked(self.hybrid(hashing), Reranker())
 
     def words(self, claim: EvalClaim) -> list[str]:
         return search._by_words(self.conn, claim.facts.wording_version, search_query(claim.facts))
@@ -110,7 +113,12 @@ class Methods:
         return rank
 
     def reranked(self, first: Ranking, model: Reranker) -> Ranking:
-        def rank(claim: EvalClaim) -> list[str]:
+        """The first search gives 20 candidates. Our wordings have 19 clauses, so the reranker
+        sees them all, and it does not matter which embedding model found them."""
+
+        @cache  # asked twice for each claim, and slow
+        def by_claim(claim_id: str) -> list[str]:
+            claim = self.claims[claim_id]
             found = first(claim)[: search.CANDIDATES]
             texts = self.texts[claim.facts.wording_version]
             scores = model.scores(search_query(claim.facts), [texts[no] for no in found])
@@ -118,7 +126,7 @@ class Methods:
                 no for _, no in sorted(zip(scores, found, strict=True), key=lambda p: (-p[0], p[1]))
             ]
 
-        return rank
+        return lambda claim: by_claim(claim.id)
 
 
 def needed(claim: EvalClaim, kinds: dict[str, str]) -> set[str]:
@@ -131,7 +139,7 @@ def main() -> None:
     args = parser.parse_args()
     claims = [c for folder in (CLAIMS_DIR, HIDDEN_DIR) for c in load_claims(folder)[0]]
     with psycopg.connect(get_settings().psycopg_url) as conn:
-        methods = Methods(conn, args.rerank)
+        methods = Methods(conn, claims, args.rerank)
         wanted = {c.id: needed(c, methods.kinds[c.facts.wording_version]) for c in claims}
         asked = [c for c in claims if wanted[c.id]]
         print(f"{len(asked)} of {len(claims)} claims need a clause that is not a cover clause.\n")

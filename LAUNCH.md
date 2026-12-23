@@ -297,8 +297,8 @@ What the gate measures and why: [docs/testing.md](docs/testing.md#the-release-ga
 
 ### Compare search methods
 
-No model is needed. Add `--rerank` to try a second small model that reorders the results; it is
-downloaded from Hugging Face the first time.
+Ollama is not needed. The first run downloads a small embedding model (87 MB). Add `--rerank` to try a
+second model that reorders the results: a download of 2.3 GB, then about 10 minutes.
 
 ```powershell
 uv run --group ml python -m ml.retrieval.compare
