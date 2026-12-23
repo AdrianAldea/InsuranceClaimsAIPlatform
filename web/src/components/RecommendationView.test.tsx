@@ -39,6 +39,15 @@ describe("RecommendationView", () => {
     expect(screen.getByText("clear")).toBeInTheDocument();
   });
 
+  it("says from which score a specialist looks first, and which model scored", () => {
+    const scored = {
+      ...incomplete,
+      fraud: { score: 0.12, reasons: [], threshold: 0.15, model_version: "ef17aba9" },
+    };
+    render(<RecommendationView recommendation={scored} opened={new Set()} onOpen={() => {}} />);
+    expect(screen.getByText(/looks first from 0\.15\. Scored by model ef17aba9/)).toBeInTheDocument();
+  });
+
   it("says so when the clause text cannot be loaded, and asks again on the next page", async () => {
     const clause = {
       clause_no: "4.2",

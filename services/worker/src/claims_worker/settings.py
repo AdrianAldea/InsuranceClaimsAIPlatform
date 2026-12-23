@@ -45,6 +45,9 @@ class WorkerSettings(BaseSettings):
     # The review agent (a model call after the code checks). Off: code checks only.
     review_agent: bool = True
 
+    # "model": the trained fraud model (rules/fraud_model.json). "rules": the hand-written ones.
+    fraud_score: Literal["model", "rules"] = "model"
+
     # Optional tracing in Langfuse (cloud or self-hosted). Empty keys: no tracing.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

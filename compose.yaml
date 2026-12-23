@@ -78,6 +78,8 @@ services:
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
       # The review agent, and optional Langfuse tracing (empty keys: off).
       REVIEW_AGENT: ${REVIEW_AGENT:-true}
+      # "model": the trained fraud model; "rules": the hand-written rules.
+      FRAUD_SCORE: ${FRAUD_SCORE:-model}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}

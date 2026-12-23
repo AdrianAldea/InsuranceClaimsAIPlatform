@@ -19,6 +19,7 @@ public sealed record PolicyOnDate(
     string Status,              // "active", "not_in_force", "cancelled" or "unknown_policy"
     DateOnly? TermStart,
     DateOnly? TermEnd,
+    DateOnly? PolicyStart,      // first day of the first term: a renewal does not reset it
     string? CustomerId);
 
 public sealed record Limits(
@@ -67,20 +68,22 @@ public sealed class PolicyTools(IPolicyStore store, TimeProvider clock)
         var policy = store.FindPolicy(policyNumber);
         if (policy is null)
         {
-            return new PolicyOnDate(false, policyNumber, null, null, "unknown_policy", null, null, null);
+            return new PolicyOnDate(false, policyNumber, null, null, "unknown_policy", null, null, null, null);
         }
 
         var term = TermOn(policy, onDate);
+        var start = policy.Terms.Min(t => t.Start);
         if (policy.CancelledOn is { } cancelled && onDate >= cancelled)
         {
             return new PolicyOnDate(true, policy.Number, policy.Product, term?.WordingVersion,
-                "cancelled", term?.Start, term?.End, policy.CustomerId);
+                "cancelled", term?.Start, term?.End, start, policy.CustomerId);
         }
 
         return term is null
-            ? new PolicyOnDate(true, policy.Number, policy.Product, null, "not_in_force", null, null, policy.CustomerId)
+            ? new PolicyOnDate(true, policy.Number, policy.Product, null, "not_in_force", null, null,
+                start, policy.CustomerId)
             : new PolicyOnDate(true, policy.Number, policy.Product, term.WordingVersion, "active",
-                term.Start, term.End, policy.CustomerId);
+                term.Start, term.End, start, policy.CustomerId);
     }
 
     [McpServerTool(Name = "get_limits", ReadOnly = true, Idempotent = true, UseStructuredContent = true)]

@@ -34,6 +34,7 @@ from psycopg.types.json import Jsonb
 
 from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
 from claims_worker.policy_service import McpPolicyService
+from claims_worker.rules.fraud import FraudModel
 from claims_worker.settings import get_settings
 from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler
 from claims_worker.workflow.context import WorkflowContext
@@ -381,6 +382,8 @@ def main() -> None:
         embedding_model=embedding_model_id(settings),
         policy=McpPolicyService(settings.policy_service_url),
         database_url=settings.psycopg_url,
+        # A missing or damaged model file stops the worker here, not in the middle of a claim.
+        fraud_model=FraudModel.load() if settings.fraud_score == "model" else None,
     )
     # The checkpointer needs its own connection in autocommit mode (LangGraph's rule).
     with (

@@ -41,6 +41,9 @@ class ClaimState(TypedDict, total=False):
     questions: int
     status_note: str
 
+    # What the photo and document checks found (Phase 3); empty until a claim has photos
+    document_checks: dict[str, Any]
+
     # Assessment
     coverage: dict[str, Any]
     rechecks: int

@@ -103,6 +103,8 @@ export interface Recommendation {
   fraud: {
     score?: number | null;
     reasons?: string[];
+    threshold?: number; // from this score a fraud specialist looks first
+    model_version?: string; // "rules" for the hand-written rules
     specialist?: { user?: string; finding: "clear" | "suspicious"; notes?: string } | null;
   };
   payout: Payout | null;

@@ -14,6 +14,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 
 from claims_worker.policy_service import PolicyService
+from claims_worker.rules.fraud import FraudModel
 
 
 @dataclass(frozen=True)
@@ -26,3 +27,5 @@ class WorkflowContext:
     # The review agent's model, usually the same as ``model``. None: code checks only
     # (most tests, so their scripted answers stay the same).
     review_model: BaseChatModel | None = None
+    # The trained fraud model. None: the hand-written rules (most tests, and FRAUD_SCORE=rules).
+    fraud_model: FraudModel | None = None

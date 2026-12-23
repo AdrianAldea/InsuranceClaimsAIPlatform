@@ -1,0 +1,60 @@
+{
+  "version": "ef17aba9",
+  "algorithm": "logistic regression",
+  "threshold": 0.15,
+  "intercept": -2.8289,
+  "features": {
+    "days_since_start": {
+      "weight": -0.4971,
+      "average": 5.4403
+    },
+    "earlier_claims": {
+      "weight": 0.1901,
+      "average": 0.722
+    },
+    "days_to_report": {
+      "weight": 0.2551,
+      "average": 1.2876
+    },
+    "claimed_above_estimate": {
+      "weight": 4.3715,
+      "average": 0.0211
+    },
+    "cost_vs_typical": {
+      "weight": 0.7134,
+      "average": 0.0163
+    },
+    "photo_before_incident": {
+      "weight": 0.6202,
+      "average": 0.0101
+    },
+    "photo_reused": {
+      "weight": 1.7643,
+      "average": 0.009
+    },
+    "photo_mismatch": {
+      "weight": 1.0155,
+      "average": 0.0645
+    }
+  },
+  "typical_cost": {
+    "collision": 1907.2,
+    "glass": 448.5,
+    "hail_storm_flood": 2169.44,
+    "parked_damage": 1140.49,
+    "theft": 1460.41
+  },
+  "trained_on": {
+    "claims": 5000,
+    "seed": 20261223,
+    "fingerprint": "272cf4f73bdf"
+  },
+  "held_out": {
+    "pr_auc": 0.4797,
+    "brier": 0.0496,
+    "precision": 0.4837,
+    "recall": 0.6082,
+    "referred": 0.0918
+  },
+  "mlflow_run": "92fb09d244294399bedb3f9037819e63"
+}

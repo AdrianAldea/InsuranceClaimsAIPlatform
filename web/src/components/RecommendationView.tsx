@@ -170,6 +170,12 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
           <span className="muted"> · {fraud.reasons?.join("; ")}</span>
         )}
       </p>
+      {typeof fraud.threshold === "number" && (
+        <p className="muted">
+          A fraud specialist looks first from {fraud.threshold.toFixed(2)}.
+          {fraud.model_version && ` Scored by ${fraud.model_version === "rules" ? "rules" : `model ${fraud.model_version}`}.`}
+        </p>
+      )}
       {fraud.specialist && (
         <p>
           Fraud specialist ({fraud.specialist.user ?? "specialist"}):{" "}

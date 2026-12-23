@@ -439,3 +439,6 @@ web/dist/
 
 # End-to-end tests: service logs and screenshots of failures
 test-results/
+
+# MLflow: training runs of the fraud model (ml/fraud)
+mlruns/
