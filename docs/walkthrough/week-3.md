@@ -202,12 +202,12 @@ Week 4 built the first four of these. The last two are still open.
 * **`agent_run` table** with tokens and cost per model call: week 4, with Langfuse.
 * **A review agent.** Review is code checks only. The plan's review agent comes later.
 * **Deadlines** (reminder after 7 days, and so on): a scheduled job, later.
-* **The 2026 glass excess and the theft-of-parts limit** in the payout code: still open,
-  claims C06 and C08.
+* **The 2026 glass excess and the theft-of-parts limit** in the payout code: open in week 3,
+  built on 23 December (`rules/cover_types.py`).
 
 ## Your tasks this week
 
 1. Review the pull request, starting with this page and `test_runner.py`.
 2. Try to break it: answer a question twice, decide on an old version, decide as a handler
    on a team-lead claim, stop the worker in the middle (`docker compose stop worker`).
-3. Keep filling in the test claims C06 to C20.
+3. ~~Keep filling in the test claims C06 to C20.~~ See week 2.
