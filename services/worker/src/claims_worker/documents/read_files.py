@@ -30,7 +30,7 @@ from claims_documents.images import smaller_copy
 from claims_documents.pdf import page_pictures, read_pdf
 from claims_documents.scan_lines import split_into_lines
 from claims_worker.agents.documents import read_facts
-from claims_worker.agents.photos import LONGEST_SIDE, describe_photo
+from claims_worker.agents.photos import LONGEST_SIDE, describe_photo, read_words
 from claims_worker.documents import store
 from claims_worker.documents.docling import ScanReaderUnavailable
 from claims_worker.documents.guard import WITHHELD, Guard
@@ -127,22 +127,25 @@ def _read_photo(file: StoredFile, content: bytes, tools: DocumentTools) -> ReadR
     tools.files.save_page(file.storage_path or "", 1, smaller_copy(content, PAGE_SIDE))
     if tools.vision_model is None:
         return ReadResult(status="failed", note="the photo agent is switched off")
+    picture = smaller_copy(content, LONGEST_SIDE)
     try:
-        found, version = describe_photo(tools.vision_model, smaller_copy(content, LONGEST_SIDE))
+        warnings = tools.guard.check([read_words(tools.vision_model, picture)])
+        if warnings:
+            # The note is part of what the model looks at. With one in the picture, qwen3-vl
+            # reported a car with ten missing parts. A document with orders gives no facts either.
+            return ReadResult(
+                status="failed",
+                note="a text in it gives orders to the software",
+                read_by="photo agent",
+                warnings=[finding.as_dict() for finding in warnings],
+            )
+        found, version = describe_photo(tools.vision_model, picture)
     except Exception as error:  # a photo is evidence for a person; it never blocks a claim
         if is_unreachable(error):
             raise
         log.warning("photo %s was not described", file.id, exc_info=error)
         return ReadResult(status="failed", note=describe_failure(error))
-    result = ReadResult(read_by="photo agent", prompt_version=version)
-    result.warnings = [finding.as_dict() for finding in tools.guard.check([found.text_in_photo])]
-    if result.warnings:
-        # The note is part of what the model looked at. With one in the picture, qwen3-vl
-        # reported a car with ten missing parts. A document with orders gives no facts either.
-        result.status, result.note = "failed", "a text in it gives orders to the software"
-    else:
-        result.photo = asdict(found)
-    return result
+    return ReadResult(photo=asdict(found), read_by="photo agent", prompt_version=version)
 
 
 def _read_document(

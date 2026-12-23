@@ -54,8 +54,7 @@ export interface FileInfo {
 export interface PhotoFindings {
   shows_car: boolean;
   damaged_parts: string[];
-  description: string;
-  text_in_photo: string;
+  description: string; // empty when a second look did not confirm all of it
 }
 
 // Where something was read: a page of a file and a rectangle on it, as fractions of the

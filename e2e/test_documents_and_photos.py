@@ -97,7 +97,8 @@ def test_ana_sends_scans_and_a_photo(stack: Stack, sign_in: SignIn, samples: Pat
 
     # One claim shows its total cost. (These tests set a price of 0.36 dollars an hour.)
     calls = adrian.locator("section", has=adrian.get_by_role("heading", name="Model calls"))
-    expect(calls.get_by_role("cell", name="scripted-vision")).to_be_visible()
+    # Three questions about the photo: its words, its parts, and a second look at the bumper.
+    expect(calls.get_by_role("cell", name="scripted-vision")).to_have_count(3)
     expect(calls.get_by_role("row", name="Total")).to_contain_text("$0.")
 
     open_quoted_clauses(adrian, "4.2", "6.1")
