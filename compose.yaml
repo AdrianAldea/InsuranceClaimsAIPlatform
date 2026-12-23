@@ -86,7 +86,8 @@ services:
       FRAUD_SCORE: ${FRAUD_SCORE:-model}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
-      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://host.docker.internal:3002}
+      LANGFUSE_HIDE_TEXT: ${LANGFUSE_HIDE_TEXT:-false}
     extra_hosts:
       - "host.docker.internal:host-gateway"  # needed on Linux; Docker Desktop has it already
     depends_on:

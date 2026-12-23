@@ -127,7 +127,7 @@ def assess_coverage(
         )
 
     attempts = 1
-    result = ask(model, CoverageResult, messages)
+    result = ask(model, CoverageResult, messages, prompt)
     problems = check_result(result, clauses, claim)
     if problems:
         attempts = 2
@@ -136,7 +136,7 @@ def assess_coverage(
                 f"Your answer failed these checks. Fix them and answer again:\n{_bullets(problems)}"
             )
         )
-        result = ask(model, CoverageResult, messages)
+        result = ask(model, CoverageResult, messages, prompt)
         problems = check_result(result, clauses, claim)
     if problems:
         # Two failed attempts: keep the model's text for the handler, but do not trust it.

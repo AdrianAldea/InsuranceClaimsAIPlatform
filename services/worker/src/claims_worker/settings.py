@@ -55,10 +55,13 @@ class WorkerSettings(BaseSettings):
     # "model": the trained fraud model (rules/fraud_model.json). "rules": the hand-written ones.
     fraud_score: Literal["model", "rules"] = "model"
 
-    # Optional tracing in Langfuse (cloud or self-hosted). Empty keys: no tracing.
+    # Optional tracing in Langfuse. Empty keys: no tracing. The address is the one of
+    # infra/local/langfuse.compose.yaml, so a key alone never sends a claim to the internet.
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
-    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_base_url: str = "http://localhost:3002"
+    # true: only step, model, tokens and time are sent, no prompts and no answers.
+    langfuse_hide_text: bool = False
 
     @property
     def psycopg_url(self) -> str:

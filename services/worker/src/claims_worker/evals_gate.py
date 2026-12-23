@@ -506,7 +506,7 @@ def show(measures: dict[str, dict[str, Any]], say: Callable[[str], None]) -> Non
     for measure in MEASURES:
         row = measures[measure.key]
         value = "-" if row["value"] is None else f"{row['value']:g}{measure.unit}"
-        target = f"{'≥' if measure.higher_is_better else '≤'} {measure.target:g}{measure.unit}"
+        target = f"{'>=' if measure.higher_is_better else '<='} {measure.target:g}{measure.unit}"
         note = f" (best so far {row['best']:g})" if row["verdict"] == "blocked" else ""
         say(f"{measure.text:45} {value:>12} {target:>10}  {row['verdict']}{note}")
 
@@ -567,8 +567,7 @@ def wrong_claims(rows: list[dict[str, Any]]) -> dict[str, list[str]]:
 def check(settings: WorkerSettings, result_file: Path = RESULT_FILE) -> list[str]:
     """Every reason why CI must stop the merge."""
     if not result_file.exists():
-        _say("No gate result has been recorded yet, so there is nothing to compare with.")
-        return []
+        return []  # before the first run there is nothing to compare with; main() says so
     result = json.loads(result_file.read_text("utf-8"))
     recorded, now = result["fingerprint"], fingerprint(settings)
     changed = [part for part in now if now[part] != recorded.get(part)]
@@ -607,8 +606,10 @@ def main(argv: list[str] | None = None) -> int:
             "\nRun the gate on the PC with the model and commit the new evals/gate-result.json:\n"
             "  uv run python -m claims_worker.evals_gate run"
         )
-    else:
+    elif RESULT_FILE.exists():
         _say("Release gate: the recorded result fits this code.")
+    else:
+        _say("Release gate: OPEN. No run has been recorded yet, so nothing is checked.")
     return 1 if problems else 0
 
 

@@ -34,5 +34,6 @@ def rewrite_query(model: BaseChatModel, claim: ClaimFacts, answer: CoverageAsses
         f"Repair estimate lines:\n<<<\n{lines}\n>>>\n\n"
         f"What the assistant could not settle:\n<<<\n{open_points}\n>>>"
     )
-    messages = [SystemMessage(load_prompt("query").text), HumanMessage(message)]
-    return ask(model, SearchQuery, messages).query
+    prompt = load_prompt("query")
+    messages = [SystemMessage(prompt.text), HumanMessage(message)]
+    return ask(model, SearchQuery, messages, prompt).query

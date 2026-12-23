@@ -9,7 +9,7 @@ from decimal import Decimal
 from os.path import commonprefix
 from typing import Any
 
-from workflow_helpers import COVERED, INVENTED, context
+from workflow_helpers import COVERED, COVERED_NO_REMOVALS, INVENTED, context
 
 from claims_worker.agents.coverage import ClaimFacts
 from claims_worker.agents.fake import ScriptedChatModel
@@ -100,7 +100,10 @@ def test_the_setting_decides_if_there_is_a_stronger_model() -> None:
 
 def test_a_second_search_adds_the_clauses_it_finds(wordings_loaded: str) -> None:
     ctx, small, _ = models(
-        wordings_loaded, [UNCLEAR, NEW_QUERY, COVERED], query_rewrite=True, max_clauses=2
+        wordings_loaded,
+        [UNCLEAR, NEW_QUERY, COVERED_NO_REMOVALS],
+        query_rewrite=True,
+        max_clauses=2,
     )
     answer = answer_coverage(ctx, CLAIM)
     first, rewrite, second = texts(small)
@@ -126,7 +129,11 @@ def test_a_failed_rewrite_keeps_the_first_answer(wordings_loaded: str) -> None:
 
 def test_the_stronger_model_gets_the_clauses_of_both_searches(wordings_loaded: str) -> None:
     ctx, _, strong = models(
-        wordings_loaded, [UNCLEAR, NEW_QUERY, UNCLEAR], [COVERED], query_rewrite=True, max_clauses=2
+        wordings_loaded,
+        [UNCLEAR, NEW_QUERY, UNCLEAR],
+        [COVERED_NO_REMOVALS],
+        query_rewrite=True,
+        max_clauses=2,
     )
     assert answer_coverage(ctx, CLAIM).attempts == 3
     assert "[6.2]" in texts(strong)[0]

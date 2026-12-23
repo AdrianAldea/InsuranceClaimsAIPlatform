@@ -33,7 +33,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from claims_worker.settings import get_settings
-from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler
+from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler, trace_metadata
 from claims_worker.workflow.context import WorkflowContext, create_context
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
@@ -245,7 +245,7 @@ def run_job(
         "configurable": configurable,
         # Model-call recorders (agent_run, Langfuse). LangGraph hands them to every step.
         "callbacks": [recorder, *tracers],
-        "metadata": {"claim_id": job.claim_id},
+        "metadata": trace_metadata(job.claim_id, job.kind),
     }
     snapshot = graph.get_state({"configurable": configurable})
 
