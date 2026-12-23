@@ -1,8 +1,8 @@
 """Draws a document as if it came from a scanner: a picture of a page, with no text in it.
 
 The page is drawn with a real table (lines, columns, amounts to the right), then turned by
-half a degree, given some paper noise and saved as JPEG inside a PDF. pypdf finds no text
-in such a file, so the platform has to read it with Docling.
+half a degree, given some paper noise and saved as JPEG inside a PDF. There is no text to read
+in such a file, so the platform has to recognise it with Docling.
 """
 
 from __future__ import annotations

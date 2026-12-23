@@ -247,5 +247,11 @@ def _from_volume(stored: ClaimFile) -> bytes:
 
 
 def _present(stored: ClaimFile, user: User) -> AnyFileRead:
-    kind = FileRead if user.is_staff else CustomerFileRead
-    return kind.model_validate(stored)
+    if user.is_staff:
+        return FileRead.model_validate(stored)
+    seen = CustomerFileRead.model_validate(stored)
+    if stored.kind != "repair_estimate" and stored.read_status == "failed":
+        # Only a new estimate is asked of the customer. The rest, such as a photo that no
+        # model could describe, is for the handler.
+        seen.read_status, seen.read_note = "read", None
+    return seen

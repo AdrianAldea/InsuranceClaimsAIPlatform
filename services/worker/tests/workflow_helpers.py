@@ -20,7 +20,7 @@ from claims_worker.agents.fake import ScriptedChatModel
 from claims_worker.llm import HashingEmbeddings
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.runner import work_once
-from claims_worker.workflow.context import WorkflowContext
+from claims_worker.workflow.context import DocumentTools, WorkflowContext
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
 
@@ -159,9 +159,13 @@ STAFF = {"Authorization": "Bearer dev-adrian"}  # claims handler
 
 
 @contextmanager
-def worker_process(url: str, answers: list[Any]) -> Iterator[Any]:
-    """A fresh worker: new connections, new checkpointer, new graph."""
+def worker_process(
+    url: str, answers: list[Any], documents: DocumentTools | None = None
+) -> Iterator[Any]:
+    """A fresh worker: new connections, new checkpointer, new graph. ``documents=None``: this
+    worker does not look at the uploaded files."""
     ctx, _ = context(answers, url)
+    ctx = replace(ctx, documents=documents)
     with (
         psycopg.connect(url, autocommit=True, prepare_threshold=0, row_factory=dict_row) as sc,
         psycopg.connect(url) as conn,
