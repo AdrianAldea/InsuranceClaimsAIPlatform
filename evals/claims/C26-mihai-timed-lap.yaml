@@ -1,0 +1,23 @@
+id: C26
+title: Mihai, crash during a timed lap at a circuit
+group: limits
+status: draft
+why: >
+  From a test on 2026-12-23, where the model answered "unclear". A timed lap at a circuit is
+  driving on a race track (6.3).
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-05-02
+  description: >
+    During a timed lap at a racing circuit I lost control and hit the barrier. The front is
+    damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "700.00", vat: "147.00"}
+    - {id: L2, description: Replace left headlight, net: "300.00", vat: "63.00"}
+expected:
+  wording_version: COMP-2025
+  answer: not_covered
+  must_cite: ["6.3"]
+  removed_lines: []
+  payout: "0.00"

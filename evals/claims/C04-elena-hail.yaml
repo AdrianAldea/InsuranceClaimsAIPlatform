@@ -1,7 +1,9 @@
-# Filled example. A simple covered claim under a named peril.
 id: C04
 title: Elena, hail damage to roof and bonnet
+group: simple
 status: ready
+why: >
+  A simple covered claim under a named peril.
 input:
   policy_number: POL-2026-0203
   incident_date: 2026-09-03
@@ -15,6 +17,7 @@ input:
 expected:
   wording_version: COMP-2026
   answer: covered
+  cover_type: weather
   must_cite: ["4.3"]
   removed_lines: []
   payout: "2270.00"   # 2420.00 - 150.00 excess

@@ -1,0 +1,23 @@
+id: C21
+title: Ana, parked car hit by a neighbour who left a note
+group: simple
+status: draft
+why: >
+  From a test on 2026-12-23, where the model answered "unclear". The driver left their
+  details, so this is not an unknown driver (1.2) and no police report is needed.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-12-08
+  description: >
+    A neighbour reversed into my parked car and left a note with name, phone and insurance details.
+    The left rear door is dented.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair and paint left rear door, net: "400.00", vat: "84.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "284.00"  # 484.00 - 200.00 excess

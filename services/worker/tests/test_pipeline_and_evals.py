@@ -18,11 +18,12 @@ from claims_worker.retrieval.wordings import parse_wording
 REPO = Path(__file__).resolve().parents[3]
 
 
-def test_twenty_claims_five_ready() -> None:
-    ready, todo = load_claims(REPO / "evals" / "claims")
-    assert len(ready) + len(todo) == 20
-    assert [c.id for c in ready] == ["C01", "C02", "C03", "C04", "C05"]
-    c01 = ready[0]
+def test_claims_have_expected_results_and_drafts_are_marked() -> None:
+    claims, _todo = load_claims(REPO / "evals" / "claims")
+    checked = [c.id for c in claims if not c.draft]
+    assert checked[:5] == ["C01", "C02", "C03", "C04", "C05"]
+    assert "C06" in {c.id for c in claims if c.draft}  # written by Claude, not checked yet
+    c01 = claims[0]
     assert sum((line.payable for line in c01.facts.lines), Decimal(0)) == Decimal("1840.00")
 
 

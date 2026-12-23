@@ -1,7 +1,10 @@
-# To fill in: Adrian writes the expected result, then changes status to ready.
 id: C12
 title: Ana, car flooded in underground car park
-status: todo
+group: simple
+status: draft
+why: >
+  A named peril (4.3). The control unit was damaged by the water, so it is not the "electrical
+  breakdown" of 6.1.
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-12-01
@@ -14,8 +17,9 @@ input:
     - {id: L2, description: Replace carpets, net: "495.87", vat: "104.13"}
     - {id: L3, description: Replace control unit under seat, net: "661.16", vat: "138.84"}
 expected:
-  wording_version: TODO      # COMP-2025 or COMP-2026
-  answer: TODO              # covered, not_covered or unclear
-  must_cite: []             # clause numbers, for example ["4.2", "6.1"]
-  removed_lines: []         # estimate line ids that are not paid
-  payout: TODO              # "0.00" style string, or null when unclear
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: weather
+  must_cite: ["4.3"]
+  removed_lines: []
+  payout: "2200.00"  # 2400.00 - 200.00 excess
