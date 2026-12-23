@@ -44,13 +44,19 @@ def one_line(text: str) -> str:
 
 
 def ask[Answer: BaseModel](
-    model: BaseChatModel, answer_type: type[Answer], messages: Sequence[BaseMessage]
+    model: BaseChatModel,
+    answer_type: type[Answer],
+    messages: Sequence[BaseMessage],
+    prompt: Prompt,
 ) -> Answer:
     """One model call whose answer must fit ``answer_type``; anything else is an error.
 
     ``[Answer: BaseModel]`` is a generic method, like ``Answer Ask<Answer>(...)`` with
     ``where Answer : BaseModel`` in C#. Some models return the parsed object and some a
-    plain dict, so a dict is validated here.
+    plain dict, so a dict is validated here. The version of ``prompt`` goes along as metadata,
+    so Langfuse can compare the calls before and after a prompt change.
     """
-    raw = model.with_structured_output(answer_type).invoke(list(messages))
+    raw = model.with_structured_output(answer_type).invoke(
+        list(messages), config={"metadata": {"prompt_version": prompt.version}}
+    )
     return raw if isinstance(raw, answer_type) else answer_type.model_validate(raw)

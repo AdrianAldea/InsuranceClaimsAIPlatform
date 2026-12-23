@@ -17,23 +17,27 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-import psycopg
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
-from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment, assess_coverage
+from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment
 from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
 from claims_worker.documents.read_files import read_claim_files
 from claims_worker.llm import describe_failure
-from claims_worker.pipeline import find_clauses
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
 from claims_worker.rules.documents import unseen_problems
-from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
+from claims_worker.rules.fraud import (
+    SPECIALIST_THRESHOLD,
+    FraudFacts,
+    FraudScore,
+    score_claim,
+)
 from claims_worker.rules.notice import late_notice
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
+from claims_worker.workflow.cascade import answer_coverage
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
 from claims_worker.workflow.state import ClaimState
@@ -131,10 +135,7 @@ def run_coverage(state: ClaimState, ctx: WorkflowContext, feedback: list[str]) -
             "prompt_version": "",
             "clauses": [],
         }
-    facts = claim_facts(state)
-    with psycopg.connect(ctx.database_url) as conn:
-        clauses = find_clauses(conn, ctx.embeddings, ctx.embedding_model, facts)
-    return coverage_record(assess_coverage(ctx.model, facts, clauses, feedback))
+    return coverage_record(answer_coverage(ctx, claim_facts(state), feedback))
 
 
 # --- the review ------------------------------------------------------------------
@@ -261,24 +262,51 @@ def coverage(state: ClaimState, runtime: Ctx) -> Update:
 
 
 def fraud(state: ClaimState, runtime: Ctx) -> Update:
-    ctx = runtime.context
-    lines = estimate_lines(state)
     try:
-        history = ctx.policy.get_claim_history(state["policy_number"])
-        result = score_claim(
-            incident_date=date.fromisoformat(state["incident_date"]),
-            reported_on=date.fromisoformat(state["reported_on"]),
-            amount_claimed=Decimal(state["amount_claimed"]),
-            estimate_total=sum((line.payable for line in lines), Decimal(0)),
-            policy=state["policy"],
-            history=history,
-        )
+        result = fraud_score(state, runtime.context)
     except Exception:
         # The claim goes on without a score; the technical error is for the log only.
         log.exception("fraud check failed for claim %s", state["claim_id"])
         reason = "The fraud check did not run, so there is no score."
         return {"fraud": {"score": None, "reasons": [reason]}}
-    return {"fraud": {"score": result.score, "reasons": list(result.reasons)}}
+    return {
+        "fraud": {
+            "score": result.score,
+            "reasons": list(result.reasons),
+            "threshold": result.threshold,
+            "model_version": result.model_version,
+        }
+    }
+
+
+def fraud_score(state: ClaimState, ctx: WorkflowContext) -> FraudScore:
+    """The trained model's score, or the rules' when the context has no model."""
+    policy = state["policy"]
+    history = ctx.policy.get_claim_history(state["policy_number"])
+    incident_date = date.fromisoformat(state["incident_date"])
+    reported_on = date.fromisoformat(state["reported_on"])
+    amount_claimed = Decimal(state["amount_claimed"])
+    estimate_total = sum((line.payable for line in estimate_lines(state)), Decimal(0))
+    if ctx.fraud_model is None:
+        return score_claim(
+            incident_date, reported_on, amount_claimed, estimate_total, policy, history
+        )
+    start = policy.get("policyStart")
+    photos = state.get("document_checks", {}).get("signals", {})
+    return ctx.fraud_model.score(
+        FraudFacts(
+            incident_date=incident_date,
+            reported_on=reported_on,
+            amount_claimed=amount_claimed,
+            estimate_total=estimate_total,
+            earlier_claims=history.get("claimsInLast24Months", 0),
+            policy_start=date.fromisoformat(start) if start else None,
+            incident_type=state.get("facts", {}).get("incident_type"),
+            photo_before_incident=photos.get("photo_before_incident"),
+            photo_reused=photos.get("photo_reused"),
+            photo_mismatch=photos.get("photo_mismatch"),
+        )
+    )
 
 
 def payout(state: ClaimState, runtime: Ctx) -> Update:
@@ -333,8 +361,11 @@ def route_decision(state: ClaimState) -> Update:
 
 
 def who_decides(state: ClaimState) -> str:
-    score = state.get("fraud", {}).get("score") or 0
-    return "specialist_review" if score >= SPECIALIST_THRESHOLD else "decision"
+    fraud = state.get("fraud", {})
+    score = fraud.get("score") or 0
+    # Claims scored before the trained model have no threshold of their own.
+    refer = score >= fraud.get("threshold", SPECIALIST_THRESHOLD)
+    return "specialist_review" if refer else "decision"
 
 
 def specialist_review(state: ClaimState) -> Update:

@@ -1,0 +1,26 @@
+id: H14
+title: Ana, an expensive repair and nothing else
+group: fraud
+status: draft
+why: >
+  Twice the usual cost for a collision happens to honest people too. With no other signal it
+  is not sent to the specialist.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-10-30
+  reported_on: 2026-10-31
+  amount_claimed: "3630.00"
+  description: >
+    I skidded on wet leaves and hit a wall with the right side of the car.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace both right doors, net: "2100.00", vat: "441.00"}
+    - {id: L2, description: Paint right side, net: "900.00", vat: "189.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "3430.00"  # 3630.00 - 200.00 excess
+  refer_to_specialist: false

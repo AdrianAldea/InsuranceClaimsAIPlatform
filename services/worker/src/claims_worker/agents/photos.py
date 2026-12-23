@@ -65,7 +65,7 @@ def describe_photo(model: BaseChatModel, jpeg: bytes) -> tuple[PhotoFindings, st
             {"type": "image_url", "image_url": {"url": url}},
         ]
     )
-    answer = ask(model, PhotoAnswer, [SystemMessage(prompt.text), message])
+    answer = ask(model, PhotoAnswer, [SystemMessage(prompt.text), message], prompt)
     # A dict keeps the order and each part once: a model can name the left and the right wing.
     damaged = dict.fromkeys(p.part for p in answer.parts if p.state in ("damaged", "missing"))
     findings = PhotoFindings(

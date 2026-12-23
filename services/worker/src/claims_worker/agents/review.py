@@ -81,7 +81,8 @@ def review_assessment(
         f"{_claim_text(claim)}\n\n"
         f"Assessment to check:\n{as_data(json.dumps(assessment, indent=1, ensure_ascii=False))}"
     )
-    answers = ask(model, ReviewResult, [SystemMessage(prompt.text), HumanMessage(message)])
+    messages = [SystemMessage(prompt.text), HumanMessage(message)]
+    answers = ask(model, ReviewResult, messages, prompt)
     return find_problems(answers, claim, coverage), prompt.version
 
 

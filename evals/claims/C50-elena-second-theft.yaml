@@ -1,0 +1,26 @@
+id: C50
+title: Elena, second theft of parts in ten weeks, reported late
+group: fraud
+status: draft
+why: >
+  Several weaker signals together: reported after 28 days, 30% above the estimate, and three
+  earlier claims, one of them for stolen parts in July.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-09-15
+  reported_on: 2026-10-13
+  amount_claimed: "3146.00"
+  description: >
+    The airbag and the radio were stolen from my car. I went to the police the next day.
+  documents: [police_report, repair_estimate]
+  estimate:
+    - {id: L1, description: Replace steering wheel airbag, net: "1400.00", vat: "294.00"}
+    - {id: L2, description: Replace radio, net: "600.00", vat: "126.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: theft_of_parts
+  must_cite: ["4.4"]
+  removed_lines: []
+  payout: "2270.00"  # 2420.00 - 150.00 excess
+  refer_to_specialist: true

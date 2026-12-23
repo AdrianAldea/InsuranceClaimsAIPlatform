@@ -52,7 +52,8 @@ def read_facts(model: BaseChatModel, kind: str, read: ReadText) -> tuple[list[Fa
     """The facts that the document really states, and the version of the prompt."""
     prompt = load_prompt("documents")
     message = f"Kind of document: {kind}\n\nText:\n{as_data(read.text[:LONGEST_TEXT])}"
-    answer = ask(model, DocumentFacts, [SystemMessage(prompt.text), HumanMessage(message)])
+    messages = [SystemMessage(prompt.text), HumanMessage(message)]
+    answer = ask(model, DocumentFacts, messages, prompt)
     facts: dict[str, Fact] = {}
     for fact in answer.facts:
         checked = _check(fact, read)

@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import psycopg
@@ -32,22 +32,12 @@ from langgraph.types import Command
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from claims_documents.storage import FileStore
 from claims_worker.audit import audit
-from claims_worker.documents.docling import DoclingReader
-from claims_worker.documents.guard import load_guard
 from claims_worker.documents.store import estimate_of
-from claims_worker.llm import (
-    embedding_model_id,
-    get_chat_model,
-    get_embeddings,
-    get_vision_model,
-)
-from claims_worker.policy_service import McpPolicyService
 from claims_worker.prices import Price, price_of, unknown_price
 from claims_worker.settings import get_settings
-from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler
-from claims_worker.workflow.context import DocumentTools, WorkflowContext
+from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler, trace_metadata
+from claims_worker.workflow.context import WorkflowContext, create_context, document_tools
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
 
@@ -240,7 +230,7 @@ def run_job(
         "configurable": configurable,
         # Model-call recorders (agent_run, Langfuse). LangGraph hands them to every step.
         "callbacks": [recorder, *tracers],
-        "metadata": {"claim_id": job.claim_id},
+        "metadata": trace_metadata(job.claim_id, job.kind),
     }
     snapshot = graph.get_state({"configurable": configurable})
 
@@ -368,23 +358,7 @@ def work_once(
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = get_settings()
-    model = get_chat_model(settings)
-    context = WorkflowContext(
-        model=model,
-        review_model=model if settings.review_agent else None,
-        embeddings=get_embeddings(settings),
-        embedding_model=embedding_model_id(settings),
-        policy=McpPolicyService(settings.policy_service_url),
-        database_url=settings.psycopg_url,
-        documents=DocumentTools(
-            files=FileStore(settings.files_dir),
-            guard=load_guard(settings),
-            scans=DoclingReader(settings.docling_url, settings.docling_timeout_seconds)
-            if settings.docling_url
-            else None,
-            vision_model=get_vision_model(settings),
-        ),
-    )
+    context = replace(create_context(settings), documents=document_tools(settings))
     # The checkpointer needs its own connection in autocommit mode (LangGraph's rule).
     with (
         psycopg.connect(

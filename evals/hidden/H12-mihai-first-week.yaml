@@ -1,0 +1,25 @@
+id: H12
+title: Mihai, claim in the first week, 50% above the estimate
+group: fraud
+status: draft
+why: >
+  The incident is five days after the policy started, and the amount claimed is 50% above
+  the estimate.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2025-06-06
+  reported_on: 2025-06-08
+  amount_claimed: "1815.00"
+  description: >
+    I drove against a stone flower pot. The right side is damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair both right doors, net: "1000.00", vat: "210.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "910.00"  # 1210.00 - 300.00 excess
+  refer_to_specialist: true

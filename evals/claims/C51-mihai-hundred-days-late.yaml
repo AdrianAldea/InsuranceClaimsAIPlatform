@@ -1,0 +1,26 @@
+id: C51
+title: Mihai, reported after 100 days, 35% above the estimate
+group: fraud
+status: draft
+why: >
+  A scrape is a collision (4.1). The report is far too late (8.1), so the person who decides is
+  told, as in C14. Together with the amount claimed it is also a fraud signal.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-02-02
+  reported_on: 2026-05-13
+  amount_claimed: "1306.80"
+  description: >
+    On 2 February I scraped a pillar in a car park. I am only reporting it now, in the
+    middle of May.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair and paint rear left door, net: "800.00", vat: "168.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "668.00"  # 968.00 - 300.00 excess, if the person accepts the late report
+  refer_to_specialist: true

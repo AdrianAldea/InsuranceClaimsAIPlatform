@@ -11,6 +11,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 from screen import (
+    THREE_DAYS_AGO,
     SignIn,
     claim_id_of,
     confirm,
@@ -105,6 +106,7 @@ def test_a_suspicious_claim_goes_to_the_fraud_specialist_first(
     expect(adrian.get_by_role("button", name="Confirm decision")).to_have_count(0)
 
     expect(radu.get_by_text("3 claims in the last 24 months")).to_be_visible()
+    expect(radu.get_by_text("A fraud specialist looks first from 0.15.")).to_be_visible()
     radu.get_by_label("Notes").fill("All three have police reports.")
     radu.get_by_role("button", name="Send finding").click()
 
@@ -141,7 +143,7 @@ def test_a_handlers_change_above_5000_eur_goes_to_the_team_lead(
     claim_id = stack.report_claim(
         "ana",
         policy_number="POL-2026-0042",
-        incident_date="2026-11-14",
+        incident_date=THREE_DAYS_AGO,
         description="I drove into a wall. Please polish the door too.",
         amount_claimed="5445.00",
         estimate=[
@@ -174,7 +176,7 @@ def test_stolen_parts_stop_at_their_own_limit(stack: Stack, sign_in: SignIn) -> 
     claim_id = stack.report_claim(
         "ana",
         policy_number="POL-2026-0042",
-        incident_date="2026-11-14",
+        incident_date=THREE_DAYS_AGO,
         description="Thieves stole the seats of my car at night. I went to the police.",
         amount_claimed="3388.00",
         estimate=[{"line_id": "L1", "description": "Two seats", "net": "2800.00", "vat": "588.00"}],

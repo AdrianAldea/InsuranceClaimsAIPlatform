@@ -1,7 +1,6 @@
 # Architecture
 
-How the platform works today: the first release (weeks 1 to 4) and Phase 3, documents and
-photos. Everything runs on
+How the platform works today. Everything runs on
 one PC with Docker and Ollama. The [week walkthroughs](#folder-map) explain how each part
 was built, and the [README](../README.md) has the plan for what comes later.
 
@@ -38,7 +37,7 @@ flowchart TD
     end
 
     ollama["Ollama on your PC<br/>chat model qwen3:8b<br/>vision model qwen3-vl:8b-instruct"]
-    langfuse["Langfuse"]
+    langfuse["Langfuse, optional<br/>localhost:3002"]
 
     browser -- "page, and /api requests" --> web
     web -- "forwards /api" --> api
@@ -62,6 +61,8 @@ Alembic, then stops. The API and the worker start after it.
 * **Search vectors are made inside the worker by default** (`EMBEDDING_PROVIDER=hashing`),
   with no model. Set it to `ollama` to use `nomic-embed-text`, which understands meaning.
 * **The worker loads the policy wordings** from `data/policies` each time it starts.
+* **Langfuse is a second, optional Compose project** (`infra/local/langfuse.compose.yaml`). It shows
+  every prompt and answer; all model calls of one claim form one session.
 * **Azure OpenAI is optional.** It replaces Ollama through settings, not code changes.
 
 ## 2. A claim, from report to letter
@@ -185,6 +186,18 @@ sequenceDiagram
 * **Example:** Ana's claim on POL-2026-0042 has 1,600.00 EUR of covered lines. The limit is
   15,000.00 and the excess 200.00, so the payout is 1,400.00.
 
+### When the first answer cannot be used
+
+"Unclear", or checks that still fail after the second try, go to a person. Two extra steps can come
+before that. Both are **off** until the test claims show that they help
+([record 0007](decisions/0007-search-and-cascade.md)); the order is in `workflow/cascade.py`:
+
+1. `QUERY_REWRITE=true`: a short model call puts the open question in the words a policy uses, the
+   search runs once more, and the same model answers again with the clauses it found.
+2. `STRONG_CHAT_MODEL=...`: a stronger model reads the same clauses. A recheck after the review
+   goes to it at once, because the first model has already been wrong about that claim. If
+   the stronger model does not answer, the first model's answer counts.
+
 ### Which limit and excess apply
 
 The coverage agent names one **cover type** and must quote its clause. `rules/cover_types.py`
@@ -206,7 +219,8 @@ belongs to the theft, not to glass. The handler sees the cover type next to the 
 can correct it under *Change lines*.
 
 `pipeline.py` also has a straight-line version of the workflow, `assess_claim`: intake, search,
-coverage and payout, without people. Only the evals use it.
+coverage and payout, without people. Only `evals full` uses it, for a quick look while you change a
+prompt. The release gate runs the real workflow.
 
 ## 5. The claim workflow
 
@@ -218,7 +232,7 @@ flowchart TD
     ask --> read
     intake -- "still missing after 2 questions" --> incomplete["incomplete<br/>fraud score only"]
     intake -- "complete, or policy not active" --> coverage["coverage<br/>(model + code)"]
-    intake --> fraud["fraud<br/>(code)"]
+    intake --> fraud["fraud<br/>(trained model, no language model)"]
     coverage --> payout["payout<br/>(code)"]
     fraud --> payout
     payout --> review["review<br/>(code, then model)"]
@@ -226,7 +240,7 @@ flowchart TD
     recheck --> payout
     review --> route["route_decision<br/>(code)"]
     incomplete --> route
-    route -- "fraud score 0.5 or more" --> specialist["specialist_review<br/>WAITS for the specialist"]
+    route -- "fraud score 0.15 or more" --> specialist["specialist_review<br/>WAITS for the specialist"]
     route -- "otherwise" --> decision["decision<br/>WAITS for handler or team lead"]
     specialist --> decision
     decision --> finalize["finalize<br/>(code: amount and letter)"]
@@ -240,7 +254,8 @@ flowchart TD
 * **A waiting claim uses no process.** LangGraph saves the state in PostgreSQL after every
   step, so a claim can wait for days and survive a restart, like Azure Durable Functions.
 * **A person always decides.** The fraud score can send a claim to the specialist; it can
-  never reject it.
+  never reject it. The score comes from a small trained model, which also gives its reasons and
+  its own threshold: [The fraud model](fraud-model.md).
 
 What the claim's status says at each point:
 
@@ -432,8 +447,11 @@ zero.
   nobody can enter that value on the screen yet.
 * **Run one worker.** At start it takes back every job marked "running", which would include
   a second worker's job.
-* **With Langfuse keys set, prompts and answers leave your PC**, unless you host Langfuse
-  yourself. The same is true of Azure OpenAI.
+* **Langfuse keeps prompts and answers until you delete them**
+  (`docker compose -f infra/local/langfuse.compose.yaml down -v`). With another address in
+  `LANGFUSE_BASE_URL` they leave your PC; `LANGFUSE_HIDE_TEXT=true` then sends only steps, tokens
+  and times. Azure OpenAI also gets every prompt.
+* **The fraud model learned from invented claims only.** Its score means nothing for a real customer.
 
 ## Why it is built this way
 
@@ -444,6 +462,8 @@ zero.
 | Policy service as a stateless MCP server | [0003](decisions/0003-stateless-mcp-policy-service.md) |
 | Hybrid search, and quotes checked in code | [0004](decisions/0004-hybrid-search-and-checked-citations.md) |
 | Job table, saved workflow state and audit log | [0005](decisions/0005-job-table-checkpointer-audit.md) |
+| A release gate for prompts, although CI has no model | [0006](decisions/0006-release-gate-for-prompts.md) |
+| Better search and a second model: only what the test claims prove | [0007](decisions/0007-search-and-cascade.md) |
 | Documents and photos read on one's own PC, and compared by code | [0008](decisions/0008-documents-and-photos.md) |
 
 ## Folder map
@@ -460,8 +480,9 @@ its files are for.
 | `web` | React claims screen (customer and staff) | Week 4 |
 | `data/policies` | Invented policy wordings, 2025 and 2026 | Week 2 |
 | `data/samples` | Ana's estimate and police report, digital and scanned, the scripts that make them, and one that downloads damage photos | Week 4, [Phase 3](walkthrough/phase-3.md) |
-| `evals` | Test claims with expected results, planted errors for the reviewer, documents and photos to read | Week 2, Phase 3 |
+| `evals` | Test claims with expected results, 15 hidden ones, the attack PDFs, planted errors for the reviewer, documents and photos to read, and the last gate result | Week 2, Phase 3, [Phase 4](walkthrough/phase-4.md) |
+| `ml` | Training and checking the fraud model, and the comparison of search methods. Not part of the app: the worker only gets the finished `fraud_model.json` | Phase 4 |
 | `e2e` | Browser tests of the whole platform, with a scripted model in place of Ollama | [Testing](testing.md) |
-| `infra/local` | SQL that creates the test database when PostgreSQL first starts | Week 1 |
+| `infra/local` | SQL that creates the test database when PostgreSQL first starts; Langfuse for your PC | Week 1, Phase 4 |
 | `.github/workflows` | Checks on every pull request, ending in the release gate | Week 4 |
-| `docs` | This page, the testing page, the walkthroughs and the decision records | |
+| `docs` | This page, the testing page, the fraud model card, the walkthroughs and the decision records | |

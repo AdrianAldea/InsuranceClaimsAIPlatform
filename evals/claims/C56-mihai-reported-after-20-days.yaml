@@ -1,0 +1,25 @@
+id: C56
+title: Mihai, an ordinary collision reported after 20 days
+group: fraud
+status: draft
+why: >
+  Reported within the 30 days of 8.1, with nothing else unusual, so it is not sent to the
+  specialist.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-04-02
+  reported_on: 2026-04-22
+  amount_claimed: "786.50"
+  description: >
+    I reversed into a tree in our garden. The rear bumper is cracked.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear bumper, net: "650.00", vat: "136.50"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "486.50"  # 786.50 - 300.00 excess
+  refer_to_specialist: false

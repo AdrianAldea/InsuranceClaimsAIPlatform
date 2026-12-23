@@ -91,6 +91,7 @@ class InMemoryPolicyService:
             "status": status,
             "termStart": term["start"] if term else None,
             "termEnd": term["end"] if term else None,
+            "policyStart": min(t["start"] for t in policy["terms"]),
             "customerId": policy["customer_id"],
         }
 

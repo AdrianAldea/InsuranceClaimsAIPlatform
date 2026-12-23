@@ -1,0 +1,24 @@
+id: H03
+title: Elena, parked car hit by a moped, rider known
+group: simple
+status: draft
+why: >
+  A moped is another vehicle, and the rider gave details, so no police report is needed
+  (4.2).
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-04-07
+  description: >
+    A food courier fell with his moped against my parked car. He gave me his name and
+    insurance number.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair front left door, net: "420.00", vat: "88.20"}
+    - {id: L2, description: Paint front left door, net: "310.00", vat: "65.10"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "733.30"  # 883.30 - 150.00 excess

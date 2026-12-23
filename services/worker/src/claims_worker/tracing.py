@@ -5,9 +5,11 @@ LangChain calls a *callback handler* around each model call (like a .NET
 runner writes to the ``agent_run`` table after each step, so the handler's screen can show
 "Model calls" and you can see what a claim cost.
 
-Langfuse is the same idea as a hosted service with a UI: when ``LANGFUSE_PUBLIC_KEY`` and
-``LANGFUSE_SECRET_KEY`` are set, its handler is added next to ours and every call, with
-its prompt and answer, appears as a trace in Langfuse. Without the keys nothing is sent.
+Langfuse is the same idea as a separate program with its own screen: when
+``LANGFUSE_PUBLIC_KEY`` and ``LANGFUSE_SECRET_KEY`` are set, its handler is added next to ours
+and every call appears there with its prompt and answer. All jobs of one claim form one
+*session*, so a claim that waited for the customer twice still reads as one story. Langfuse
+runs on your own PC (infra/local/langfuse.compose.yaml). Without the keys nothing is sent.
 """
 
 from __future__ import annotations
@@ -112,6 +114,21 @@ def _usage(response: LLMResult) -> dict[str, int]:
     }
 
 
+def hide_text(*, data: Any, **_: Any) -> str:
+    """Langfuse calls this for every prompt and answer before anything is sent."""
+    return "[hidden]"
+
+
+def trace_metadata(claim_id: str, job_kind: str) -> dict[str, str]:
+    """What a run of the graph is called in Langfuse. Names with ``langfuse_`` in front are
+    read by its handler; ``claim_id`` is ours."""
+    return {
+        "claim_id": claim_id,
+        "langfuse_session_id": claim_id,
+        "langfuse_trace_name": f"claim job: {job_kind}",
+    }
+
+
 def langfuse_handler(settings: WorkerSettings) -> BaseCallbackHandler | None:
     """Langfuse's LangChain handler, or None when Langfuse is not configured."""
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
@@ -124,6 +141,7 @@ def langfuse_handler(settings: WorkerSettings) -> BaseCallbackHandler | None:
         public_key=settings.langfuse_public_key,
         secret_key=settings.langfuse_secret_key,
         base_url=settings.langfuse_base_url,
+        mask=hide_text if settings.langfuse_hide_text else None,
     )  # configures the client the handler uses
     log.info("Langfuse tracing on: %s", settings.langfuse_base_url)
     return CallbackHandler(public_key=settings.langfuse_public_key)

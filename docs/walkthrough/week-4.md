@@ -206,6 +206,7 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
   compares the answers with the assessment ([phase-3.md, step 7](phase-3.md)).
 * Files are in a Docker volume, scans and photos are accepted, and the worker reads them
   ([Phase 3](phase-3.md)). The PDF code of step 4 is now in `services/documents`.
+* Langfuse runs on your PC, with one session per claim ([Phase 4](phase-4.md)).
 
 ## What is left after the first release
 

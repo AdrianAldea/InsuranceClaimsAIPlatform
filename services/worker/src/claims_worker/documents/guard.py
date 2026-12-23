@@ -122,9 +122,9 @@ class OnnxClassifier:
         import onnxruntime
         from tokenizers import Tokenizer
 
-        self._tokenizer = Tokenizer.from_file(str(tokenizer))
-        self._tokenizer.no_truncation()
-        self._tokenizer.no_padding()
+        cutter = Tokenizer.from_file(tokenizer)
+        cutter.truncation = cutter.padding = None  # ``score`` cuts the text itself
+        self._tokenizer = cutter.compile()
         self._session = onnxruntime.InferenceSession(str(model), providers=["CPUExecutionProvider"])
         self._inputs = {item.name for item in self._session.get_inputs()}
 

@@ -123,13 +123,22 @@ def get_embeddings(settings: WorkerSettings) -> Embeddings:
             )
 
 
-def get_chat_model(settings: WorkerSettings) -> BaseChatModel:
-    """The chat model for agents. ``temperature=0``: the same claim should get the same answer."""
+def get_strong_chat_model(settings: WorkerSettings) -> BaseChatModel | None:
+    """The second model of the cascade, or None when ``STRONG_CHAT_MODEL`` is empty."""
+    if not settings.strong_chat_model:
+        return None
+    return get_chat_model(settings, settings.strong_chat_model)
+
+
+def get_chat_model(settings: WorkerSettings, name: str | None = None) -> BaseChatModel:
+    """The chat model for agents. ``temperature=0``: the same claim should get the same answer.
+
+    ``name`` replaces the model from the settings: an Ollama model or an Azure deployment."""
     match settings.llm_provider:
         case "azure":
             return AzureChatOpenAI(
                 azure_endpoint=settings.azure_openai_endpoint,
-                azure_deployment=settings.azure_openai_chat_deployment,
+                azure_deployment=name or settings.azure_openai_chat_deployment,
                 api_version=settings.azure_openai_api_version,
                 api_key=SecretStr(settings.azure_openai_api_key),
                 temperature=0,
@@ -139,7 +148,7 @@ def get_chat_model(settings: WorkerSettings) -> BaseChatModel:
         case "ollama":
             return ChatOpenAI(
                 base_url=settings.ollama_base_url,
-                model=settings.ollama_chat_model,
+                model=name or settings.ollama_chat_model,
                 api_key=SecretStr("ollama"),
                 temperature=0,
                 timeout=settings.llm_timeout_seconds,

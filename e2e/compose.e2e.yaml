@@ -56,6 +56,10 @@ services:
       GUARD_MODEL: ""
       OLLAMA_USD_PER_HOUR: "0.36"
       REVIEW_AGENT: "true"
+      FRAUD_SCORE: model
+      STRONG_CHAT_MODEL: ""
+      QUERY_REWRITE: "false"
+      MAX_CLAUSES: 8
       LANGFUSE_PUBLIC_KEY: ""
       LANGFUSE_SECRET_KEY: ""
       AZURE_OPENAI_ENDPOINT: ""

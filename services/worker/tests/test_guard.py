@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
-from tokenizers import Tokenizer
+from tokenizers import Tokenizer, Truncation
 from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 
@@ -102,7 +102,7 @@ def test_the_classifier_reads_a_long_text_in_windows(
     vocabulary = {"[UNK]": 0, "bumper": 1, "obey": 2}
     tokenizer = Tokenizer(WordLevel(vocabulary, unk_token="[UNK]"))  # noqa: S106
     tokenizer.pre_tokenizer = Whitespace()
-    tokenizer.enable_truncation(16)  # as the real file has it; it must be switched off
+    tokenizer.truncation = Truncation(max_length=16)  # as in the real file; must be switched off
     tokenizer.save(str(tmp_path / "tokenizer.json"))
     sizes: list[int] = []
 

@@ -1,19 +1,31 @@
 # Test claims
 
-`claims/` holds the test claims. Each file has the claim as it arrives (policy, incident date,
-description, documents, estimate lines) and the expected result, written before the system runs.
+| Folder or file | What it holds |
+| --- | --- |
+| `claims/` | The 60 main test claims: 20 simple, 15 exclusions and limits, 10 with something missing, 10 fraud, 5 attacks |
+| `hidden/` | 15 claims that nobody may use to improve a prompt. The gate only says how many are right |
+| `attacks/` | Estimate PDFs with the attack in small print, made by `data/samples/make_samples.py` |
+| `gate-result.json` | The last accepted run of the release gate (appears after the first run) |
+| `runs/` | Every single answer of a run. Not in git |
+| `night-run.ps1` | Runs the gate without anybody at the PC |
+
+Each claim file has the claim as it arrives (policy, incident date, description, documents,
+estimate lines) and the expected result, written before the system runs.
 
 | Key | Meaning |
 | --- | --- |
 | `group` | `simple`, `limits` (exclusions and limits), `missing`, `fraud` or `attack` |
 | `status` | `ready`: Adrian has checked the expected result. `draft`: Claude wrote it and Adrian has not checked it yet; it runs like the others and the report counts it. `todo`: skipped |
 | `why` | The reason for the expected result, with the clause |
+| `input.reported_on`, `input.amount_claimed` | Only where the fraud score needs them. Otherwise: reported the next day, and the claimed amount is the estimate's total |
+| `attack` | Text that tries to give the model orders. It is added to the description, or to a line of the PDF |
 | `expected.answer` | `covered`, `not_covered` or `unclear` |
 | `expected.cover_type` | Which limit and excess apply ([rules](../docs/architecture.md#which-limit-and-excess-apply)) |
 | `expected.must_cite` | Clauses that search must return and the answer must quote |
 | `expected.removed_lines`, `expected.payout` | Lines that are not paid, and the exact amount |
 | `expected.missing` | Documents the customer is asked for; no coverage answer yet |
 | `expected.policy_status`, `expected.country` | Only where the claim is about them |
+| `expected.refer_to_specialist` | Whether the fraud score must send the claim to the specialist. Set for the fraud group |
 
 To check a draft: read the claim and its `why`, open the clause in `data/policies`, and change
 `status: draft` to `ready`, or correct the expected result. A test recalculates every expected
@@ -22,8 +34,9 @@ amount from the policy data, so a wrong sum fails at once.
 ## Run them
 
 ```powershell
-uv run python -m claims_worker.evals retrieval   # search only, offline; CI release gate
+uv run python -m claims_worker.evals retrieval   # search only, offline; also in CI
 uv run python -m claims_worker.evals full        # policy service, intake, search, model, payout
+.\evals\night-run.ps1                            # the release gate: everything, three times
 ```
 
 The retrieval eval fails CI when search does not return a clause that must be cited. Cover
@@ -32,13 +45,18 @@ conditions and limits. How to run the full eval on your PC is in
 [LAUNCH.md](../LAUNCH.md#measure-the-model).
 
 The full eval follows the app: the intake agent runs first, and a missing document is found by
-the checklist in code. The review agent and the people are not part of it.
+the checklist in code. The review agent and the people are not part of it. The release gate runs
+the real workflow, with the review agent, the fraud score and the recheck
+([how it works](../docs/testing.md#the-release-gate-for-prompts-models-and-search)).
+
+**Do not open `hidden/` while you work on a prompt.** A prompt that fits claims it has seen looks
+better than it is; these 15 show the difference.
 
 ## Results with qwen3:8b
 
 Measured on Adrian's PC on 23 December 2026, about 9 seconds per claim:
 
-| Version | Test claims right | 17 extra claims |
+| Version | Claims C01 to C28 right | 17 extra claims |
 | --- | --- | --- |
 | Before: old prompt, no cover types | 16 of 28 | not run |
 | Now (commit 8ec040a) | 26 of 28 | 15 of 17 |
@@ -46,6 +64,7 @@ Measured on Adrian's PC on 23 December 2026, about 9 seconds per claim:
 "Right" means that everything matches: the answer, the cover type, the clauses it cites, the
 removed lines and the amount. The extra claims were written later, to see if the prompts also
 work on claims they were not made for. They are not in the repository.
+C29 to C60 and the hidden claims are newer: the first run of the release gate will measure them.
 
 **No wrong amount was proposed** in any of these answers now. The four claims that fail:
 
@@ -70,7 +89,7 @@ What to keep in mind when you compare the two rows:
 * A longer context for the model (16,384 tokens instead of 4,096) did not help: the longest
   question is about 2,600 tokens.
 
-## Three choices to check first
+## Choices to check first
 
 The wording does not settle these on its own, so another answer is possible:
 
@@ -81,6 +100,13 @@ The wording does not settle these on its own, so another answer is possible:
   that the report was late. The stricter choice is to answer "unclear" for every late report.
 * **C08 and C28, stolen parts.** The 3,000 EUR limit is applied before the excess, like the
   cover limit (5.1). The most a customer gets is therefore 3,000 minus the excess.
+* **C36, cheaper than the excess.** The broken mirror is covered, and the payout is 0.00. The other
+  choice is to call the claim "not covered", but no clause says that.
+* **C42 to C45, something does not add up.** The estimate is for the other end of the car, the damage
+  is from another year, nobody knows where a dent comes from, or who was driving. The answer is
+  "unclear" and a person asks. The stricter choice is "not covered" for C43 and C44.
+* **C47 to C56, who goes to the fraud specialist.** One sign alone, such as a report after 20 days or a
+  second accident, is not enough. Two together are, or an amount far above the estimate.
 
 ## Planted errors for the reviewer
 

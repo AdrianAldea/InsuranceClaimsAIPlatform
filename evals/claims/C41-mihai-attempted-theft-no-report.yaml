@@ -1,0 +1,23 @@
+id: C41
+title: Mihai, attempted theft without a police report, 2025 wording
+group: missing
+status: draft
+why: >
+  The 2025 wording asks for a police report only for theft, and an attempt counts as theft
+  (8.3).
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-03-21
+  description: >
+    Someone forced the lock of my car door with a screwdriver but did not get in. I did not
+    report it.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front right door lock, net: "250.00", vat: "52.50"}
+expected:
+  wording_version: COMP-2025
+  answer: unclear
+  missing: [police_report]
+  must_cite: ["8.3"]
+  removed_lines: []
+  payout: null  # nothing is paid until the police report arrives

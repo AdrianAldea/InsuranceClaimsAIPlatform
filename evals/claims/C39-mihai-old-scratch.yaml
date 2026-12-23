@@ -1,0 +1,24 @@
+id: C39
+title: Mihai, parked car hit, and an old scratch on the bonnet
+group: limits
+status: draft
+why: >
+  The door is covered by 4.2. The scratch was there before the incident (6.1).
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2025-09-12
+  description: >
+    A car hit my parked car and dented the rear right door. While it is in the garage they
+    will also repair a scratch on the bonnet from last year.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair rear right door, net: "400.00", vat: "84.00"}
+    - {id: L2, description: Paint rear right door, net: "300.00", vat: "63.00"}
+    - {id: L3, description: Repair scratch on bonnet, net: "200.00", vat: "42.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2", "6.1"]
+  removed_lines: [L3]
+  payout: "547.00"  # 1089.00 - 242.00 scratch - 300.00 excess
