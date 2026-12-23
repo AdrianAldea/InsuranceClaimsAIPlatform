@@ -213,14 +213,25 @@ def test_a_value_that_json_cannot_repeat_gets_422(client: TestClient, bad: str) 
     assert reason["loc"] == ["body", bad.split('"')[1]] and "input" not in reason
 
 
-def test_file_names_with_accents_download(client: TestClient, staff: TestClient) -> None:
+@pytest.mark.parametrize(
+    ("name", "in_header"),
+    [
+        ("declarație.pdf", "filename=\"declara_ie.pdf\"; filename*=UTF-8''declara%C8%9Bie.pdf"),
+        # nginx answers 502 to a header with a control character: nobody could open the file.
+        ("report\x7f.pdf", "filename=\"report_.pdf\"; filename*=UTF-8''report%7F.pdf"),
+    ],
+    ids=["accent", "control character"],
+)
+def test_a_file_with_an_odd_name_can_be_opened(
+    client: TestClient, staff: TestClient, name: str, in_header: str
+) -> None:
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
     pdf = (SAMPLES / "ana-police-report.pdf").read_bytes()
-    files = {"file": ("declarație.pdf", pdf, "application/pdf")}
+    files = {"file": (name, pdf, "application/pdf")}
     saved = client.post(f"/claims/{claim_id}/files", data={"kind": "police_report"}, files=files)
     response = staff.get(f"/claims/{claim_id}/files/{saved.json()['id']}")
     assert response.status_code == 200
-    assert "filename*=UTF-8''declara%C8%9Bie.pdf" in response.headers["content-disposition"]
+    assert response.headers["content-disposition"] == f"inline; {in_header}"
 
 
 def test_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClient) -> None:

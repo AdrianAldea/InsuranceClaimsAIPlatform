@@ -112,14 +112,50 @@ def test_jobs_left_running_by_a_stopped_worker_run_again_at_start(
 ) -> None:
     claim_id = new_claim(api)
     with psycopg.connect(wordings_loaded) as conn:
-        conn.execute("UPDATE claim_job SET status = 'running', locked_at = now(), attempts = 1")
-        conn.commit()
+        assert runner.take_job(conn) is not None  # and then the worker is stopped
         runner.requeue_interrupted_jobs(conn)
         row = conn.execute("SELECT status, attempts FROM claim_job").fetchone()
-    assert row == ("queued", 0)
+    assert row == ("queued", 1)
     with worker_process(wordings_loaded, [intake_answer()]) as work:
         assert work() is True
     assert status(api, claim_id) == "waiting_for_customer"
+
+
+def test_a_claim_that_stops_the_worker_each_time_does_not_block_the_others(
+    api: TestClient, wordings_loaded: str
+) -> None:
+    """For example a file that needs more memory than there is: Docker starts the worker again,
+    and it would take the same job for ever."""
+    bad, good = new_claim(api), new_claim(api)
+    with psycopg.connect(wordings_loaded) as conn:
+        for _ in range(runner.MAX_ATTEMPTS):
+            job = runner.take_job(conn)
+            assert job is not None and job.claim_id == bad
+            runner.requeue_interrupted_jobs(conn)  # what a starting worker does first
+        error = conn.execute(
+            "SELECT last_error FROM claim_job WHERE claim_id = %s", (bad,)
+        ).fetchone()
+    assert error is not None and "stopped in 3 attempts" in error[0]
+    assert status(api, bad) == "needs_attention"
+    with worker_process(wordings_loaded, [intake_answer()]) as work:
+        work()
+    assert status(api, good) == "waiting_for_customer"
+    # A handler can still try once more, for example after the worker got more memory.
+    assert api.post(f"/claims/{bad}/retry", headers=STAFF).status_code == 202
+    with worker_process(wordings_loaded, [intake_answer()]) as work:
+        work()
+    assert status(api, bad) == "waiting_for_customer"
+
+
+def test_a_claim_is_reported_on_the_day_it_is_submitted(
+    api: TestClient, wordings_loaded: str
+) -> None:
+    """Not on the day of the draft: a draft opened in time would hide a late report."""
+    claim_id = new_claim(api)
+    with psycopg.connect(wordings_loaded) as conn:
+        conn.execute("UPDATE claim SET created_at = now() - interval '40 days'")
+        [today] = conn.execute("SELECT current_date::text").fetchone() or ("",)
+        assert runner.initial_state(conn, claim_id)["reported_on"] == today
 
 
 def test_an_answer_is_only_given_to_its_own_pause(api: TestClient, wordings_loaded: str) -> None:

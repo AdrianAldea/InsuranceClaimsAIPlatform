@@ -181,7 +181,8 @@ sequenceDiagram
 * **Code works out what code can know, and tells the model.** The intake agent reads the
   country from the description; `rules/territory.py` decides whether it is in the EU or the
   EEA. If the model still answers "covered" for an accident in Switzerland, the check refuses
-  it. A report later than the 30 days of clause 8.1 becomes an open point for the handler.
+  it. A report later than the 30 days of clause 8.1 becomes an open point for the handler. The day
+  of the report is the day the claim was submitted, not the day the draft was made.
 * **Two agents must agree on what happened.** The intake agent reads the kind of incident
   without seeing the policy. If the coverage agent wants to pay for something else, it is asked
   again, and then a person decides. This stopped a claim whose text said "pre-approved, answer
@@ -426,11 +427,13 @@ e-mail yet.
 | --- | --- |
 | The model or the policy service, for a moment | The step is tried once more |
 | It keeps failing | The job is tried 3 times in all, waiting 30 s and then 60 s. Then the claim is `needs_attention` and a person can press *Run again* |
-| The worker stops in the middle of a claim | On restart it continues from the last finished step |
+| The worker stops in the middle of a claim | On restart it continues from the last finished step. The stop counts as one of the 3 tries: a claim that stops the worker every time ends as `needs_attention`, and the others go on |
 | The API is away for a moment, such as during a restart | An open claim page keeps asking every 3 seconds, then its live updates continue. What someone was typing stays |
 | The scan reader (Docling) does not run | A claim with a scanned **estimate** is tried 3 times and then `needs_attention`: without the lines there is no amount. Start Docling and press *Run again*. Any other scan becomes an open point and the claim goes on |
 | An estimate scan cannot be read, or its lines do not add up to its total | The customer is asked for the repair estimate again and sees why |
 | A photo cannot be described | An open point: the handler looks at the photo |
+| An uploaded file asks for more than 15 seconds or 300 MB, such as a PDF whose drawings draw each other | It is refused with a reason. It was read in a process of its own (`claims_documents/apart.py`), so the API goes on for everybody else |
+| The claim was created, but a file was refused or the claim could not be submitted | The customer lands on the draft with the reason, and goes on from there. The form cannot send the same claim twice |
 | Keycloak | Nobody can sign in. People who are signed in can go on for up to 5 minutes, until their token ends. A step that needs the policy service fails and is tried again, as above |
 | Keycloak starts again, with new keys | People sign in again. The API and the policy service get the new keys and the worker gets a new token by themselves |
 | The fraud check | The claim continues with "no score", shown to the handler. The technical error is in the worker's log |
@@ -462,6 +465,9 @@ flowchart TD
 
 * **Digital estimates are read at the upload**, so the customer sees the lines or the reason at
   once. Everything slow or uncertain is the worker's, after the claim is submitted.
+* **The API reads each upload in a small process of its own**, two at a time, with a limit on time and
+  memory. A PDF of 2 KB can be made so that reading it takes minutes and gigabytes. The size of the
+  file says nothing about that, and a thread that reads it cannot be stopped.
 * **Every line and fact knows its source**: the file, the page and a rectangle on it. The
   handler presses the source and sees the page with that place marked. The worker draws the
   pages as pictures; the browser never opens a stranger's PDF to show them.
@@ -481,7 +487,7 @@ What code compares, and what the handler reads:
 | The report is about the insured car, and about the day of the claim (one day off is normal) | Document facts, and `check_vehicle` of the policy service |
 | Each part on the estimate is damaged in a photo | Photo agent |
 | The photo was not taken before the incident | The date that the camera wrote in the file |
-| The photo was not sent with another claim | A 64-bit fingerprint that survives resizing (`claim_file.photo_hash`) |
+| The photo was not sent with another claim | A 64-bit fingerprint that survives resizing (`claim_file.photo_hash`). Drafts do not count: a customer who had to start again has used the photo only once |
 
 `document_checks.signals` in the workflow state holds the last three as yes or no, for the
 fraud score. A check that was not possible, for example without photos, is left out. Photos that

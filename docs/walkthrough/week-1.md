@@ -281,11 +281,14 @@ Four jobs run on every pull request, and on every push to `main`:
 
 ## Since then
 
-* The API has many more endpoints, in five files under `routes/` (weeks 3 and 4).
+* The API has many more endpoints, in six files under `routes/`.
 * The worker is a running service, with a `Dockerfile` of its own (week 3).
 * Test users with roles arrived in week 4, not week 3.
 * CI also builds and tests the screen, runs the retrieval eval and the browser tests, and
   ends in one release gate (weeks 2 and 4, then [testing.md](../testing.md)).
+* The policy service answers only the worker, about the claim's own customer. So the command in step 8
+  starts with the customer now: `... claims_worker.policy_client CUS-002 POL-2025-0117 2026-02-10`
+  ([phase 5](phase-5.md)).
 * Azure is optional. The platform runs with Ollama on your PC.
 * Stolen parts and glass have their own limit or excess. `rules/cover_types.py` picks both and
   passes them to `calculate_payout`, which did not change

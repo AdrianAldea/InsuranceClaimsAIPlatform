@@ -22,3 +22,7 @@ export function cents(value: string): number {
 }
 export const euros = (value: number) =>
   `${Math.floor(value / 100)}.${String(value % 100).padStart(2, "0")}`;
+
+// Where the "Report a claim" form leaves a message for the page of the draft it made: the
+// browser's storage for this tab. Each claim has its own place.
+export const draftProblem = (claimId: string) => `draftProblem:${claimId}`;

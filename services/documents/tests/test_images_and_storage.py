@@ -55,7 +55,7 @@ def test_the_fingerprint_survives_a_smaller_copy_but_not_another_picture() -> No
         (b"GIF89a....", "only JPEG and PNG"),
         (b"\xff\xd8\xff not really a photo", "could not be read"),
         (saved(Image.new("RGB", (50, 50))), "smaller than"),
-        (saved(Image.new("1", (10_000, 7_000)), "PNG"), "at most 60 megapixels"),
+        (saved(Image.new("1", (10_000, 7_000)), "PNG"), "at most 25 megapixels"),
     ],
     ids=["other type", "damaged", "too small", "unpacks to a huge picture"],
 )

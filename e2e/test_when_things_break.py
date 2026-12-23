@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 
 from platform_client import wait_until
 from playwright.sync_api import expect
-from screen import SignIn, expect_status, open_claim, report_collision
+from screen import (
+    THREE_DAYS_AGO,
+    SignIn,
+    claim_id_of,
+    expect_status,
+    open_claim,
+    report_collision,
+)
 from stack import Stack
 
 
@@ -58,6 +66,26 @@ def test_a_restart_while_waiting_for_a_person_loses_nothing(stack: Stack, sign_i
     adrian.get_by_role("button", name="Confirm decision").click()
     expect_status(adrian, "Approved")
     expect(adrian.locator(".letter")).to_contain_text("We will pay 700.00 EUR.")
+
+
+def test_a_claim_that_could_not_be_submitted_is_not_sent_twice(
+    stack: Stack, sign_in: SignIn, samples: Path
+) -> None:
+    """Found by hand: the form stayed open, the second click made a second claim with the same
+    photo, and that one went to the fraud specialist."""
+    ana = sign_in("Ana")
+    ana.route("**/submit", lambda route: route.fulfill(status=502), times=1)
+    ana.get_by_role("link", name="Report a claim").click()
+    ana.get_by_label("Date of the incident").fill(THREE_DAYS_AGO)
+    ana.get_by_label("What happened?").fill("I drove into a pole and broke the rear bumper.")
+    ana.get_by_label("Repair estimate:").set_input_files(samples / "ana-repair-estimate.pdf")
+    ana.get_by_role("button", name="Submit the claim").click()
+
+    claim_id = claim_id_of(ana)
+    expect(ana.get_by_text("Not submitted: Bad Gateway")).to_be_visible()
+    ana.get_by_role("button", name="Submit the claim").click()
+    expect(ana.get_by_text("Being assessed")).to_be_visible()
+    stack.wait_for_status(claim_id, "ready_for_decision")
 
 
 def test_pages_recover_after_the_api_was_starting(stack: Stack, sign_in: SignIn) -> None:

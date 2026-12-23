@@ -31,6 +31,8 @@ survive worker restarts. Every step must be explainable later (requirement F10).
   optional Azure work after Phase 10.
 * A failed job waits 30 s, then 60 s, before its next attempt. After three attempts a handler
   or team lead can press *Run again*, which continues from the last finished step.
+  (Since 2026-12-23 an attempt that ended because the worker stopped counts too. Before, a claim
+  that made the worker stop was tried for ever and held up all others.)
 * An answer carries the id of the pause it answers, so a repeated job cannot answer a later
   question by mistake.
 * The log holds IDs, versions and fixed codes only. At first it held each step's full result,

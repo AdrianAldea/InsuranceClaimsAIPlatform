@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { toggled, words } from "../helpers";
+import { draftProblem, toggled, words } from "../helpers";
 import { useAction } from "../hooks";
 import { DOCUMENT_TYPES, type DocumentType } from "../types";
 import type { ClaimData } from "./ClaimPage";
@@ -87,13 +87,13 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
   );
 }
 
-// A draft whose file was refused, or that was never submitted: upload another file, submit it
-// once it has an estimate, or delete it.
+// A draft whose file was refused, or that could not be submitted: upload another file, submit
+// it once it has an estimate, or delete it.
 function DraftActions({ claimId, onChange }: { claimId: string; onChange: () => void }) {
-  // The "Report a claim" form leaves its message here when the API refuses a file.
-  const [refused] = useState(() => sessionStorage.getItem("uploadError"));
-  useEffect(() => sessionStorage.removeItem("uploadError"), []);
-  const { busy, error, run } = useAction(refused ? `Not uploaded: ${refused}` : "");
+  // The "Report a claim" form leaves its message here when something went wrong.
+  const [problem] = useState(() => sessionStorage.getItem(draftProblem(claimId)) ?? "");
+  useEffect(() => sessionStorage.removeItem(draftProblem(claimId)), [claimId]);
+  const { busy, error, run } = useAction(problem);
 
   const submit = async () => {
     await api.submit(claimId);

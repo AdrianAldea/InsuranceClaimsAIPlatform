@@ -22,9 +22,9 @@ All customers, policies and claims are invented. Targets and time estimates are 
 
 ## AI features: built and planned
 
-Nineteen AI features run today, and two more are planned. RAG, MCP and the multi-agent workflow are the three main ones. Each planned feature has a phase and a test that shows it works.
+Twenty AI features run today, and two more are planned. RAG, MCP and the multi-agent workflow are the three main ones. Each planned feature has a phase and a test that shows it works.
 
-### Built (weeks 1 to 4, and Phase 3)
+### Built (weeks 1 to 4, and Phases 3 and 4)
 
 Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the single files, are in `services/worker/src/claims_worker/`.
 
@@ -581,7 +581,7 @@ def payout(lines, removed_ids, limit, excess, covered):
 3. Track each version, its data and its results in MLflow.
 4. Return the score with its three strongest reasons.
 
-With about 8% fraud in the data, a plain logistic model rarely reaches a score of 0.5. Choose the referral threshold from precision and recall on held-out claims, calibrate the scores, record the chosen value with the model version in MLflow, and report PR-AUC. The 0.5 used below is a starting value; the model trained on 23 December 2026 uses 0.15.
+With about 8% fraud in the data, a plain logistic model rarely reaches a score of 0.5. Choose the referral threshold from precision and recall on held-out claims, calibrate the scores, record the chosen value with the model version in MLflow, and report PR-AUC. The plan started with 0.5; the model trained on 23 December 2026 uses 0.15.
 
 | Useful signals | Never used |
 | --- | --- |
@@ -603,9 +603,9 @@ A named person decides every claim, and the design assumes that a model will som
 
 | Situation | Decision by |
 | --- | --- |
-| Payout up to €5,000 and fraud score below 0.5 | Claims handler |
+| Payout up to €5,000 and fraud score below the threshold (0.15 today) | Claims handler |
 | Payout above €5,000 | Team lead |
-| Fraud score 0.5 or higher | Fraud specialist first, then handler or team lead |
+| Fraud score at the threshold or higher | Fraud specialist first, then handler or team lead |
 | Coverage unclear, or review still reports a problem | Claims handler, with the open points shown first |
 | Any rejection | Claims handler, with a written reason |
 
@@ -1202,9 +1202,10 @@ Most .NET concepts have a close Python equivalent, so the first two weeks can fo
 InsuranceClaimsAIPlatform/
 ├── services/
 │   ├── api/               FastAPI: claims, files, decisions
+│   ├── documents/         reading uploaded files, for the API and the worker
 │   ├── worker/            in src/claims_worker/:
 │   │   ├── workflow/      the graph and its steps
-│   │   ├── agents/        intake, coverage, review, search query
+│   │   ├── agents/        intake, coverage, review, documents, photos, search query
 │   │   ├── prompts/       one file per agent
 │   │   ├── rules/         payout, fraud score and its trained model
 │   │   └── retrieval/     loading and finding clauses

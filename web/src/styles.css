@@ -81,7 +81,6 @@ tfoot th { border-top: 1px solid var(--line, #d0d5dd); }
 .photos p { margin: 0.2rem 0; }
 button.thumb { padding: 0; border: 1px solid var(--line); background: var(--bg); color: var(--muted); min-height: 120px; overflow: hidden; }
 button.thumb img { display: block; width: 100%; }
-@media (max-width: 600px) { .photos li { grid-template-columns: 1fr; } }
 
 /* A page of a document over the claim, with the place where something was read. */
 .viewer { position: fixed; inset: 0; background: rgb(29 36 51 / 60%); display: grid; place-items: center; padding: 1rem; z-index: 10; }
@@ -90,3 +89,15 @@ button.thumb img { display: block; width: 100%; }
 .page { position: relative; }
 .page img { display: block; width: 100%; border: 1px solid var(--line); box-sizing: border-box; }
 .page .mark { position: absolute; background: rgb(255 229 138 / 45%); border: 2px solid var(--warn); border-radius: 3px; mix-blend-mode: multiply; }
+
+/* A phone. The policy is also on the claim's own page, so the list can do without it. */
+@media (max-width: 600px) {
+  main { padding: 0.8rem; }
+  .topbar { padding: 0.7rem 0.8rem; }
+  .card { padding: 0.8rem; }
+  th, td { padding: 0.4rem 0.3rem; }
+  .claims { font-size: 0.85rem; }
+  .claims .policy { display: none; }
+  .claims td:first-child { white-space: nowrap; }
+  .photos li { grid-template-columns: 1fr; }
+}

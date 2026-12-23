@@ -102,6 +102,16 @@ def test_the_person_is_told_about_a_late_report(wordings_loaded: str) -> None:
     ]
 
 
+def test_a_late_report_is_also_told_when_documents_are_missing(wordings_loaded: str) -> None:
+    run = Run([intake_answer()] * 3, wordings_loaded)
+    run.go(claim(reported_on="2026-12-15", documents=["repair_estimate"]))
+    for _ in range(nodes.MAX_QUESTIONS):
+        run.go(Command(resume={"text": "I have no police report."}))
+    missing, late = [p["text"] for p in run.state["review"]["problems"]]
+    assert missing == "Still missing after 2 questions: police_report"
+    assert late.startswith("Reported 31 days after the incident.")
+
+
 # --- documents and answers --------------------------------------------------------------
 
 
