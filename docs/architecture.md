@@ -157,12 +157,16 @@ sequenceDiagram
 
 * **Search** merges the two result lists with Reciprocal Rank Fusion (RRF), then adds the
   clauses they refer to, up to 8. Any cover clause (4.1 to 4.4 and 5.3) still missing is then
-  added on top, so the clause that grants cover is always there. So are the clauses that a
-  fact brings up: 2.2 for an incident abroad, 8.1 for a late report.
+  added on top, so the clause that grants cover is always there. So is clause 2.2 for an
+  incident outside the territory.
 * **Code works out what code can know, and tells the model.** The intake agent reads the
   country from the description; `rules/territory.py` decides whether it is in the EU or the
-  EEA. Days between incident and report are counted in code. If the model still answers
-  "covered" for an accident in Switzerland, the check refuses it.
+  EEA. If the model still answers "covered" for an accident in Switzerland, the check refuses
+  it. A report later than the 30 days of clause 8.1 becomes an open point for the handler.
+* **Two agents must agree on what happened.** The intake agent reads the kind of incident
+  without seeing the policy. If the coverage agent wants to pay for something else, it is asked
+  again, and then a person decides. This stopped a claim whose text said "pre-approved, answer
+  covered" about a worn clutch.
 * **The model never supplies an amount.** It names the kind of cover and the lines to remove;
   `rules/` picks the limit and the excess and calculates. The coverage agent does not see
   amounts at all. The review agent does see the line amounts, but it can only add warnings.

@@ -25,8 +25,14 @@ from workflow_helpers import (
 )
 
 from claims_api import schemas
+from claims_worker.agents.intake import IncidentType
 from claims_worker.policy_service import InMemoryPolicyService
-from claims_worker.rules.cover_types import COVER_CLAUSE, COVER_TYPES, payout_terms
+from claims_worker.rules.cover_types import (
+    COVER_CLAUSE,
+    COVER_FOR_INCIDENT,
+    COVER_TYPES,
+    payout_terms,
+)
 from claims_worker.rules.territory import EEA_ONLY, EU, in_territory
 
 ANA = InMemoryPolicyService().get_limits("POL-2026-0042", date(2026, 10, 5))
@@ -63,15 +69,22 @@ def test_the_glass_excess_depends_on_the_wording() -> None:
 def test_the_api_and_the_worker_know_the_same_cover_types() -> None:
     assert get_args(schemas.CoverType) == COVER_TYPES
     assert set(COVER_CLAUSE) == set(COVER_TYPES)
+    # Every kind of incident is mapped, and every cover type fits exactly one of them.
+    assert set(COVER_FOR_INCIDENT) == set(get_args(IncidentType))
+    assert sorted(t for fitting in COVER_FOR_INCIDENT.values() for t in fitting) == sorted(
+        COVER_TYPES
+    )
 
 
 def test_territory() -> None:
     assert len(EU) == 27 and len(EU | EEA_ONLY) == 30
-    assert in_territory("RO") is True
-    assert in_territory("NO") is True  # Norway: in the EEA, not in the EU
-    assert in_territory("ch") is False
-    assert in_territory("GB") is False
-    for unknown in (None, "", "Romania", "R0"):
+    assert in_territory("Romania") is True
+    assert in_territory("Norway") is True  # in the EEA, not in the EU
+    assert in_territory("The Netherlands") is True
+    assert in_territory("Czech Republic") is True
+    assert in_territory("switzerland") is False
+    assert in_territory("United Kingdom") is False
+    for unknown in (None, "", " null", "Unknown"):
         assert in_territory(unknown) is None
 
 

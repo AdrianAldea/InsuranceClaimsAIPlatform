@@ -210,9 +210,7 @@ def test_the_specialist_and_the_handler_see_the_fraud_review(
     }
     claim_id = api.post("/claims", json=body, headers=elena).json()["id"]
     api.post(f"/claims/{claim_id}/submit", headers=elena)
-    with worker_process(
-        wordings_loaded, [intake_answer("collision", None), COVERED_NO_REMOVALS]
-    ) as w:
+    with worker_process(wordings_loaded, [intake_answer(known=True), COVERED_NO_REMOVALS]) as w:
         w()
     assert status(api, claim_id) == "with_specialist"
     seen = api.get(f"/claims/{claim_id}/recommendation", headers=radu).json()

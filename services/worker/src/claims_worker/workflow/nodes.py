@@ -29,6 +29,7 @@ from claims_worker.llm import describe_failure
 from claims_worker.pipeline import find_clauses
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
+from claims_worker.rules.notice import late_notice
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
@@ -69,6 +70,7 @@ def claim_facts(state: ClaimState) -> ClaimFacts:
         documents=tuple(state.get("documents", [])),
         reported_on=date.fromisoformat(state["reported_on"]),
         country=state["facts"].get("country"),  # not there in a claim from before this field
+        incident_type=state["facts"]["incident_type"],
     )
 
 
@@ -239,6 +241,8 @@ def review(state: ClaimState, runtime: Ctx) -> Update:
             problems.append({"source": "payout", "text": "Kept lines do not add up"})
         if Decimal(paid["amount"]) > Decimal(state["amount_claimed"]):
             problems.append({"source": "payout", "text": "Payout is above the amount claimed"})
+    if late := late_notice(claim_facts(state).incident_date, claim_facts(state).reported_on):
+        problems.append({"source": "open_point", "text": late})
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):
