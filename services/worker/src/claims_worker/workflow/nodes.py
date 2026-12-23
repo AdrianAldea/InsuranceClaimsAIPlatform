@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any
 
 import psycopg
+from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
@@ -25,9 +26,11 @@ from langgraph.types import interrupt
 from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment, assess_coverage
 from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
+from claims_worker.documents.read_files import read_claim_files
 from claims_worker.llm import describe_failure
 from claims_worker.pipeline import find_clauses
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
+from claims_worker.rules.documents import unseen_problems
 from claims_worker.rules.fraud import SPECIALIST_THRESHOLD, score_claim
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
 from claims_worker.workflow.context import WorkflowContext
@@ -69,7 +72,16 @@ def claim_facts(state: ClaimState) -> ClaimFacts:
         documents=tuple(state.get("documents", [])),
         reported_on=date.fromisoformat(state["reported_on"]),
         country=state["facts"].get("country"),  # not there in a claim from before this field
+        document_facts=tuple(state.get("document_facts", [])),
     )
+
+
+def document_problems(state: ClaimState) -> list[dict[str, str]]:
+    """What does not fit in the photos and documents, for the person who decides."""
+    checks = state.get("document_checks", {})
+    not_paid = (state.get("payout") or {}).get("removed_line_ids", [])
+    unseen = unseen_problems(checks.get("not_in_photos", {}), not_paid)
+    return [*checks.get("problems", []), *unseen]
 
 
 def payout_without(
@@ -123,7 +135,73 @@ def run_coverage(state: ClaimState, ctx: WorkflowContext, feedback: list[str]) -
     return coverage_record(assess_coverage(ctx.model, facts, clauses, feedback))
 
 
+# --- the review ------------------------------------------------------------------
+
+
+def review_claim(
+    state: ClaimState, reviewer: BaseChatModel | None
+) -> tuple[list[dict[str, str]], str | None]:
+    """Checks before a person sees the claim: first in code, then by the review agent.
+    Each problem names its source, because only coverage problems are worth a recheck.
+
+    Returns the problems, and the version of the prompt when a model was asked."""
+    problems = check_assessment(state)
+    if reviewer is None or state["coverage"].get("attempts", 0) == 0:
+        return problems, None  # no reviewer, or no model wrote the answer
+    try:
+        found, version = review_assessment(
+            reviewer, claim_facts(state), state.get("estimate", []), state["coverage"]
+        )
+    except Exception as error:  # the review is advice; never block a claim
+        log.warning("review agent failed", exc_info=error)
+        note = (
+            f"Not reviewed by the model: {describe_failure(error)}. "
+            "Check the coverage answer and the lines not paid yourself."
+        )
+        return [*problems, {"source": "open_point", "text": note}], None
+    return [*problems, *(p.model_dump() for p in found.problems)], version
+
+
+def check_assessment(state: ClaimState) -> list[dict[str, str]]:
+    """The part of the review that code can do."""
+    problems: list[dict[str, str]] = []
+    cover = state["coverage"]
+    if not cover["passed_checks"]:
+        problems += [{"source": "coverage", "text": p} for p in cover["problems"]]
+    if cover["answer"] == "unclear":
+        missing = "; ".join(cover["missing_information"]) or "no reason given"
+        problems.append({"source": "open_point", "text": f"Coverage unclear: {missing}"})
+    if paid := state.get("payout"):
+        problems += [{"source": "payout", "text": text} for text in check_payout(state, paid)]
+    if state["fraud"]["score"] is None:
+        problems.append({"source": "fraud", "text": "No fraud score"})
+    if state.get("status_note"):
+        problems.append({"source": "open_point", "text": state["status_note"]})
+    return problems + document_problems(state)
+
+
+def check_payout(state: ClaimState, paid: dict[str, Any]) -> list[str]:
+    """Work the amount out again from the kept lines, apart from ``rules.payout``."""
+    problems = []
+    kept = [line for line in estimate_lines(state) if line.id not in paid["removed_line_ids"]]
+    eligible = Decimal(paid["eligible_total"])
+    if sum((line.payable for line in kept), Decimal(0)) != eligible:
+        problems.append("Kept lines do not add up")
+    expected = max(min(eligible, Decimal(paid["limit"])) - Decimal(paid["excess"]), Decimal(0))
+    if Decimal(paid["amount"]) != expected:
+        problems.append("The amount is not the total after the limit and the excess")
+    if Decimal(paid["amount"]) > Decimal(state["amount_claimed"]):
+        problems.append("Payout is above the amount claimed")
+    return problems
+
+
 # --- steps -----------------------------------------------------------------------
+
+
+def read_files(state: ClaimState, runtime: Ctx) -> Update:
+    """Read the uploaded files that are new; see ``documents/read_files.py``."""
+    ctx = runtime.context
+    return read_claim_files(state, ctx, ctx.documents) if ctx.documents else {}
 
 
 def intake(state: ClaimState, runtime: Ctx) -> Update:
@@ -171,7 +249,7 @@ def incomplete(state: ClaimState, runtime: Ctx) -> Update:
     return {
         **fraud(state, runtime),
         "status_note": note,
-        "review": {"problems": [{"source": "open_point", "text": note}]},
+        "review": {"problems": [{"source": "open_point", "text": note}, *document_problems(state)]},
     }
 
 
@@ -223,44 +301,11 @@ def payout(state: ClaimState, runtime: Ctx) -> Update:
 
 
 def review(state: ClaimState, runtime: Ctx) -> Update:
-    """Checks before a person sees the claim: first in code, then by the review agent.
-    Each problem names its source, because only coverage problems are worth a recheck."""
-    problems: list[dict[str, str]] = []
-    cover = state["coverage"]
-    if not cover["passed_checks"]:
-        problems += [{"source": "coverage", "text": p} for p in cover["problems"]]
-    if cover["answer"] == "unclear":
-        missing = "; ".join(cover["missing_information"]) or "no reason given"
-        problems.append({"source": "open_point", "text": f"Coverage unclear: {missing}"})
-    paid = state.get("payout")
-    if paid:
-        kept = [line for line in estimate_lines(state) if line.id not in paid["removed_line_ids"]]
-        if sum((line.payable for line in kept), Decimal(0)) != Decimal(paid["eligible_total"]):
-            problems.append({"source": "payout", "text": "Kept lines do not add up"})
-        if Decimal(paid["amount"]) > Decimal(state["amount_claimed"]):
-            problems.append({"source": "payout", "text": "Payout is above the amount claimed"})
-    if state["fraud"]["score"] is None:
-        problems.append({"source": "fraud", "text": "No fraud score"})
-    if state.get("status_note"):
-        problems.append({"source": "open_point", "text": state["status_note"]})
-
-    update: Update = {}
-    reviewer = runtime.context.review_model
-    if reviewer is not None and cover.get("attempts", 0) > 0:  # a model wrote the answer
-        try:
-            found, version = review_assessment(
-                reviewer, claim_facts(state).description, state.get("estimate", []), cover
-            )
-            problems += [p.model_dump() for p in found.problems]
-            update["prompt_versions"] = {**state.get("prompt_versions", {}), "review": version}
-        except Exception as error:  # the review is advice; never block a claim
-            log.warning("review agent failed", exc_info=error)
-            note = (
-                f"Not reviewed by the model: {describe_failure(error)}. "
-                "Check the coverage answer and the lines not paid yourself."
-            )
-            problems.append({"source": "open_point", "text": note})
-    return {**update, "review": {"problems": problems}}
+    problems, version = review_claim(state, runtime.context.review_model)
+    update: Update = {"review": {"problems": problems}}
+    if version:
+        update["prompt_versions"] = {**state.get("prompt_versions", {}), "review": version}
+    return update
 
 
 def after_review(state: ClaimState) -> str:

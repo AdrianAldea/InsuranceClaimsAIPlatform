@@ -15,7 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from claims_worker.agents.prompts import ask, load_prompt
+from claims_worker.agents.prompts import as_data, ask, load_prompt
 
 IncidentType = Literal["collision", "parked_damage", "hail_storm_flood", "theft", "glass", "other"]
 
@@ -40,7 +40,7 @@ def extract_facts(
     """Return the facts and the version of the prompt that produced them."""
     prompt = load_prompt("intake")
     text = description + "".join(f"\n\nLater answer from the customer:\n{a}" for a in answers)
-    messages = [SystemMessage(prompt.text), HumanMessage(f"<<<\n{text}\n>>>")]
+    messages = [SystemMessage(prompt.text), HumanMessage(as_data(text))]
     return ask(model, IntakeFacts, messages), prompt.version
 
 

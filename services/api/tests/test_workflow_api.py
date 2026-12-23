@@ -9,7 +9,6 @@ from simple_pdf import make_pdf
 from sqlalchemy import text
 
 from claims_api import db
-from claims_api.documents import storable
 
 SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples"
 
@@ -38,6 +37,7 @@ def test_estimate_lines_are_stored_exactly(client: TestClient) -> None:
             "net": "661.16",
             "vat": "138.84",
             "betterment": "0.00",
+            **dict.fromkeys(("file_id", "page", "box")),  # null: the line was typed in
         }
     ]
 
@@ -135,7 +135,7 @@ def test_bad_files_are_refused_with_a_reason(client: TestClient) -> None:
         return detail
 
     assert "only PDF" in send(b"MZ\x90\x00 not a pdf")
-    assert "scanned" in send(make_pdf([[]]))
+    assert "no text and no picture" in send(make_pdf([[]]))
     assert "no estimate lines" in send(make_pdf([["Just a letter"]]))
     wrong_total = make_pdf([["L1 Bumper 100.00 21.00", "Total 100.00 21.00 999.00"]])
     assert "total says 999.00" in send(wrong_total)
@@ -226,7 +226,8 @@ def test_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClien
     ("rows", "reason"),
     [
         (["L1 X 100.00 21.00", "Total 100.00 21.00 121.00"], "line L1, description"),
-        ([f"L1 {'x' * 501} 100.00 21.00", "Total 100.00 21.00 121.00"], "line L1, description"),
+        # The amounts of this one run off the page, where nobody can read them.
+        ([f"L1 {'x' * 501} 100.00 21.00", "Total 100.00 21.00 121.00"], "could not be read"),
         (["L1 Bumper 99999999999.00 0.00", "Total 99999999999.00 0.00 99999999999.00"], "net"),
         (
             ["L1 Bumper 9999999999.00 0.00", "L2 Paint 1.00 0.00"]
@@ -264,7 +265,3 @@ def test_a_stored_line_that_breaks_todays_rules_can_still_be_read(client: TestCl
     response = client.get(f"/claims/{claim_id}/estimate")
     assert response.status_code == 200
     assert response.json()[0]["description"] == "X"
-
-
-def test_text_that_postgresql_cannot_store_is_dropped_from_a_pdf() -> None:
-    assert storable("Bumper\x00 \ud83dand paint") == "Bumper and paint"

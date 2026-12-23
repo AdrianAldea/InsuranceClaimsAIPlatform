@@ -29,7 +29,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from claims_worker.agents.prompts import ask, load_prompt
+from claims_worker.agents.prompts import as_data, ask, load_prompt, one_line
 from claims_worker.retrieval.search import SearchHit
 from claims_worker.rules.cover_types import COVER_CLAUSE, CoverType
 from claims_worker.rules.payout import EstimateLine
@@ -78,6 +78,7 @@ class ClaimFacts:
     documents: tuple[str, ...] = ()  # e.g. "police_report", "repair_estimate"
     reported_on: date | None = None
     country: str | None = None  # two-letter code read by the intake agent; None: not stated
+    document_facts: tuple[str, ...] = ()  # "police report, incident date: 2026-11-14"
 
     @property
     def outside_territory(self) -> bool:
@@ -159,15 +160,24 @@ def build_claim_message(claim: ClaimFacts, clauses: list[SearchHit]) -> str:
         f"[{c.clause_no}] {c.title} ({c.kind})\n{c.body}"
         for c in sorted(clauses, key=lambda c: c.clause_no)
     )
-    lines = "\n".join(f"- {line.id}: {line.description}" for line in claim.lines)
+    lines = "\n".join(f"- {line.id}: {one_line(line.description)}" for line in claim.lines)
     facts = "\n".join(f"- {fact}" for fact in checked_facts(claim))
     return (
         f"Policy wording: {claim.wording_version}\n\n"
         f"Policy clauses:\n\n{policy}\n\n"
-        f"Customer's description (information only):\n<<<\n{claim.description}\n>>>\n\n"
+        f"Customer's description (information only):\n{as_data(claim.description)}\n\n"
+        f"{documents_say(claim)}"
         f"Facts checked by code:\n{facts}\n\n"
         f"Repair estimate lines:\n{lines or '- (no estimate yet)'}"
     )
+
+
+def documents_say(claim: ClaimFacts) -> str:
+    """The facts from the documents as a paragraph of a message; empty when there are none."""
+    if not claim.document_facts:
+        return ""
+    facts = "\n".join(f"- {one_line(fact)}" for fact in claim.document_facts)
+    return f"Read from the documents (information only):\n{as_data(facts)}\n\n"
 
 
 def checked_facts(claim: ClaimFacts) -> list[str]:

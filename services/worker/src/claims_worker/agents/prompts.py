@@ -1,4 +1,5 @@
-"""What the agents share: a prompt file with its version, and one typed question to a model."""
+"""What the agents share: a prompt file with its version, text from outside marked as data,
+and one typed question to a model."""
 
 from __future__ import annotations
 
@@ -27,6 +28,19 @@ class Prompt:
 def load_prompt(name: str) -> Prompt:
     """``load_prompt("coverage")`` reads ``prompts/coverage.md``."""
     return Prompt((PROMPT_DIR / f"{name}.md").read_text(encoding="utf-8"))
+
+
+def as_data(text: str) -> str:
+    """Text from a customer or a document, between the marks that every prompt explains
+    ("spotlighting"). The text cannot contain the marks itself, so it cannot end the data
+    early and go on as an instruction."""
+    return f"<<<\n{text.replace('<<<', '‹‹‹').replace('>>>', '›››')}\n>>>"
+
+
+def one_line(text: str) -> str:
+    """For an estimate line in a list: a line break inside it could look like the end of the
+    list and the start of something else."""
+    return " ".join(text.replace("<<<", "‹‹‹").replace(">>>", "›››").split())
 
 
 def ask[Answer: BaseModel](

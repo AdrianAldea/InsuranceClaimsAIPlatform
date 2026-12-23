@@ -143,8 +143,7 @@ def encrypted_pdf() -> bytes:
 
 
 def damaged_pdf() -> bytes:
-    """The text's length is a name instead of a number. pypdf then fails with a TypeError, not
-    with its own PdfReadError, which used to give a 500."""
+    """The text's length is a name instead of a number, so no program can find the text."""
     pdf = make_pdf([["Hello"]])
     assert b"/Length 45" in pdf
     return pdf.replace(b"/Length 45", b"/Length /X")

@@ -33,6 +33,10 @@ class ClaimState(TypedDict, total=False):
     documents: list[str]
     estimate: list[EstimateLineState]
 
+    # What the files say (the read_files step)
+    document_facts: list[str]  # "police report, incident date: 2026-11-14"
+    document_checks: dict[str, Any]  # problems, not_in_photos, signals; see rules/documents.py
+
     # Intake and the customer questions
     policy: dict[str, Any]
     facts: dict[str, Any]

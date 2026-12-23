@@ -1,7 +1,9 @@
 """The claim workflow as a fixed graph (see the plan, "The graph in code").
 
 ```
-intake ─┬─ ask_customer ─► intake          (at most 2 questions, then incomplete)
+read_files ─► intake                       (scans, photos and reports; again after a question)
+
+intake ─┬─ ask_customer ─► read_files      (at most 2 questions, then incomplete)
         ├─ incomplete (+ fraud score) ──────────────────► route_decision
         └─ coverage ┐
            fraud ───┴─► payout ─► review ─┬─ coverage_recheck ─► payout   (at most once)
@@ -37,6 +39,7 @@ def build_graph(
 ) -> CompiledStateGraph[ClaimState, WorkflowContext, ClaimState, ClaimState]:
     g = StateGraph(ClaimState, context_schema=WorkflowContext)
 
+    g.add_node("read_files", nodes.read_files, retry_policy=NETWORK_RETRY)
     g.add_node("intake", nodes.intake, retry_policy=NETWORK_RETRY)
     g.add_node("ask_customer", nodes.ask_customer)
     g.add_node("incomplete", nodes.incomplete, retry_policy=NETWORK_RETRY)
@@ -50,11 +53,12 @@ def build_graph(
     g.add_node("decision", nodes.decision)
     g.add_node("finalize", nodes.finalize, retry_policy=NETWORK_RETRY)
 
-    g.add_edge(START, "intake")
+    g.add_edge(START, "read_files")
+    g.add_edge("read_files", "intake")
     g.add_conditional_edges(
         "intake", nodes.after_intake, ["ask_customer", "coverage", "fraud", "incomplete"]
     )
-    g.add_edge("ask_customer", "intake")
+    g.add_edge("ask_customer", "read_files")  # the answer can come with new files
     g.add_edge(["coverage", "fraud"], "payout")  # waits for both
     g.add_edge("payout", "review")
     g.add_conditional_edges("review", nodes.after_review, ["coverage_recheck", "route_decision"])

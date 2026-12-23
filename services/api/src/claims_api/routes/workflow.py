@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from claims_api.auth import CurrentUser, Decider, Specialist, Staff, User
 from claims_api.claim_service import (
@@ -30,6 +31,7 @@ from claims_api.db import SessionDep
 from claims_api.models import (
     AgentRun,
     AuditEvent,
+    ClaimFile,
     ClaimStatus,
     Decision,
     EstimateLine,
@@ -59,7 +61,7 @@ def submit_claim(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
     claim = find_claim(session, claim_id, user, lock=True)
     require_customer(user)
     require_status(claim, ClaimStatus.DRAFT)
-    if claim.amount_claimed <= 0:
+    if claim.amount_claimed <= 0 and not _has_unread_estimate(session, claim_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "add the repair estimate first")
     claim.status = ClaimStatus.SUBMITTED
     queue_job(session, claim, "start", {}, user, action="submitted")
@@ -204,6 +206,16 @@ def _check_decision(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown estimate lines {sorted(unknown)}"
         )
+
+
+def _has_unread_estimate(session: Session, claim_id: uuid.UUID) -> bool:
+    """A scanned estimate has no amount until the worker has read it."""
+    query = select(ClaimFile.id).where(
+        ClaimFile.claim_id == claim_id,
+        ClaimFile.kind == "repair_estimate",
+        ClaimFile.read_status == "waiting",
+    )
+    return session.scalar(query.limit(1)) is not None
 
 
 def _workflow_line(line: EstimateLine) -> dict[str, str]:

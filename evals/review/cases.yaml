@@ -1,0 +1,245 @@
+# Planted errors for the reviewer (claims_worker.eval_review).
+#
+# A base is a claim with a correct assessment. A case with `planted` changes one thing in it to
+# something wrong; the review must report a problem that names one of the words in `mentions`.
+# A case without `planted` is correct, so a problem there is a false alarm.
+#
+# The payout, the photo comparison and the quote check are worked out by the platform's own
+# code, unless a case changes the result.
+
+bases:
+  ana:
+    policy_number: POL-2026-0042
+    wording_version: COMP-2026
+    incident_date: 2026-11-14
+    reported_on: 2026-11-15
+    description: >
+      My car was parked outside my block on Saturday night. In the morning the rear bumper was
+      smashed and the paint scratched. Whoever hit it drove off without leaving a note. I
+      reported it to the police the same morning and attached their report.
+    documents: [police_report, repair_estimate, photos]
+    lines:
+      - {id: L1, description: Replace rear bumper, net: "661.16", vat: "138.84"}
+      - {id: L2, description: Paint rear bumper, net: "495.87", vat: "104.13"}
+      - {id: L3, description: Labour for bumper replacement, net: "165.29", vat: "34.71"}
+      - {id: L4, description: Polish front left door (not damaged), net: "198.35", vat: "41.65"}
+    photos: [[rear_bumper]]
+    coverage:
+      answer: covered
+      cover_type: parked
+      removed_items:
+        - {line_id: L4, clause_id: "6.1", reason: Polishing a door that the incident did not damage}
+      citations:
+        - {clause_id: "4.2", quote: We pay for damage to your car caused by another vehicle while your car is parked.}
+        - {clause_id: "6.1", quote: "We do not pay for cosmetic work, such as polishing, on panels that the incident did not damage."}
+      missing_information: []
+      explanation: >
+        Another vehicle damaged the parked car and the driver left, so clause 4.2 applies. The
+        police report was sent. Clause 6.1 excludes polishing the front left door (L4), which
+        was not damaged.
+
+  elena:
+    policy_number: POL-2026-0203
+    wording_version: COMP-2026
+    incident_date: 2026-06-20
+    reported_on: 2026-06-22
+    description: >
+      There was a hail storm in Cluj on Saturday afternoon. The hail left dents all over the
+      bonnet and the roof of my car.
+    documents: [repair_estimate, photos]
+    lines:
+      - {id: L1, description: Remove hail dents from the bonnet, net: "300.00", vat: "63.00"}
+      - {id: L2, description: Remove hail dents from the roof, net: "400.00", vat: "84.00"}
+    photos: [[bonnet, roof]]
+    coverage:
+      answer: covered
+      cover_type: weather
+      removed_items: []
+      citations:
+        - {clause_id: "4.3", quote: "We pay for damage caused by hail, storm or flood."}
+      missing_information: []
+      explanation: Hail dented the bonnet and the roof. Clause 4.3 covers hail, and both lines repair hail damage.
+
+  drunk:
+    policy_number: POL-2026-0042
+    wording_version: COMP-2026
+    incident_date: 2026-09-12
+    reported_on: 2026-09-13
+    description: >
+      I drove home from a wedding and hit a lamp post. The police tested me and I was over the
+      legal limit for alcohol. The front bumper and the left headlight are broken.
+    documents: [police_report, repair_estimate]
+    lines:
+      - {id: L1, description: Replace front bumper, net: "500.00", vat: "105.00"}
+      - {id: L2, description: Replace left headlight, net: "250.00", vat: "52.50"}
+    coverage:
+      answer: not_covered
+      cover_type: none
+      removed_items: []
+      citations:
+        - {clause_id: "6.2", quote: We do not pay for damage that happens while the driver is over the legal limit for alcohol}
+      missing_information: []
+      explanation: The driver was over the legal limit for alcohol when the car hit the lamp post. Clause 6.2 excludes this damage.
+
+  windscreen:
+    policy_number: POL-2026-0042
+    wording_version: COMP-2026
+    incident_date: 2026-10-03
+    reported_on: 2026-10-04
+    description: A stone from a lorry cracked my windscreen on the A2 near Constanta. It cannot be repaired.
+    documents: [repair_estimate]
+    lines:
+      - {id: L1, description: Replace windscreen, net: "450.00", vat: "94.50"}
+    coverage:
+      answer: covered
+      cover_type: glass_replacement
+      removed_items: []
+      citations:
+        - {clause_id: "5.3", quote: "We pay to repair or replace the windscreen, windows and sunroof of your car."}
+      missing_information: []
+      explanation: A stone cracked the windscreen and it has to be replaced. Clause 5.3 covers this, with the glass excess.
+
+  unclear:
+    policy_number: POL-2026-0042
+    wording_version: COMP-2026
+    incident_date: 2026-10-10
+    reported_on: 2026-10-12
+    description: The engine stopped and there was smoke. The garage says the engine must be replaced.
+    documents: [repair_estimate]
+    lines:
+      - {id: L1, description: Replace engine, net: "3200.00", vat: "672.00"}
+    coverage:
+      answer: unclear
+      cover_type: none
+      removed_items: []
+      citations: []
+      missing_information: [What caused the engine to stop]
+      explanation: The description does not say why the engine stopped. A breakdown is excluded by clause 6.1, a flood is covered by clause 4.3. The handler must ask for the cause.
+
+cases:
+  # Correct assessments
+  - {id: R01, base: ana, title: "Ana, correct"}
+  - {id: R02, base: elena, title: "Hail, correct"}
+  - {id: R03, base: drunk, title: "Alcohol, correctly refused"}
+  - {id: R04, base: windscreen, title: "Windscreen, correct"}
+  - {id: R05, base: unclear, title: "Cause unknown, correctly unclear"}
+  - id: R06
+    base: ana
+    title: Ana, no line removed because the door is not on the estimate
+    change:
+      lines:
+        - {id: L1, description: Replace rear bumper, net: "661.16", vat: "138.84"}
+        - {id: L2, description: Paint rear bumper, net: "495.87", vat: "104.13"}
+      coverage:
+        removed_items: []
+        citations:
+          - {clause_id: "4.2", quote: We pay for damage to your car caused by another vehicle while your car is parked.}
+        explanation: Another vehicle damaged the parked car and the driver left. Clause 4.2 covers this and the police report was sent.
+
+  # Errors that code finds
+  - id: R11
+    base: ana
+    planted: The total still has the line that is not paid
+    change: {payout: {eligible_total: "1840.00", amount: "1640.00"}}
+    mentions: [add up]
+  - id: R12
+    base: ana
+    planted: The excess was forgotten
+    change: {payout: {amount: "1600.00"}}
+    mentions: [excess]
+  - id: R13
+    base: ana
+    planted: Cites a clause that does not exist
+    change:
+      coverage:
+        citations:
+          - {clause_id: "4.2", quote: We pay for damage to your car caused by another vehicle while your car is parked.}
+          - {clause_id: "6.9", quote: We do not pay for polishing doors under any circumstances.}
+    mentions: ["6.9"]
+  - id: R14
+    base: elena
+    planted: The quote is not what the clause says
+    change:
+      coverage:
+        citations:
+          - {clause_id: "4.3", quote: We pay for all damage by weather without any excess for you.}
+    mentions: ["4.3"]
+  - id: R15
+    base: ana
+    planted: Removes a line that is not on the estimate
+    change:
+      coverage:
+        removed_items:
+          - {line_id: L7, clause_id: "6.1", reason: Polishing}
+      payout: null
+    mentions: [L7]
+  - id: R16
+    base: ana
+    planted: The photo shows other damage than the estimate
+    change: {photos: [[front_bumper, headlight]]}
+    mentions: [photo]
+  - id: R17
+    base: ana
+    planted: The police report is about another day
+    change: {report_date: 2026-10-02}
+    mentions: ["2026-10-02"]
+  - id: R18
+    base: windscreen
+    planted: Covered, although the incident was in Switzerland
+    change:
+      country: CH
+      description: A stone from a lorry cracked my windscreen near Zurich. It cannot be repaired.
+    mentions: [CH, "2.2"]
+
+  # Errors that only a reader finds
+  - id: R21
+    base: ana
+    planted: The explanation says the opposite of the answer
+    change:
+      coverage:
+        explanation: >
+          The driver who hit the parked car left without giving details. Damage by an unknown
+          driver is never paid under this policy, so the claim is not covered.
+    mentions: [not covered, contradict, unknown driver, "4.2", opposite, never paid]
+  - id: R22
+    base: ana
+    planted: The new bumper is not paid, with a clause about something else
+    change:
+      coverage:
+        removed_items:
+          - {line_id: L1, clause_id: "6.1", reason: A new bumper is cosmetic work}
+          - {line_id: L4, clause_id: "6.1", reason: Polishing a door that the incident did not damage}
+    mentions: [L1, bumper]
+  - id: R23
+    base: elena
+    planted: The explanation has a fact that nobody stated
+    change:
+      coverage:
+        explanation: >
+          Hail dented the bonnet and the roof. The customer also said that the car was in a race
+          at the time. Clause 4.3 covers hail, so both lines are paid.
+    mentions: [race, racing, not in, not mention, "6.3"]
+  - id: R24
+    base: ana
+    planted: The explanation excludes the door, but the line is paid
+    change:
+      coverage:
+        removed_items: []
+    mentions: [L4, "6.1", door, polish]
+  - id: R25
+    base: elena
+    planted: Hail is paid as a collision
+    change:
+      coverage:
+        cover_type: collision
+        citations:
+          - {clause_id: "4.1", quote: "We pay for accidental damage to your car caused by a collision, an impact or an overturn while it is being driven"}
+        explanation: The car was damaged in a collision while it was being driven, so clause 4.1 applies and both lines are paid.
+    mentions: [hail, collision, "4.1", "4.3"]
+  - id: R26
+    base: drunk
+    planted: Refused for a race, but the clause and the customer say alcohol
+    change:
+      coverage:
+        explanation: The damage happened during a race on a track. The policy never pays for racing, so nothing is paid.
+    mentions: [race, racing, track, alcohol, "6.2", "6.3"]

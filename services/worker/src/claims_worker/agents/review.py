@@ -20,7 +20,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from claims_worker.agents.prompts import ask, load_prompt
+from claims_worker.agents.coverage import ClaimFacts, documents_say
+from claims_worker.agents.prompts import as_data, ask, load_prompt
 
 
 class ReviewProblem(BaseModel):
@@ -34,7 +35,7 @@ class ReviewResult(BaseModel):
 
 def review_assessment(
     model: BaseChatModel,
-    description: str,
+    claim: ClaimFacts,
     estimate: Sequence[Mapping[str, object]],
     coverage: dict[str, Any],
 ) -> tuple[ReviewResult, str]:
@@ -46,9 +47,10 @@ def review_assessment(
     }
     lines = [{k: line[k] for k in ("id", "description", "net", "vat")} for line in estimate]
     message = (
-        f"Customer's description:\n<<<\n{description}\n>>>\n\n"
-        f"Estimate lines:\n<<<\n{json.dumps(lines, indent=1)}\n>>>\n\n"
-        f"Assessment:\n<<<\n{json.dumps(assessment, indent=1)}\n>>>"
+        f"Customer's description:\n{as_data(claim.description)}\n\n"
+        f"{documents_say(claim)}"
+        f"Estimate lines:\n{as_data(json.dumps(lines, indent=1))}\n\n"
+        f"Assessment:\n{as_data(json.dumps(assessment, indent=1))}"
     )
     messages = [SystemMessage(prompt.text), HumanMessage(message)]
     return ask(model, ReviewResult, messages), prompt.version

@@ -6,11 +6,14 @@ of ``os.environ`` lookups spread through the code.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import PositiveFloat, PositiveInt
+from pydantic import Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+NonNegativeDecimal = Annotated[Decimal, Field(ge=0)]
 
 
 class WorkerSettings(BaseSettings):
@@ -44,6 +47,33 @@ class WorkerSettings(BaseSettings):
 
     # The review agent (a model call after the code checks). Off: code checks only.
     review_agent: bool = True
+
+    # The photo agent: a second model that can see. With Azure, the chat model does both.
+    # A photo needs a short answer, and this model tends to repeat itself when it has room.
+    photo_agent: bool = True
+    ollama_vision_model: str = "qwen3-vl:8b-instruct"
+    photo_max_output_tokens: PositiveInt = 600
+
+    # Uploaded files: the folder (a Docker volume) that the API writes to.
+    files_dir: str = ".files"
+    # The scan reader, its own container (see documents/docling.py). Empty: scans are not read.
+    docling_url: str = ""
+    docling_timeout_seconds: PositiveFloat = 300
+
+    # The classifier for hidden instructions (see documents/guard.py). Empty: fixed phrases
+    # only. The SHA-256 pins the exact files; change them together with the model.
+    guard_model: str = ""
+    guard_file: str = "onnx/model_quantized.onnx"
+    guard_file_sha256: str = "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7"
+    guard_tokenizer_sha256: str = "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1"
+    guard_threshold: float = 0.5
+    models_dir: str = ""  # where the classifier is kept; empty: Hugging Face's own folder
+
+    # What the model calls cost (see prices.py). Azure: US dollars per million tokens, from
+    # your price list. Ollama: what your PC costs per hour while it works.
+    llm_usd_per_million_input_tokens: NonNegativeDecimal | None = None
+    llm_usd_per_million_output_tokens: NonNegativeDecimal | None = None
+    ollama_usd_per_hour: NonNegativeDecimal = Decimal("0")
 
     # Optional tracing in Langfuse (cloud or self-hosted). Empty keys: no tracing.
     langfuse_public_key: str = ""
