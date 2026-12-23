@@ -25,7 +25,7 @@ import yaml
 from langchain_core.language_models import BaseChatModel
 
 from claims_worker.agents.coverage import CoverageResult, check_result
-from claims_worker.llm import get_review_model
+from claims_worker.llm import UNREACHABLE, get_review_model
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval.loader import DEFAULT_DIR
 from claims_worker.retrieval.search import SearchHit
@@ -116,10 +116,14 @@ def load_cases(path: Path = CASES_FILE) -> list[ReviewCase]:
 def run_review_eval(
     model: BaseChatModel | None, cases: Sequence[ReviewCase] | None = None
 ) -> ReviewEval:
-    """Review every case as the workflow does. ``model=None``: the code checks only."""
+    """Review every case as the workflow does. ``model=None``: the code checks only.
+    Raises ``ConnectionError`` when there is no model server: the workflow goes on without a
+    review then, but here it would look like errors that were not found."""
     results = []
     for case in load_cases() if cases is None else cases:
         problems, _ = review_claim(case.state, model)
+        if any(UNREACHABLE in p["text"] for p in problems):
+            raise ConnectionError(UNREACHABLE)
         # "Coverage unclear: ..." is what an unclear answer always gives, not a finding.
         found = tuple(p["text"] for p in problems if p["source"] != "open_point")
         answered = not any(p["text"].startswith(NOT_REVIEWED) for p in problems)

@@ -3,6 +3,9 @@
     uv run python -m claims_worker.eval_documents
     uv run python -m claims_worker.eval_documents --only D,S    # by the letters of the ids
 
+D: facts from a text. S: sample PDFs, digital and scanned. F: photos. G: hidden orders, which
+the guard looks for, without an agent. The release gate counts D, S and F.
+
 The cases are in ``evals/documents/cases.yaml``. Each expected fact, amount, damaged part and
 hidden order counts as one point, and so does each thing that must *not* be reported: a model
 that names every part of the car would otherwise find all the damage.
@@ -31,9 +34,9 @@ from claims_documents.images import smaller_copy
 from claims_documents.pdf import read_pdf
 from claims_worker.agents.documents import read_facts
 from claims_worker.agents.photos import LONGEST_SIDE, describe_photo
-from claims_worker.documents.docling import DoclingReader, ScanReader, ScanReaderUnavailable
+from claims_worker.documents.docling import ScanReader, ScanReaderUnavailable, get_scan_reader
 from claims_worker.documents.guard import Guard, load_guard
-from claims_worker.llm import describe_failure, get_chat_model, get_vision_model
+from claims_worker.llm import describe_failure, get_chat_model, get_vision_model, is_not_there
 from claims_worker.rules.documents import readable
 from claims_worker.settings import get_settings
 
@@ -78,7 +81,8 @@ def run_document_eval(
     guard: Guard,
     only: Sequence[str] = (),
 ) -> DocumentEval:
-    """Read every case. ``None`` skips the cases that need this model or reader."""
+    """Read every case. ``None`` skips the cases that need this model or reader.
+    Raises ``ConnectionError`` when the model cannot be asked at all."""
     data = yaml.safe_load(CASES_FILE.read_text(encoding="utf-8"))
     run: list[tuple[dict[str, Any], Callable[[dict[str, Any]], Iterable[Point]]]] = [
         *((case, lambda case: _text_points(case, model, guard)) for case in data["texts"]),
@@ -95,7 +99,9 @@ def run_document_eval(
         except Skip as reason:
             skipped[case["id"]] = str(reason)
             continue
-        except Exception as error:  # noqa: BLE001 - a failed call is a wrong answer
+        except Exception as error:  # a failed call is a wrong answer
+            if is_not_there(error):
+                raise ConnectionError(f"no model server, or not this model: {error}") from error
             found = ((f"an answer ({describe_failure(error)}: {error!r:.200})", False),)
         title = case.get("title") or case["file"]
         results.append(CaseResult(case["id"], title, found, time.perf_counter() - started))
@@ -202,15 +208,10 @@ def main() -> int:
     parser.add_argument("--only", default="", help="ids or their first letters: D,S,F01")
     args = parser.parse_args()
     settings = get_settings()
-    scans = (
-        DoclingReader(settings.docling_url, settings.docling_timeout_seconds)
-        if settings.docling_url
-        else None
-    )
     result = run_document_eval(
         get_chat_model(settings),
         get_vision_model(settings),
-        scans,
+        get_scan_reader(settings),
         load_guard(settings),
         [part for part in args.only.split(",") if part],
     )

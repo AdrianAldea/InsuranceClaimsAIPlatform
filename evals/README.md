@@ -4,6 +4,8 @@
 | --- | --- |
 | `claims/` | The 60 main test claims: 20 simple, 15 exclusions and limits, 10 with something missing, 10 fraud, 5 attacks |
 | `hidden/` | 15 claims that nobody may use to improve a prompt. The gate only says how many are right |
+| `review/` | Assessments with one planted error each, and correct ones, for the reviewer |
+| `documents/` | What the agents must read from the sample documents and photos |
 | `attacks/` | Estimate PDFs with the attack in small print, made by `data/samples/make_samples.py` |
 | `gate-result.json` | The last accepted run of the release gate (appears after the first run) |
 | `runs/` | Every single answer of a run. Not in git |
@@ -46,11 +48,12 @@ conditions and limits. How to run the full eval on your PC is in
 
 The full eval follows the app: the intake agent runs first, and a missing document is found by
 the checklist in code. The review agent and the people are not part of it. The release gate runs
-the real workflow, with the review agent, the fraud score and the recheck
+the real workflow, with the review agent, the fraud score and the recheck, and the two evals at the
+end of this page
 ([how it works](../docs/testing.md#the-release-gate-for-prompts-models-and-search)).
 
-**Do not open `hidden/` while you work on a prompt.** A prompt that fits claims it has seen looks
-better than it is; these 15 show the difference.
+**Do not open `hidden/` or `review/hidden.yaml` while you work on a prompt.** A prompt that fits
+claims it has seen looks better than it is; these show the difference.
 
 ## Results with qwen3:8b
 
@@ -121,7 +124,8 @@ uv run python -m claims_worker.eval_review --hidden      # review/hidden.yaml, 1
 ```
 
 An error counts as caught only when a problem names it. The target is 9 of 10. The hidden cases
-were not used to improve the prompt. When you change the prompt because of one of them, move it
+were not used to improve the prompt. The release gate counts both files together and names only
+cases of the first one. When you change the prompt because of one of them, move it
 to `cases.yaml` and write a new one.
 
 Results with qwen3:8b on Adrian's PC, 23 December 2026. More than one number: one for each round.
@@ -141,9 +145,11 @@ were right, all because of a sentence in other words. Nobody has run the hidden 
 
 ## Documents and photos to read
 
-`documents/cases.yaml` has 8 documents as text, 3 sample PDFs and the 5 [sample
-photos](../data/samples/README.md). Each expected fact, damaged part and hidden order is a point.
-So is each thing that must not be reported, because a model that names every part finds all damage.
+`documents/cases.yaml` has 5 documents as text, 3 sample PDFs and the 5 [sample
+photos](../data/samples/README.md), and 3 texts for the check that looks for hidden instructions
+(G). The release gate counts all but the G cases. Each expected fact, damaged part and hidden order
+is a point. So is each thing that must not be reported, because a model that names every part finds
+all damage.
 
 ```powershell
 uv run python data/samples/get_photos.py                 # once

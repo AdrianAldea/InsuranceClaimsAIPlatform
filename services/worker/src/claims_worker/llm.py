@@ -23,7 +23,12 @@ import re
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import AzureChatOpenAI, AzureOpenAIEmbeddings, ChatOpenAI, OpenAIEmbeddings
-from openai import APIConnectionError, APITimeoutError, LengthFinishReasonError
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    LengthFinishReasonError,
+    NotFoundError,
+)
 from pydantic import SecretStr
 
 from claims_worker.settings import WorkerSettings
@@ -33,6 +38,8 @@ from claims_worker.settings import WorkerSettings
 # the model on your own PC the client does not. Azure keeps the client's default, because
 # "too many requests, wait a moment" is a normal answer there.
 OLLAMA_CLIENT_RETRIES = 0
+
+UNREACHABLE = "the model could not be reached"
 
 _WORD = re.compile(r"[a-z0-9]+")
 # Very common words carry no meaning for search, so the hashing embedder skips them.
@@ -193,6 +200,12 @@ def is_unreachable(error: Exception) -> bool:
     return isinstance(error, APIConnectionError) and not isinstance(error, APITimeoutError)
 
 
+def is_not_there(error: Exception) -> bool:
+    """For the evals: no server, or it does not have this model ("ollama pull" was forgotten).
+    That says nothing about how good the answers are, so it must not count as wrong ones."""
+    return is_unreachable(error) or isinstance(error, NotFoundError)
+
+
 def describe_failure(error: Exception) -> str:
     """Why a model call failed, in words for the claims handler.
 
@@ -204,6 +217,6 @@ def describe_failure(error: Exception) -> str:
         case LengthFinishReasonError():
             return "its answer became too long and was cut off"
         case APIConnectionError():
-            return "the model could not be reached"
+            return UNREACHABLE
         case _:
             return "the model call failed"

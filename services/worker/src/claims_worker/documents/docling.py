@@ -18,6 +18,7 @@ import httpx2 as httpx
 
 from claims_documents import Box, DocumentError, ReadText, TextRow
 from claims_documents.storage import SUFFIXES
+from claims_worker.settings import WorkerSettings
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +73,13 @@ class DoclingReader:
         if answer.get("status") not in ("success", "partial_success") or not document:
             raise DocumentError("the scan could not be read")
         return as_read_text(document)
+
+
+def get_scan_reader(settings: WorkerSettings) -> DoclingReader | None:
+    """None when ``DOCLING_URL`` is empty: then scans are not read."""
+    if not settings.docling_url:
+        return None
+    return DoclingReader(settings.docling_url, settings.docling_timeout_seconds)
 
 
 def as_read_text(document: dict[str, Any]) -> ReadText:

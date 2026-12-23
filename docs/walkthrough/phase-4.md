@@ -98,5 +98,10 @@ Two pieces of metadata make it useful:
 
 * The explanation is not judged yet. The plan lets a second model score how clear it is, checked
   against your own scores.
-* The review agent's planted errors and the fields read from documents have a line in the gate's
-  table, and get their numbers from Phase 3.
+
+## Since then
+
+* **The gate also measures the reviewer and the reading of files.** Phase 3 brought `eval_review` and
+  `eval_documents`; the gate runs both before the claims, and a new line counts the reviewer's false
+  alarms. `Progress` in `evals_gate.py` keeps every answer in a file and hands it back when it is asked
+  again, like `IMemoryCache.GetOrCreate(key, factory)` with a file behind it.

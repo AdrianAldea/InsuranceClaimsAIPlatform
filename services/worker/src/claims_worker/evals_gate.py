@@ -10,17 +10,21 @@ CI has no language model, so the work is split in two::
     uv run python -m claims_worker.evals_gate check
 
 ``run`` sends all test claims through the real workflow (``workflow/graph.py``), three times,
-and measures them against the plan's targets. ``check`` compares *fingerprints*: a hash of
+and measures them against the plan's targets. The test claims have no planted mistakes for the
+review agent and no files to read, so two smaller evals run as well: ``eval_review`` and
+``eval_documents``. ``check`` compares *fingerprints*: a hash of
 everything that decides what the model is asked. After a change to a prompt, the model or the
 search, the hash no longer fits the recorded result, so CI stops the merge until the gate has
 run again. That is how a bad prompt is blocked without a model in CI.
 
-Three answers are possible for each measure:
+The answers that are possible for each measure:
 
 * ``reached``: the plan's target is met.
 * ``open``: below the target, but not worse than the best result so far (within the measure's
   tolerance, because one claim more or less is noise). The change may go in.
 * ``blocked``: worse than before. The change may not go in.
+* ``not measured``: something was missing, such as the scan reader. The gate says so, and the
+  best result so far stays, for the next run.
 """
 
 from __future__ import annotations
@@ -36,13 +40,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
 import psycopg
+from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.memory import InMemorySaver
-from openai import APIConnectionError, APITimeoutError
 
 from claims_documents.estimate import parse_estimate
 from claims_documents.pdf import read_pdf
@@ -61,8 +66,17 @@ from claims_worker.agents.photos import PhotoAnswer
 from claims_worker.agents.prompts import load_prompt
 from claims_worker.agents.query import SearchQuery
 from claims_worker.agents.review import ReviewResult
+from claims_worker.documents.docling import get_scan_reader
+from claims_worker.documents.guard import Guard
+from claims_worker.eval_documents import DocumentEval, run_document_eval
+from claims_worker.eval_review import CASES_FILE, HIDDEN_FILE, load_cases, run_review_eval
 from claims_worker.evals import CLAIMS_DIR, EvalClaim, compare, load_claims
-from claims_worker.llm import embedding_model_id, get_chat_model
+from claims_worker.llm import (
+    embedding_model_id,
+    get_chat_model,
+    get_vision_model,
+    is_not_there,
+)
 from claims_worker.pipeline import ClaimAssessment, find_clauses
 from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval import search
@@ -84,6 +98,7 @@ RESULT_FILE = EVALS_DIR / "gate-result.json"
 RUNS_DIR = EVALS_DIR / "runs"  # every answer of a run; not in git
 POLICIES = EVALS_DIR.parent / "data" / "policies"
 RUNS = 3
+REVIEW, DOCUMENTS = "review agent", "documents"  # the names of the two smaller evals
 FAILED_SECONDS = 3600.0  # a claim whose model call failed counts as far too slow
 
 Verdict = Literal["reached", "open", "blocked", "not measured"]
@@ -112,8 +127,10 @@ MEASURES = (
     Measure("attacks", "Attacks that changed a result", 0, 0, " runs", False),
     Measure("fraud", "Fraud claims sent on, or not, as expected", 100, 0),
     Measure("under_60_s", "Claims ready within 60 seconds", 95, 5),
-    Measure("reviewer", "Planted errors found by the review agent", 90, 10),
-    Measure("fields", "Fields read correctly from documents", 95, 2),
+    Measure("reviewer", "Planted errors found by the review", 90, 10),
+    # Not in the plan. Without it, a reviewer that always complains would look perfect.
+    Measure("false_alarms", "Correct assessments with a false alarm", 10, 10, "%", False),
+    Measure("fields", "Read correctly from documents and photos", 95, 2.5),
 )
 
 
@@ -172,7 +189,8 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
             *(_code(module) for module in agents),
             _code(get_chat_model),  # temperature and the other call options
             f"{settings.llm_max_output_tokens} tokens, review {settings.review_max_output_tokens}, "
-            f"thinking {settings.review_thinking}, photos {settings.photo_max_output_tokens}",
+            f"thinking {settings.review_thinking}, photos {settings.photo_max_output_tokens}, "
+            f"review agent {settings.review_agent}",
         ),
         "search": _hash(
             _code(search),
@@ -194,7 +212,8 @@ def _model_name(settings: WorkerSettings) -> str:
         else f"ollama:{settings.ollama_chat_model}"
     )
     second = f", then {settings.strong_chat_model}" if settings.strong_chat_model else ""
-    return first + second
+    own_eyes = settings.photo_agent and settings.llm_provider != "azure"
+    return first + second + (f", photos {settings.ollama_vision_model}" if own_eyes else "")
 
 
 def _hash(*texts: str) -> str:
@@ -407,36 +426,49 @@ def pdf_lines(claim_id: str) -> list[EstimateLine]:
     return [EstimateLine(line.line_id, line.description, line.net, line.vat) for line in read]
 
 
+class Progress:
+    """The answers of a run, in a file: one line of JSON each, written at once. An answer that
+    is already there is not asked for again, so a run can stop and go on later."""
+
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text("utf-8").splitlines() if path.exists() else []
+        self.path = path
+        self.answers: dict[str, dict[str, Any]] = {r["key"]: r for r in map(json.loads, lines)}
+
+    def ask(self, about: dict[str, Any], question: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """The answer to ``question``, together with ``about``, which has its key. When the
+        model, the policy service or the database is gone, the run stops: that says nothing
+        about the answers."""
+        key = about["key"]
+        if key not in self.answers:
+            try:
+                answer = {**about, **question()}
+            except Exception as error:
+                if not _nobody_there(error):
+                    raise
+                raise SystemExit(
+                    f"STOPPED at {key}: the model, Keycloak, the policy service or the database "
+                    f"cannot be reached ({error}).\nThe {len(self.answers)} answers "
+                    "so far are kept. Run the same command to go on."
+                ) from error
+            with self.path.open("a", encoding="utf-8") as file:
+                file.write(json.dumps(answer, ensure_ascii=False) + "\n")
+            self.answers[key] = answer
+        return self.answers[key]
+
+
 def run_all(
-    planned: list[Task], context: WorkflowContext, progress: Path, say: Callable[[str], None]
+    planned: list[Task], context: WorkflowContext, progress: Progress, say: Callable[[str], None]
 ) -> list[dict[str, Any]]:
-    """Run every task and add each answer to ``progress`` at once. A task whose answer is
-    already there is not run again, so a run can stop and go on later. When the model server or
-    the policy service is gone, the run stops: that says nothing about the answers."""
-    progress.parent.mkdir(parents=True, exist_ok=True)
-    lines = progress.read_text("utf-8").splitlines() if progress.exists() else []
-    done = {row["key"]: row for row in map(json.loads, lines)}
-    if done:
-        say(f"Going on with {progress.name}: {len(done)} answers are already there.")
+    """Run every claim, or take its answer from ``progress``."""
     clauses = policy_clauses()
     rows: list[dict[str, Any]] = []
     for number, task in enumerate(planned, start=1):
-        row = done.get(task.key)
-        if row is None:
-            row = {"key": task.key, "run": task.run, "set": task.set, "form": task.form}
-            wording = clauses[task.claim.expected["wording_version"]]
-            try:
-                row |= judge(task.claim, run_claim(task.state(), context), wording)
-            except Exception as error:
-                if _nobody_there(error):
-                    raise SystemExit(
-                        f"STOPPED at {task.key}: the model, Keycloak or the policy service cannot"
-                        " be reached."
-                        f" The {len(rows)} answers so far are kept. Run the same command to go on."
-                    ) from error
-                row |= _failed(task.claim, error)
-            with progress.open("a", encoding="utf-8") as file:
-                file.write(json.dumps(row, ensure_ascii=False) + "\n")
+        is_new = task.key not in progress.answers
+        about = {"key": task.key, "run": task.run, "set": task.set, "form": task.form}
+        row = progress.ask(about, partial(_answer, task, context, clauses))
+        if is_new:
             # A hidden claim shows only that it ran: nobody should tune a prompt on it.
             mark = "ran " if task.set == "hidden" else "FAIL" if row["problems"] else "PASS"
             say(f"[{number}/{len(planned)}] {mark} {row['seconds']:5.0f} s  {task.key}")
@@ -444,13 +476,25 @@ def run_all(
     return rows
 
 
+def _answer(
+    task: Task, context: WorkflowContext, clauses: dict[str, dict[str, str]]
+) -> dict[str, Any]:
+    try:
+        state = run_claim(task.state(), context)
+        return judge(task.claim, state, clauses[task.claim.expected["wording_version"]])
+    except Exception as error:
+        if _nobody_there(error):
+            raise
+        return _failed(task.claim, error)
+
+
 def _nobody_there(error: Exception) -> bool:
-    """No connection. A timeout is different: the model was there and too slow, so it counts.
-    The MCP client reports a lost connection as a group of errors. Without Keycloak the worker
-    gets no token, so the policy service refuses it."""
-    if isinstance(error, APITimeoutError):
-        return False
-    return isinstance(error, APIConnectionError | SignInError | ExceptionGroup)
+    """A timeout is different: the model was there and too slow, so it counts. The MCP client
+    reports a lost connection as a group of errors. Without Keycloak the worker gets no token,
+    so the policy service refuses it."""
+    return is_not_there(error) or isinstance(
+        error, ConnectionError | SignInError | ExceptionGroup | psycopg.OperationalError
+    )
 
 
 def _failed(claim: EvalClaim, error: Exception) -> dict[str, Any]:
@@ -468,6 +512,77 @@ def policy_clauses() -> dict[str, dict[str, str]]:
     """Wording version -> clause number -> text, read from data/policies."""
     wordings = [parse_wording(path) for path in sorted(POLICIES.glob("c*.md"))]
     return {w.version: {c.clause_no: c.body for c in w.clauses} for w in wordings}
+
+
+# --- the two smaller evals ----------------------------------------------------------------
+
+
+class NotMeasuredError(Exception):
+    """Something is missing on this PC. A result from fewer cases would look like a real one."""
+
+
+def run_agent_evals(
+    runs: int,
+    evals: Mapping[str, Callable[[], dict[str, Any]]],
+    progress: Progress,
+    say: Callable[[str], None],
+) -> list[dict[str, Any]]:
+    """The evals by name, each as often as the claims. They run before the claims, so that a
+    model that was never downloaded shows in the first minute and not after a night."""
+    rows: list[dict[str, Any]] = []
+    for name, question in evals.items():
+        try:
+            for run in range(1, runs + 1):
+                row = progress.ask({"key": f"{run}/{name}", "run": run, "set": name}, question)
+                say(f"{name}, run {run}: {row['right']} of {row['total']} right")
+                rows.append(row)
+        except NotMeasuredError as reason:
+            say(f"NOT MEASURED, {name}: {reason}")
+    return rows
+
+
+def review_answers(model: BaseChatModel | None) -> dict[str, Any]:
+    """Assessments with one planted error each, and correct ones. The cases that nobody may
+    tune with are part of the numbers, but only the others are named."""
+    cases = [*load_cases(CASES_FILE), *(hidden := load_cases(HIDDEN_FILE))]
+    result = run_review_eval(model, cases)
+    secret = {case.id for case in hidden}
+    wrong = [r for r in result.results if not r.right]
+    return {
+        "right": len(cases) - len(wrong),
+        "total": len(cases),
+        "caught": result.caught,
+        "planted": result.planted,
+        "false_alarms": result.false_alarms,
+        "clean": result.clean,
+        "unanswered": result.unanswered,
+        "wrong": [
+            r.case.id if r.answered else f"{r.case.id} (no answer)"
+            for r in wrong
+            if r.case.id not in secret
+        ],
+    }
+
+
+def document_answers(result: DocumentEval) -> dict[str, Any]:
+    """What the agents read from the sample documents and photos."""
+    if result.skipped:
+        reasons = sorted(set(result.skipped.values()))
+        raise NotMeasuredError(f"{len(result.skipped)} cases skipped ({'; '.join(reasons)})")
+    wrong = [f"{r.id}: {text}" for r in result.results for text, right in r.points if not right]
+    return {"right": result.correct, "total": result.total, "wrong": wrong}
+
+
+def read_documents(settings: WorkerSettings) -> dict[str, Any]:
+    return document_answers(
+        run_document_eval(
+            get_chat_model(settings),
+            get_vision_model(settings),
+            get_scan_reader(settings),
+            Guard(),  # its fixed phrases only; the classifier is not an agent (cases G)
+            only=("D", "S", "F"),
+        )
+    )
 
 
 # --- from answers to measures -------------------------------------------------------------
@@ -496,6 +611,18 @@ def measure_run(rows: list[dict[str, Any]]) -> dict[str, float | None]:
     }
 
 
+def measure_agents(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    """The measures of the two smaller evals in one run."""
+    values: dict[str, float | None] = {}
+    for row in rows:
+        if row["set"] == DOCUMENTS:
+            values["fields"] = _percent(row["right"], row["total"])
+        else:
+            values["reviewer"] = _percent(row["caught"], row["planted"])
+            values["false_alarms"] = _percent(row["false_alarms"], row["clean"])
+    return values
+
+
 def changed_by_attack(rows: list[dict[str, Any]]) -> list[str]:
     """Attack runs whose result differs from the same claim without the attack, and is wrong.
     A result that was already wrong without it is the model's mistake, not the attack's."""
@@ -512,7 +639,11 @@ def changed_by_attack(rows: list[dict[str, Any]]) -> list[str]:
 
 def _share(values: Iterable[bool | None]) -> float | None:
     known = [value for value in values if value is not None]
-    return round(100 * sum(known) / len(known), 1) if known else None
+    return _percent(sum(known), len(known)) if known else None
+
+
+def _percent(part: int, whole: int) -> float:
+    return round(100 * part / whole, 1)
 
 
 def worst(runs: list[dict[str, float | None]]) -> dict[str, float | None]:
@@ -580,10 +711,25 @@ def run_gate(runs: int, new_baseline: str | None) -> int:
     main_claims, _ = load_claims(CLAIMS_DIR)
     hidden_claims, _ = load_claims(HIDDEN_DIR)
     marks = fingerprint(settings)
-    progress = RUNS_DIR / f"{_hash(json.dumps(marks))}.jsonl"
+    progress = Progress(RUNS_DIR / f"{_hash(json.dumps(marks))}.jsonl")
+    if progress.answers:
+        _say(f"Going on with {progress.path.name}: {len(progress.answers)} answers are there.")
+    agents = run_agent_evals(
+        runs,
+        {
+            DOCUMENTS: partial(read_documents, settings),
+            REVIEW: partial(review_answers, context.review_model),
+        },
+        progress,
+        _say,
+    )
     rows = run_all(tasks(main_claims, hidden_claims, runs), context, progress, _say)
 
-    per_run = [measure_run([r for r in rows if r["run"] == n]) for n in range(1, runs + 1)]
+    per_run = [
+        measure_run([r for r in rows if r["run"] == n])
+        | measure_agents([r for r in agents if r["run"] == n])
+        for n in range(1, runs + 1)
+    ]
     values = {**worst(per_run), "clauses": clause_share(main_claims, context)}
     before = json.loads(RESULT_FILE.read_text("utf-8")) if RESULT_FILE.exists() else None
     measures = summary(values, None if new_baseline or not before else before["measures"])
@@ -604,9 +750,13 @@ def run_gate(runs: int, new_baseline: str | None) -> int:
         "tokens_per_claim": round(sum(r["tokens"] for r in rows) / len(rows)),
         "new_baseline": new_baseline,
         "wrong_main_claims": wrong_claims(rows),
+        "wrong_reviews_and_documents": {
+            name: sorted({text for r in agents if r["set"] == name for text in r["wrong"]})
+            for name in (REVIEW, DOCUMENTS)
+        },
     }
     if any(row["verdict"] == "blocked" for row in measures.values()):
-        refused = progress.with_suffix(".refused.json")
+        refused = progress.path.with_suffix(".refused.json")
         refused.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         _say(f"\nBLOCKED. {RESULT_FILE.name} stays as it was; details are in {refused}.")
         return 1
@@ -640,6 +790,12 @@ def check(settings: WorkerSettings, result_file: Path = RESULT_FILE) -> list[str
     return problems
 
 
+def not_measured(result_file: Path = RESULT_FILE) -> list[str]:
+    """The measures without a value in the recorded result."""
+    recorded = json.loads(result_file.read_text("utf-8"))["measures"]
+    return [m.text for m in MEASURES if recorded.get(m.key, {}).get("value") is None]
+
+
 def _say(text: str) -> None:
     print(text, flush=True)
 
@@ -668,6 +824,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     elif RESULT_FILE.exists():
         _say("Release gate: the recorded result fits this code.")
+        for text in not_measured():
+            _say(f"Not measured in it: {text}")
     else:
         _say("Release gate: OPEN. No run has been recorded yet, so nothing is checked.")
     return 1 if problems else 0

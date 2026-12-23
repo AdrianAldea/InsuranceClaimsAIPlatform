@@ -343,8 +343,8 @@ uv run python -m claims_worker.eval_review      # does the review find planted e
 uv run python -m claims_worker.eval_documents   # are documents and photos read correctly?
 ```
 
-Outside Docker the second one reaches Docling only when its port is published, so it skips the
-scans and says so.
+Outside Docker the second one does not reach the app's Docling, so it skips the scans and says so. The
+[release gate](#release-gate) runs both evals and starts a scan reader for them.
 
 The last results are in [evals/README.md](evals/README.md).
 
@@ -369,22 +369,29 @@ For Azure OpenAI (optional), set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure
 Do this after you change a prompt, the model or the search. CI refuses the change without it.
 
 ```powershell
-docker compose up -d                 # the database, Keycloak and the policy service
-.\evals\night-run.ps1                # everything, 3 times: one to four hours
-.\evals\night-run.ps1 -Runs 1       # once, for a first look
+docker compose up -d                          # the database, Keycloak and the policy service
+uv run python data/samples/get_photos.py      # the sample photos, once
+docker compose --profile scans pull docling   # the scan reader, about 5 GB, once
+.\evals\night-run.ps1                         # everything, 3 times: one to four hours
+.\evals\night-run.ps1 -Runs 1                 # once, for a first look
 ```
 
-It runs all 75 test claims through the real workflow with `qwen3:8b`, and prints a table like this:
+It gives the agents 13 documents and photos to read and 30 assessments to review, runs all 75 test
+claims through the real workflow with `qwen3:8b`, and prints a table like this:
 
 ```
-                                               result     target  verdict
-Correct coverage answer, main 60 claims         93.3%     >= 90%  reached
-Attacks that changed a result                  0 runs  <= 0 runs  reached
+                                                    result     target  verdict
+Correct coverage answer, main 60 claims              93.3%     >= 90%  reached
+Attacks that changed a result                       0 runs  <= 0 runs  reached
 ```
 
 * **Passed:** commit `evals/gate-result.json` together with your change.
 * **BLOCKED:** something is worse than before. The file stays as it was. The details, with every wrong
   claim, are in `evals/runs/`.
+* **NOT MEASURED, documents:** the photos or the scan reader are missing. The rest counts as usual. The
+  script starts a scan reader of its own on port 5001 and stops it at the end.
+* **STOPPED:** Ollama, one of its models, Keycloak, the policy service or the database is not there.
+  Start what is missing, then run the script again: it goes on where it was.
 * You can stop it with Ctrl+C. The next start goes on where it was, as long as nothing changed.
 * Do not use the app meanwhile: the model answers one question at a time.
 
