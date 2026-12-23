@@ -155,11 +155,11 @@ sequenceDiagram
     DB-->>W: best clauses
     W->>M: clauses + claim (no amounts) + facts checked by code
     M-->>W: answer, cover type, lines to remove, quotes
-    W->>W: check every quote, the cover type and the territory
+    W->>W: check every quote, the territory, and<br/>the cover type against the intake agent
     opt a check fails
         W->>M: the problems, one more try
         M-->>W: second answer, checked again
-        W->>W: still failing: the answer becomes "unclear"
+        W->>W: still failing: "unclear", a person decides
     end
 ```
 

@@ -50,7 +50,7 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Hidden-instruction checks | Text from outside is marked as data in every prompt. Text that nobody can see, orders to the software and what a small classifier finds are shown to the handler, and such a document gives the agents no facts. | documents/guard.py, agents/prompts.py |
 | Reviewer eval and cost | 14 assessments with a planted error and 6 correct ones measure the review. Each model call has a cost, and the claim page shows the total. | eval\_review.py, evals/review, prices.py |
 
-**Accuracy is the weak point.** The last recorded full run, on 21 December 2026 with qwen3:8b on Ollama, matched 3 of 5 test claims. C02 answered “not covered” instead of “unclear”, and C03 removed a paint line it should have kept. The other 15 test claims still need expected results.
+**Accuracy is the weak point.** The last recorded full run, on 23 December 2026 with qwen3:8b on Ollama, matched 26 of 28 test claims and 15 of 17 extra ones written later; before the new prompts it was 16 of 28. No wrong amount was proposed: a claim that fails has the right amount with a clause missing, or goes to a person without an amount. Claude wrote the expected results of 23 of the 28, and they still need Adrian’s check.
 
 ### Planned
 
@@ -1245,7 +1245,7 @@ Every design decision below has a cost, and interviewers will ask about it.
 | Learning Python takes longer | Phase 0 takes over three weeks | Build the first web screen later, use the API page instead |
 | A model is retired | Retirement notice from the provider | Change the model setting, run the 60 test claims |
 | Package versions break the build | Pipeline fails after an update | Lock versions, update once a month |
-| Local models are not accurate enough | The full test run stays below the gate; the first one matched 3 of 5 | Improve the prompts, then try a larger local model; a cloud model is the last choice |
+| Local models are not accurate enough | The full test run stays below the gate; the first one matched 3 of 5, the one of 23 December 2026 26 of 28 | Improve the prompts, then try a larger local model; a cloud model is the last choice |
 | Someone else’s material enters the project | A text or image without a clear source | Write every policy yourself and record the license of each image |
 
 ## CV, demo and interviews
