@@ -202,6 +202,8 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
   characters, at most 200 lines, and amounts that the database can store.
 * The audit log holds IDs only, and the database checks it
   ([architecture.md, section 7](../architecture.md#what-the-permanent-history-keeps)).
+* Real sign-in with Keycloak replaced the test users, their `dev-...` tokens and the user
+  picker ([phase 5](phase-5.md)).
 
 ## What is left after the first release
 
