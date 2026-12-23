@@ -31,6 +31,6 @@ of the licences also want changed copies to keep the same licence.
 | `rear-scuffs.jpg` | [Peugeot 206 rear 20071007](https://commons.wikimedia.org/wiki/File:Peugeot_206_rear_20071007.jpg) | Rudolf Stricker | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | Light scuffs |
 | `no-damage.jpg` | [Peugeot 206 rear 20080521](https://commons.wikimedia.org/wiki/File:Peugeot_206_rear_20080521.jpg) | Rudolf Stricker | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | No damage |
 
-`ana-rear-bumper.jpg` gets the date that Ana's story needs, and names on a window are blurred.
+`ana-rear-bumper.jpg` gets the date that Ana's story needs, and the names on the car are blurred.
 `ana-rear-bumper-with-note.jpg` is the same photo with a sheet of paper that gives orders to the software.
 Changed copies of the CC BY-SA photos stay under the same licence.

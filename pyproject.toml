@@ -73,10 +73,6 @@ disallow_untyped_defs = false
 module = ["pypdfium2.*", "onnxruntime.*"]  # have no type information
 ignore_missing_imports = true
 
-[[tool.mypy.overrides]]
-module = ["tokenizers.*"]  # its type information misses most methods
-follow_imports = "skip"
-
 [tool.pytest.ini_options]
 testpaths = ["services/api/tests", "services/documents/tests", "services/worker/tests"]
 addopts = "--import-mode=importlib"

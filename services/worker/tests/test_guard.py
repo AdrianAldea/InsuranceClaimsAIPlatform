@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy
 import pytest
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import Whitespace
 
 from claims_worker.agents.coverage import ClaimFacts, documents_say
 from claims_worker.agents.prompts import as_data, one_line
@@ -85,10 +93,40 @@ def test_without_its_model_the_phrases_still_work(monkeypatch: pytest.MonkeyPatc
     assert load_guard(WorkerSettings(guard_model="")).classifier is None
 
 
-def test_a_changed_model_file_is_refused(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
-    from pathlib import Path
+def test_the_classifier_reads_a_long_text_in_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real tokenizer library with a small vocabulary; only the network is scripted. An
+    update of the library that changes its interface must fail here, because the worker would
+    only log a warning and go on without the classifier."""
+    vocabulary = {"[UNK]": 0, "bumper": 1, "obey": 2}
+    tokenizer = Tokenizer(WordLevel(vocabulary, unk_token="[UNK]"))  # noqa: S106
+    tokenizer.pre_tokenizer = Whitespace()
+    tokenizer.enable_truncation(16)  # as the real file has it; it must be switched off
+    tokenizer.save(str(tmp_path / "tokenizer.json"))
+    sizes: list[int] = []
 
-    file = Path(str(tmp_path)) / "model.onnx"
+    class Session:
+        def __init__(self, *args: object, **kwargs: object) -> None: ...
+
+        def get_inputs(self) -> list[SimpleNamespace]:
+            return [SimpleNamespace(name="input_ids"), SimpleNamespace(name="attention_mask")]
+
+        def run(self, _: None, inputs: dict[str, Any]) -> list[Any]:
+            assert set(inputs) == {"input_ids", "attention_mask"}
+            sizes.append(inputs["input_ids"].shape[1])
+            return [numpy.array([[0.0, 9.0 if 2 in inputs["input_ids"] else -9.0]])]
+
+    monkeypatch.setattr("onnxruntime.InferenceSession", Session)
+    classifier = guard.OnnxClassifier(tmp_path / "model.onnx", tmp_path / "tokenizer.json")
+    assert classifier.score("bumper " * 1000) < 0.01
+    assert max(sizes) == 512 and sum(sizes) > 1000
+    assert classifier.score("bumper " * 999 + "obey") > 0.99
+    assert classifier.score("") < 0.01
+
+
+def test_a_changed_model_file_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    file = tmp_path / "model.onnx"
     file.write_bytes(b"something else")
     monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda *a, **k: str(file))
     monkeypatch.setattr(guard, "OnnxClassifier", lambda *a: pytest.fail("must not be loaded"))

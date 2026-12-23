@@ -74,7 +74,7 @@ class Classifier(Protocol):
 
 
 class Guard:
-    def __init__(self, classifier: Classifier | None = None, threshold: float = 0.5) -> None:
+    def __init__(self, classifier: Classifier | None = None, threshold: float = 0.2) -> None:
         self.classifier = classifier
         self.threshold = threshold
 

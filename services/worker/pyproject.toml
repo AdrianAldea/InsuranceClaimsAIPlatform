@@ -17,7 +17,7 @@ dependencies = [
     "pyyaml==6.0.5",            # reads the front matter of policy files
     "httpx2==2.18.1",           # calls Docling
     "onnxruntime==1.32.0",      # runs the small classifier for hidden instructions
-    "tokenizers==1.0.0",        # cuts text into tokens for that classifier
+    "tokenizers==0.23.3",       # cuts text into tokens for that classifier (1.0 has another API)
     "huggingface-hub==2.8.0",   # downloads the classifier once
     "langfuse==5.3.0",          # optional tracing of model calls (off without keys)
 ]

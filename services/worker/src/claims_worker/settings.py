@@ -66,7 +66,10 @@ class WorkerSettings(BaseSettings):
     guard_file: str = "onnx/model_quantized.onnx"
     guard_file_sha256: str = "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7"
     guard_tokenizer_sha256: str = "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1"
-    guard_threshold: float = 0.5
+    # Low on purpose. In 28 claims and 8 documents, harmless texts scored 0.007 at most, and a
+    # planted order between 0.34 and 0.62, depending on the lines around it. A false alarm costs
+    # a look at the document; a missed order reaches the agents.
+    guard_threshold: float = 0.2
     models_dir: str = ""  # where the classifier is kept; empty: Hugging Face's own folder
 
     # What the model calls cost (see prices.py). Azure: US dollars per million tokens, from
