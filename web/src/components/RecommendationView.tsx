@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Clause, Recommendation } from "../types";
+import { type Clause, COVER_TYPES, type Recommendation } from "../types";
 
 const ANSWER = { covered: "Covered", not_covered: "Not covered", unclear: "Unclear" };
 
@@ -137,6 +137,12 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
       {payout ? (
         <table className="sums">
           <tbody>
+            {payout.cover_type && (
+              <tr>
+                <td>What happened</td>
+                <td className="num">{COVER_TYPES[payout.cover_type]}</td>
+              </tr>
+            )}
             <tr>
               <td>Eligible lines</td>
               <td className="num">{payout.eligible_total}</td>
@@ -146,7 +152,10 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
               <td className="num">{payout.removed_total}</td>
             </tr>
             <tr>
-              <td>Cover limit {payout.capped_at_limit && "(reached)"}</td>
+              <td>
+                {payout.cover_type === "theft_of_parts" ? "Limit for stolen parts" : "Cover limit"}{" "}
+                {payout.capped_at_limit && "(reached)"}
+              </td>
               <td className="num">{payout.limit}</td>
             </tr>
             <tr>

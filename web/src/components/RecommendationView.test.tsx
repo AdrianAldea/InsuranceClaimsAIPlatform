@@ -39,6 +39,26 @@ describe("RecommendationView", () => {
     expect(screen.getByText("clear")).toBeInTheDocument();
   });
 
+  it("names the limit for stolen parts when the payout stops there", () => {
+    const stolen: Recommendation = {
+      ...incomplete,
+      payout: {
+        amount: "2800.00",
+        cover_type: "theft_of_parts",
+        eligible_total: "4235.00",
+        removed_total: "0.00",
+        capped_at_limit: true,
+        excess_applied: "200.00",
+        removed_line_ids: [],
+        limit: "3000.00",
+        excess: "200.00",
+      },
+    };
+    render(<RecommendationView recommendation={stolen} opened={new Set()} onOpen={() => {}} />);
+    expect(screen.getByText("Limit for stolen parts (reached)")).toBeInTheDocument();
+    expect(screen.getByText("Stolen parts (4.4)")).toBeInTheDocument();
+  });
+
   it("says so when the clause text cannot be loaded, and asks again on the next page", async () => {
     const clause = {
       clause_no: "4.2",
