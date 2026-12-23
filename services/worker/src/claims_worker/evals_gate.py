@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import inspect
 import json
 import sys
 import time
@@ -41,10 +42,12 @@ from typing import Any, Literal
 
 import psycopg
 from langgraph.checkpoint.memory import InMemorySaver
+from openai import APIConnectionError, APITimeoutError
 
 from claims_worker import pipeline
 from claims_worker.agents import coverage as coverage_agent
 from claims_worker.agents import intake as intake_agent
+from claims_worker.agents import prompts
 from claims_worker.agents import query as query_agent
 from claims_worker.agents import review as review_agent
 from claims_worker.agents.coverage import CoverageAssessment, CoverageResult
@@ -53,10 +56,11 @@ from claims_worker.agents.prompts import load_prompt
 from claims_worker.agents.query import SearchQuery
 from claims_worker.agents.review import ReviewResult
 from claims_worker.evals import CLAIMS_DIR, EvalClaim, compare, load_claims
-from claims_worker.llm import embedding_model_id
+from claims_worker.llm import embedding_model_id, get_chat_model
 from claims_worker.pipeline import ClaimAssessment, find_clauses
 from claims_worker.retrieval import search
 from claims_worker.retrieval.wordings import parse_wording
+from claims_worker.rules import cover_types, notice, territory
 from claims_worker.rules.payout import EstimateLine, PayoutResult
 from claims_worker.settings import WorkerSettings, get_settings
 from claims_worker.tracing import ModelCallRecorder
@@ -121,15 +125,33 @@ def verdict(measure: Measure, value: float | None, best: float | None) -> Verdic
 
 def fingerprint(settings: WorkerSettings) -> dict[str, str]:
     """One short hash for each thing that decides what the model is asked and what it sees.
-    Separate hashes, so that CI can say what changed."""
+    Separate hashes, so that CI can say what changed.
+
+    The workflow's steps (``workflow/nodes.py``) are not in it: tests with scripted answers
+    check them, and a new sentence in a letter should not cost a night on the PC.
+    """
     schemas = [
         m.model_json_schema() for m in (IntakeFacts, CoverageResult, ReviewResult, SearchQuery)
     ]
-    agents = (intake_agent, coverage_agent, review_agent, query_agent)
+    # The three rules files are here because the agents' messages and checks use them.
+    agents = (
+        prompts,
+        intake_agent,
+        coverage_agent,
+        review_agent,
+        query_agent,
+        cover_types,
+        notice,
+        territory,
+    )
     return {
         "prompts": _hash(*(load_prompt(n).text for n in ("intake", "coverage", "review", "query"))),
         "answer formats": _hash(json.dumps(schemas, sort_keys=True)),
-        "agents": _hash(*(_code(module) for module in agents)),
+        "agents": _hash(
+            *(_code(module) for module in agents),
+            _code(get_chat_model),  # temperature and the other call options
+            f"{settings.llm_max_output_tokens} tokens",
+        ),
         "search": _hash(
             _code(search),
             _code(pipeline),
@@ -157,10 +179,10 @@ def _hash(*texts: str) -> str:
     return hashlib.sha256("\n".join(texts).encode()).hexdigest()[:12]
 
 
-def _code(module: ModuleType) -> str:
+def _code(source: ModuleType | Callable[..., Any]) -> str:
     """The code without comments, docstrings and layout, so that explaining it better does
     not ask for a new gate run."""
-    tree = ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
+    tree = ast.parse(inspect.getsource(source))
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef)
@@ -367,7 +389,8 @@ def run_all(
     planned: list[Task], context: WorkflowContext, progress: Path, say: Callable[[str], None]
 ) -> list[dict[str, Any]]:
     """Run every task and add each answer to ``progress`` at once. A task whose answer is
-    already there is not run again, so a run can stop and go on later."""
+    already there is not run again, so a run can stop and go on later. When the model server or
+    the policy service is gone, the run stops: that says nothing about the answers."""
     progress.parent.mkdir(parents=True, exist_ok=True)
     lines = progress.read_text("utf-8").splitlines() if progress.exists() else []
     done = {row["key"]: row for row in map(json.loads, lines)}
@@ -382,7 +405,12 @@ def run_all(
             wording = clauses[task.claim.expected["wording_version"]]
             try:
                 row |= judge(task.claim, run_claim(task.state(), context), wording)
-            except Exception as error:  # noqa: BLE001 - reported as this claim's result
+            except Exception as error:
+                if _nobody_there(error):
+                    raise SystemExit(
+                        f"STOPPED at {task.key}: the model or the policy service cannot be reached."
+                        f" The {len(rows)} answers so far are kept. Run the same command to go on."
+                    ) from error
                 row |= _failed(task.claim, error)
             with progress.open("a", encoding="utf-8") as file:
                 file.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -391,6 +419,14 @@ def run_all(
             say(f"[{number}/{len(planned)}] {mark} {row['seconds']:5.0f} s  {task.key}")
         rows.append(row)
     return rows
+
+
+def _nobody_there(error: Exception) -> bool:
+    """No connection. A timeout is different: the model was there and too slow, so it counts.
+    The MCP client reports a lost connection as a group of errors."""
+    if isinstance(error, APITimeoutError):
+        return False
+    return isinstance(error, APIConnectionError | ExceptionGroup)
 
 
 def _failed(claim: EvalClaim, error: Exception) -> dict[str, Any]:

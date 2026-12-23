@@ -16,8 +16,9 @@ runners have no GPU; a full run there would take many hours.
   committed with the change.
 * **CI compares fingerprints.** The file holds a hash of everything that decides what the model is
   asked: prompts, answer formats, the agents' code, the search, the policy wordings and the model's
-  name. When one of them changes and the file does not, CI fails. Comments and layout
-  do not count, so documenting the code needs no new run.
+  name with its call options. When one of them changes and the file does not, CI fails. Comments and
+  layout do not count, so documenting the code needs no new run. The workflow's steps
+  (`workflow/nodes.py`) do not count either: tests with scripted answers check them.
 * **Not worse, instead of good enough.** Each measure has the plan's target and a small tolerance.
   Below the target is allowed ("open") as long as it is not worse than the best result so far. If
   only the target counted, a project that starts at 80% could never merge an improvement to 85%.
@@ -33,6 +34,7 @@ runners have no GPU; a full run there would take many hours.
   Someone who edits the numbers by hand gets past it. The file is in the pull request, so the
   reviewer sees it.
 * A change to a prompt costs one to four hours on the PC. `evals/night-run.ps1` does it at night, and
-  a stopped run goes on where it was.
+  a stopped run goes on where it was. When Ollama or the policy service is gone, the run stops
+  instead of writing down wrong answers.
 * To accept a worse result on purpose, for example when the claims became harder:
   `evals_gate run --new-baseline "the reason"`. The reason is kept in the file.

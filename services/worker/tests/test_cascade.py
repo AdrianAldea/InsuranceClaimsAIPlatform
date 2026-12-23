@@ -9,6 +9,7 @@ from decimal import Decimal
 from os.path import commonprefix
 from typing import Any
 
+import pytest
 from workflow_helpers import COVERED, COVERED_NO_REMOVALS, INVENTED, context
 
 from claims_worker.agents.coverage import ClaimFacts
@@ -72,6 +73,13 @@ def test_failed_checks_go_to_the_stronger_model(wordings_loaded: str) -> None:
     assert answer_coverage(ctx, CLAIM).attempts == 3
 
 
+def test_an_honest_unclear_beats_a_later_answer_that_fails_the_checks(wordings_loaded: str) -> None:
+    ctx, _, _ = models(wordings_loaded, [UNCLEAR], [INVENTED, INVENTED])
+    answer = answer_coverage(ctx, CLAIM)
+    assert (answer.passed_checks, answer.attempts) == (True, 3)
+    assert answer.result.missing_information == ["Had the driver been drinking?"]
+
+
 def test_a_recheck_goes_to_the_stronger_model_at_once(wordings_loaded: str) -> None:
     ctx, small, strong = models(wordings_loaded, [], [COVERED])
     answer_coverage(ctx, CLAIM, feedback=["L4 was kept although 6.1 excludes it"])
@@ -122,9 +130,15 @@ def test_no_second_question_when_the_second_search_finds_nothing_new(wordings_lo
     assert len(small.calls) == 2
 
 
-def test_a_failed_rewrite_keeps_the_first_answer(wordings_loaded: str) -> None:
-    ctx, _, _ = models(wordings_loaded, [UNCLEAR, RuntimeError("timeout")], query_rewrite=True)
+@pytest.mark.parametrize("before_the_failure", [[], [NEW_QUERY]])
+def test_a_failed_second_search_keeps_the_first_answer(
+    wordings_loaded: str, before_the_failure: list[Any]
+) -> None:
+    """Whether the rewrite fails or the question after it."""
+    answers = [UNCLEAR, *before_the_failure, RuntimeError("timeout")]
+    ctx, small, _ = models(wordings_loaded, answers, query_rewrite=True, max_clauses=2)
     assert answer_coverage(ctx, CLAIM).result.answer == "unclear"
+    assert len(small.calls) == len(answers)
 
 
 def test_the_stronger_model_gets_the_clauses_of_both_searches(wordings_loaded: str) -> None:

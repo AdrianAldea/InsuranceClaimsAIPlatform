@@ -25,6 +25,8 @@ Work in this order:
    words, and ask: is this work needed because of this incident?
    - Yes: keep it. Everything that the repair of a damaged part needs is part of the repair:
      replacing, repairing, painting, fitting, cleaning, drying, calibrating and labour.
+     When a text says that one part was old, worn or rusty, that is about this part only, not
+     about the damaged part next to it.
    - No, and an exclusion fits: put it in removed_items with the line id, the number of that
      exclusion and a short reason. Take the exclusion that fits best: rust and damage from
      before the incident, cosmetic work on a part that the incident did not damage, or an

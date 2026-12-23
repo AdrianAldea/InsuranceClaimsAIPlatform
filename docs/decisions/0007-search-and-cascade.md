@@ -37,6 +37,8 @@ is dropped.
   `workflow/cascade.py` has the order in which they help.
 * **Prompt caching needs no setting.** The instructions and the clauses come first in every
   message and the claim comes last, so Ollama can skip the part it has just read.
+* **The price of the cascade:** a claim where everything goes wrong takes up to 12 model calls instead
+  of 7, and Ollama has to swap two models if both don't fit on the graphics card.
 
 ## Still to do
 

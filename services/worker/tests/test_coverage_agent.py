@@ -178,3 +178,14 @@ def test_the_clauses_come_first_in_the_same_order() -> None:
     message = build_claim_message(CLAIM, CLAUSES)
     assert message == build_claim_message(CLAIM, CLAUSES[::-1])
     assert message.index("[4.2]") < message.index("[6.1]") < message.index(CLAIM.description)
+
+
+def test_not_covered_with_every_line_removed_is_a_plain_not_covered() -> None:
+    """The model often lists the lines too. With only some of them, the answer contradicts
+    itself and is refused (test_line_and_answer_rules)."""
+    reason = {"clause_id": "6.1", "reason": "Mechanical breakdown"}
+    every = [{"line_id": line, **reason} for line in ("L1", "L4")]
+    answer = {**GOOD, "answer": "not_covered", "cover_type": "none", "removed_items": every}
+    assessment = assess_coverage(ScriptedChatModel(answers=[answer]), CLAIM, CLAUSES)
+    assert assessment.passed_checks and assessment.attempts == 1
+    assert assessment.result.answer == "not_covered" and assessment.result.removed_items == []

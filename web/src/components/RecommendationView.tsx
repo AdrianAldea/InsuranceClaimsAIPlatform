@@ -66,8 +66,14 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
         {coverage.wording_version && (
           <span className="muted"> · wording {coverage.wording_version}</span>
         )}
-        {coverage.passed_checks === false && <span className="error"> · quote check failed</span>}
+        {coverage.passed_checks === false && <span className="error"> · checks failed</span>}
       </p>
+      {coverage.passed_checks === false && (
+        <p className="error">
+          The agent's answer did not pass the checks in code. Don't rely on the text below; the
+          open points say what is wrong.
+        </p>
+      )}
       {coverage.explanation && <p>{coverage.explanation}</p>}
 
       {coverage.citations && coverage.citations.length > 0 && (

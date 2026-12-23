@@ -42,7 +42,8 @@ log = logging.getLogger(__name__)
 def answer_coverage(
     ctx: WorkflowContext, claim: ClaimFacts, feedback: Sequence[str] = ()
 ) -> CoverageAssessment:
-    """The first usable answer, or the last one. ``feedback``: problems the review found."""
+    """The first usable answer, or else the last one that passed the checks. ``feedback``:
+    problems the review found."""
     clauses = _search(ctx, claim)
     if feedback and ctx.strong_model is not None:
         stronger = _ask_stronger(ctx, claim, clauses, feedback)
@@ -59,12 +60,19 @@ def answer_coverage(
     if ctx.strong_model is not None and not feedback:
         stronger = _ask_stronger(ctx, claim, list(answer.clauses), feedback)
         if stronger is not None:
-            return replace(stronger, attempts=answer.attempts + stronger.attempts)
+            return _later(answer, stronger)
     return answer
 
 
 def usable(answer: CoverageAssessment) -> bool:
     return answer.passed_checks and answer.result.answer != "unclear"
+
+
+def _later(first: CoverageAssessment, second: CoverageAssessment) -> CoverageAssessment:
+    """The second answer, except when it failed the checks and the first did not: an honest
+    "unclear" helps a person more than a quote that does not exist."""
+    worse = first.passed_checks and not second.passed_checks
+    return replace(first if worse else second, attempts=first.attempts + second.attempts)
 
 
 def _search(ctx: WorkflowContext, claim: ClaimFacts, query: str | None = None) -> list[SearchHit]:
@@ -78,18 +86,21 @@ def _search_again(
     ctx: WorkflowContext, claim: ClaimFacts, first: CoverageAssessment, feedback: Sequence[str]
 ) -> CoverageAssessment:
     """Ask again with the clauses of a rewritten query added, if it finds any new ones."""
+    known = {clause.clause_no for clause in first.clauses}
     try:
         query = rewrite_query(ctx.model, claim, first)
+        new = [
+            replace(hit, found_by=f"second search: {hit.found_by}")
+            for hit in _search(ctx, claim, query)
+            if hit.clause_no not in known
+        ]
+        if not new:
+            return first
+        second = assess_coverage(ctx.model, claim, [*first.clauses, *new], feedback)
     except Exception as error:  # an extra: without it the first answer still counts
-        log.warning("query rewrite failed", exc_info=error)
+        log.warning("the second search gave no answer", exc_info=error)
         return first
-    known = {clause.clause_no for clause in first.clauses}
-    new = [hit for hit in _search(ctx, claim, query) if hit.clause_no not in known]
-    if not new:
-        return first
-    new = [replace(hit, found_by=f"second search: {hit.found_by}") for hit in new]
-    second = assess_coverage(ctx.model, claim, [*first.clauses, *new], feedback)
-    return replace(second, attempts=first.attempts + second.attempts)
+    return _later(first, second)
 
 
 def _ask_stronger(

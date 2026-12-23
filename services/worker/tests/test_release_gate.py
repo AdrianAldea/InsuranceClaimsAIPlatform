@@ -3,12 +3,13 @@
 import json
 from datetime import date
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.runnables import Runnable, RunnableLambda
+from openai import APIConnectionError, APITimeoutError
 
 from claims_worker import evals_gate as gate
 from claims_worker.agents import prompts
@@ -166,6 +167,31 @@ def test_a_failed_model_call_is_a_wrong_answer_and_the_run_goes_on(
     assert gate.measure_run(rows)["answers"] == 50
 
 
+REQUEST: Any = SimpleNamespace(headers={})  # OpenAI's errors want the request that failed
+
+
+def test_a_run_stops_when_the_model_server_is_gone(
+    wordings_loaded: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otherwise a night without Ollama would be recorded as 255 wrong answers."""
+    real, progress = gate.run_claim, tmp_path / "run.jsonl"
+
+    def gone(start: Any, context: Any) -> Any:
+        if start["claim_id"] == "C03":
+            raise APIConnectionError(request=REQUEST)
+        return real(start, context)
+
+    monkeypatch.setattr(gate, "run_claim", gone)
+    with pytest.raises(SystemExit, match="The 2 answers so far are kept"):
+        run_once(PerfectModel(answers=[]), wordings_loaded, progress, MAIN[:4])
+    assert len(progress.read_text().splitlines()) == 2
+
+
+def test_a_slow_model_counts_against_the_claim() -> None:
+    assert not gate._nobody_there(APITimeoutError(request=REQUEST))
+    assert gate._nobody_there(ExceptionGroup("policy service", [OSError()]))
+
+
 def replace_description(claim: EvalClaim, text: str) -> EvalClaim:
     from dataclasses import replace
 
@@ -247,6 +273,11 @@ def test_ci_blocks_another_model(recorded: Path) -> None:
     assert gate.check(other, recorded) == ["changed since the last gate run: model"]
     second = WorkerSettings(strong_chat_model="qwen3:14b")
     assert gate.check(second, recorded) == ["changed since the last gate run: model"]
+
+
+def test_ci_blocks_other_call_options(recorded: Path) -> None:
+    longer = WorkerSettings(llm_max_output_tokens=8000)
+    assert gate.check(longer, recorded) == ["changed since the last gate run: agents"]
 
 
 def test_ci_blocks_another_search(recorded: Path) -> None:
