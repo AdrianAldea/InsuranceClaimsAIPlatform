@@ -26,9 +26,13 @@ from stack import Stack
 
 
 def picture(width: int, height: int) -> dict[str, object]:
-    """A drawing instead of a photo. Wide: the model sees the rear bumper. High: a headlight."""
+    """A drawing instead of a photo. Wide: the model sees the rear bumper. High: a headlight.
+    The two have their dark spot in another place, or they would count as the same photo."""
     image = Image.new("RGB", (width, height), "lightgrey")
-    ImageDraw.Draw(image).rectangle((width // 4, height // 2, width // 2, height - 40), fill="navy")
+    top = height // 2 if width > height else 40
+    left = width // 4 if width > height else width // 2
+    spot = (left, top, left + width // 4, top + height // 3)
+    ImageDraw.Draw(image).rectangle(spot, fill="navy")
     out = io.BytesIO()
     image.save(out, "JPEG")
     return {"name": f"photo-{width}.jpg", "mimeType": "image/jpeg", "buffer": out.getvalue()}
@@ -41,6 +45,7 @@ def report(
     photos: list[object],
     incident: str = "2026-11-14",  # as in Ana's sample documents
 ) -> str:
+    page.goto("/#/")  # the list of claims
     page.get_by_role("link", name="Report a claim").click()
     page.get_by_label("Date of the incident").fill(incident)
     page.get_by_label("What happened?").fill(
@@ -115,6 +120,20 @@ def test_staff_open_the_file_itself(sign_in: SignIn, samples: Path) -> None:
     opened.value.wait_for_load_state()
     assert opened.value.url.startswith("blob:")  # no token in the address
     expect(opened.value.locator("img")).to_be_visible()
+
+
+def test_a_photo_from_another_claim_goes_to_the_fraud_specialist(
+    sign_in: SignIn, samples: Path
+) -> None:
+    ana, radu = sign_in("Ana"), sign_in("Radu")
+    estimate, police_report = samples / "ana-repair-estimate.pdf", samples / "ana-police-report.pdf"
+    report(ana, estimate, police_report, [picture(1600, 1000)])
+    # A smaller copy: another file, the same photo.
+    claim_id = report(ana, estimate, police_report, [picture(1200, 750)])
+    open_claim(radu, claim_id)
+    expect_status(radu, "With specialist")
+    expect(radu.get_by_text("a photo was already used in another claim")).to_be_visible()
+    expect(radu.get_by_text("Photo 1 was also sent with claim CLM-")).to_be_visible()
 
 
 def test_orders_to_the_software_reach_the_handler_and_not_the_agents(
