@@ -224,20 +224,32 @@ By default these use the offline hashing embedder: no model, no account, no cost
 
 ### Measure the model
 
-The `full` eval runs the ready test claims through the policy service, search, the coverage
-agent and the payout, and compares the results. Here with a real embedding model as well:
+The `full` eval runs the test claims through the policy service, the intake agent, search, the
+coverage agent and the payout, and compares the results. It only reads from the database and
+creates no claims in the app. On your PC it takes about 6 minutes:
 
 ```powershell
-ollama pull nomic-embed-text    # embedding model
-$env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "ollama"
-uv run python -m claims_worker.retrieval.loader   # embeds every clause again with this model
+$env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "hashing"   # what the app uses
 uv run python -m claims_worker.evals full
-Remove-Item Env:EMBEDDING_PROVIDER
-docker compose restart worker   # loads the clauses again the way the app uses them
+
+# Some claims, three times each, with every answer in a file:
+uv run python -m claims_worker.evals full --only C01,C24 --repeat 3 --out result.json
 ```
 
-The last line is needed because the app and the eval share one database, and each clause is
-stored for one embedding model at a time.
+The last results are in [evals/README.md](evals/README.md).
+
+To try the search with a real embedding model, load the clauses for that model first. The app
+and the eval share one database, and each clause is stored for one embedding model at a time, so
+the last line puts the app's version back:
+
+```powershell
+ollama pull nomic-embed-text
+$env:EMBEDDING_PROVIDER = "ollama"
+uv run python -m claims_worker.retrieval.loader
+uv run python -m claims_worker.evals full
+Remove-Item Env:EMBEDDING_PROVIDER
+docker compose restart worker
+```
 
 For Azure OpenAI (optional), set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
 `AZURE_OPENAI_*` lines from `.env.example` instead.

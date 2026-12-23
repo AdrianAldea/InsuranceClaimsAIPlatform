@@ -237,14 +237,17 @@ missing from the results. Today: 100% on the 5 ready claims.
 * The two limits in the table of step 2 (`LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`) came
   after the first release, when one model call wrote for 7 minutes.
 * What the three agents share (prompt files, typed answers) is in `agents/prompts.py`.
-* The `full` eval with qwen3:8b passes 3 of the 5 ready claims (C02 and C03 fail).
-* C06 to C20 still wait for their expected results.
+* Glass and stolen parts have their own rules in the payout code (`rules/cover_types.py`).
+* Claude wrote the expected results of C06 to C20 on 23 December, from the wording and before
+  running the model, and added C21 to C28 from claims that were tried by hand. They are
+  marked `draft` until you have checked them ([evals/README.md](../../evals/README.md)).
+* The `full` eval runs the intake agent first, like the app. Its results are in the same file.
 
 ## Your tasks this week
 
 1. Review the pull request, starting with this page.
-2. Fill in the expected results of C06 to C20 and set `status: ready`. Run
-   `uv run python -m claims_worker.evals retrieval` after each one.
+2. ~~Fill in the expected results of C06 to C20.~~ Claude wrote them. Check them against
+   `data/policies`, starting with C13, C14 and C15, and change `status: draft` to `ready`.
 3. Optional: install Ollama, set `LLM_PROVIDER=ollama` and `EMBEDDING_PROVIDER=ollama`,
    run the loader again, then the `full` eval. See
    [LAUNCH.md, section 7](../../LAUNCH.md#7-look-inside-each-part).
