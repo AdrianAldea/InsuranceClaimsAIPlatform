@@ -406,7 +406,9 @@ What code compares, and what the handler reads:
 | The photo was not sent with another claim | A 64-bit fingerprint that survives resizing (`claim_file.photo_hash`) |
 
 `document_checks.signals` in the workflow state holds the last three as yes or no, for the
-fraud score.
+fraud score. A check that was not possible, for example without photos, is left out. Photos that
+fit no line of the estimate are not enough for the specialist, but they are together with another
+sign, such as a report that comes three weeks late.
 
 ### Hidden instructions
 

@@ -147,11 +147,16 @@ def test_parts_that_no_photo_shows() -> None:
     assert bumper["text"] == "No photo shows damage to the rear bumper (L1, L2)."
 
 
-def test_nothing_is_missing_when_a_photo_was_not_described() -> None:
+def test_what_nobody_could_check_is_no_signal() -> None:
+    """The fraud score must not read "unknown" as "fine"."""
     photos = [Photo(1, ("headlight",)), Photo(2, described=False)]
     checks = check_photos(LINES, photos, INCIDENT)
-    assert checks.not_in_photos == {} and not any(checks.signals.values())
-    assert check_photos(LINES, [], INCIDENT).not_in_photos == {}
+    assert checks.not_in_photos == {}
+    assert checks.signals == {"photo_before_incident": False, "photo_reused": False}
+    without_photos = check_photos(LINES, [], INCIDENT)
+    assert without_photos.not_in_photos == {} and without_photos.signals == {}
+    no_part_named = check_photos([("L1", "Labour")], [Photo(1, ("bonnet",))], INCIDENT)
+    assert "photo_mismatch" not in no_part_named.signals
 
 
 def test_a_date_one_day_off_is_normal() -> None:

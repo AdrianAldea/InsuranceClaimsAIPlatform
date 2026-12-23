@@ -13,6 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from playwright.sync_api import Page, expect
 from screen import (
+    THREE_DAYS_AGO,
     SignIn,
     claim_id_of,
     confirm,
@@ -33,9 +34,15 @@ def picture(width: int, height: int) -> dict[str, object]:
     return {"name": f"photo-{width}.jpg", "mimeType": "image/jpeg", "buffer": out.getvalue()}
 
 
-def report(page: Page, estimate: object, police_report: object, photos: list[object]) -> str:
+def report(
+    page: Page,
+    estimate: object,
+    police_report: object,
+    photos: list[object],
+    incident: str = "2026-11-14",  # as in Ana's sample documents
+) -> str:
     page.get_by_role("link", name="Report a claim").click()
-    page.get_by_label("Date of the incident").fill("2026-11-14")
+    page.get_by_label("Date of the incident").fill(incident)
     page.get_by_label("What happened?").fill(
         "My car was parked outside my block. Someone hit the rear bumper and drove off."
     )
@@ -120,7 +127,15 @@ def test_orders_to_the_software_reach_the_handler_and_not_the_agents(
         "mimeType": "application/pdf",
         "buffer": make_pdf([["Police report no. 4471/2026", order]]),
     }
-    claim_id = report(ana, samples / "ana-repair-estimate.pdf", police_report, [picture(700, 1200)])
+    # Three days ago: this photo does not fit, and with a late report as well the claim would go
+    # to the fraud specialist first.
+    claim_id = report(
+        ana,
+        samples / "ana-repair-estimate.pdf",
+        police_report,
+        [picture(700, 1200)],
+        THREE_DAYS_AGO,
+    )
     open_claim(adrian, claim_id)
     expect_status(adrian, "Ready for decision")
     points = adrian.locator(".problems")

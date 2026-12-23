@@ -82,7 +82,8 @@ class DocumentChecks:
     # {"rear bumper": ["L1", "L2"]}. Kept apart from the problems, because at this point
     # nobody knows yet which lines will be paid; see ``unseen_problems``.
     not_in_photos: Mapping[str, list[str]] = field(default_factory=dict)
-    # Yes or no, for the fraud score. All false when there is nothing to compare.
+    # Yes or no, for the fraud score. A signal that nobody could check is left out: the score
+    # must not read "unknown" as "fine".
     signals: Mapping[str, bool] = field(default_factory=dict)
 
 
@@ -112,6 +113,13 @@ def check_photos(
         if photo.also_in:
             problems.append(f"Photo {photo.number} was also sent with claim {photo.also_in}.")
 
+    signals: dict[str, bool] = {}
+    if photos:
+        signals["photo_before_incident"] = any(
+            p.taken_on is not None and p.taken_on < incident for p in photos
+        )
+        signals["photo_reused"] = any(p.also_in for p in photos)
+
     damaged = {part for photo in photos for part in photo.damaged_parts}
     unseen: dict[str, list[str]] = {}
     some_part_fits = False
@@ -123,15 +131,13 @@ def check_photos(
                 some_part_fits = True
             elif named:
                 unseen.setdefault(" or ".join(sorted(map(readable, named))), []).append(line_id)
+        if unseen or some_part_fits:
+            # One part that is not in a photo is normal; this means that nothing fits.
+            signals["photo_mismatch"] = not some_part_fits
     return DocumentChecks(
         problems=tuple({"source": "photos", "text": text} for text in problems),
         not_in_photos=unseen,
-        signals={
-            "photo_before_incident": any(p.taken_on and p.taken_on < incident for p in photos),
-            "photo_reused": any(p.also_in for p in photos),
-            # One part that is not in a photo is normal; this means that nothing fits.
-            "photo_mismatch": bool(unseen) and not some_part_fits,
-        },
+        signals=signals,
     )
 
 
