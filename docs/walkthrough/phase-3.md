@@ -185,6 +185,14 @@ The automated tests were green when these turned up on the screen:
   the message did not say which file was meant (`uploadFiles` in `api.ts`).
 * **Tables ran out of their box on a phone** (`styles.css`).
 
+## Since then
+
+* **The API reads each upload in a process of its own** (`claims_documents/apart.py`), like `Process.Start`
+  with a time limit. A test with a 2 KB PDF whose drawings draw each other took all the memory of the API.
+* **A photo in a draft does not count as used.** Ana's connection broke while she sent her claim, she sent it
+  again with the same photo, and the second claim went to the fraud specialist.
+* A PNG may have 25 megapixels, a JPEG 60: a PNG can only be unpacked whole.
+
 ## Try it
 
 1. Start with the scan reader: `docker compose --profile scans up --build`.

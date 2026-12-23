@@ -19,6 +19,9 @@ huge, or written to give orders to a model.
   needs about 5 GB. The worker reaches it over HTTP.
 * **A digital estimate is read during the upload, everything else by the worker.** A customer
   gets an answer at once, and a slow model never holds a request.
+* **The API reads an upload in a process of its own**, with 15 seconds and 300 MB (added after a test
+  with a PDF of 3.6 KB that took the API 10 seconds and 520 MB). A quarter of a second for each file is
+  the price. A thread would be cheaper, but nothing can stop a thread.
 * **Files are in a Docker volume**, named by their SHA-256, no longer in PostgreSQL.
 * **`Horizon-Labs/prompt-injection-guard-small` instead of Llama Prompt Guard 2** for the check
   for hidden instructions.

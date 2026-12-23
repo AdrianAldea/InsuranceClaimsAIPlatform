@@ -207,6 +207,14 @@ Week 4 built the first four of these. The last two are still open.
 * **A trained fraud model** in place of the rules, with its own threshold (0.15, not 0.5): built on
   23 December, see [Phase 4](phase-4.md).
 
+## Since then
+
+* The first step is now `read_files`, which reads scans, photos and reports ([Phase 3](phase-3.md)).
+* A job that was cut off because the worker stopped used up one of its three attempts. Before 23 December
+  it did not count, so a claim that made the worker stop was tried again for ever.
+* A claim counts as reported on the day it was submitted, not on the day its draft was made.
+* An incomplete claim that was also reported late says both to the person who decides.
+
 ## Your tasks this week
 
 1. Review the pull request, starting with this page and `test_runner.py`.

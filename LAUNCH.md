@@ -180,8 +180,11 @@ the database as a user that can't see names, descriptions or letters.
 ### File rules
 
 Up to 5 MB for each file and 20 files for each claim. A document is a PDF of up to 20 pages, or
-a JPEG or PNG of the paper; a photo is a JPEG or PNG. An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a `Total` line that
-matches them. It can have up to 200 lines, each with a description of 2 to 500 characters.
+a JPEG or PNG of the paper; a photo is a JPEG (up to 60 megapixels) or PNG (up to 25). A file that
+takes more than 15 seconds or 300 MB of memory to read is refused.
+
+An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a `Total` line that matches
+them. It can have up to 200 lines, each with a description of 2 to 500 characters.
 Make the samples again with `uv run python data/samples/make_samples.py`.
 
 ### Settings
@@ -315,7 +318,7 @@ uv run python -m claims_worker.retrieval.loader
 # Search one wording version, the way the agent does.
 uv run python -m claims_worker.retrieval.search COMP-2026 "someone hit my parked car and drove off"
 
-# The search eval over the ready test claims (the CI release gate).
+# The search eval over the test claims. CI runs it too, and stops a pull request below 95%.
 uv run python -m claims_worker.evals retrieval
 ```
 
@@ -547,7 +550,7 @@ docker compose down -v     # stop and delete the database and the uploaded files
 | API tests fail with `database "claims_test" does not exist` | The database volume is older than the init script. Run `docker compose down -v`, then `up` again |
 | `uv` is not recognised | Close and reopen PowerShell after installing uv |
 | Changes in code don't appear in Docker | Rebuild: `docker compose up --build` |
-| A claim shows *Needs attention* | The worker tried 3 times (waiting 30 s, then 60 s) and gave up, usually because Ollama was not running. Start Ollama, open the claim as Adrian and press **Run again**: it continues from its last finished step |
+| A claim shows *Needs attention* | The worker tried 3 times (waiting 30 s, then 60 s) and gave up, usually because Ollama was not running. Start Ollama, open the claim as Adrian and press **Run again**: it continues from its last finished step. An attempt that you stopped with `docker compose stop worker` counts too |
 | *Open points* says "Not reviewed by the model: it gave no answer within the time limit", or claims stop with `APITimeoutError` | The model is slow, usually because it runs without a GPU. Set `LLM_TIMEOUT_SECONDS=300` in `.env` and run `docker compose up -d worker` |
 | The worker restarts in a loop with `LLM_PROVIDER=fake` | A `.env` file next to `compose.yaml` sets it, and Docker Compose reads that file too. Set `LLM_PROVIDER=ollama` there (the current `.env.example` does) |
 | The error on a claim says that the scan reader (Docling) is not running | Start it with `docker compose --profile scans up -d` and press **Run again** |
