@@ -171,7 +171,9 @@ jobs:
         run: uv run --group e2e pytest e2e -v --durations=5
       - name: Service logs on failure
         if: failure()
-        run: tail -n 400 test-results/stack.log
+        run: |
+          grep -vE '^policy-service' test-results/stack.log | tail -n 300
+          grep -E '^policy-service' test-results/stack.log | tail -n 100
       - name: Keep screenshots and logs of a failure
         if: failure()
         uses: actions/upload-artifact@v7
