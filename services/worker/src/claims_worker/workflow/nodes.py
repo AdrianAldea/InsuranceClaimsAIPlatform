@@ -151,9 +151,7 @@ def review_claim(
     if reviewer is None or state["coverage"].get("attempts", 0) == 0:
         return problems, None  # no reviewer, or no model wrote the answer
     try:
-        found, version = review_assessment(
-            reviewer, claim_facts(state), state.get("estimate", []), state["coverage"]
-        )
+        found, version = review_assessment(reviewer, claim_facts(state), state["coverage"])
     except Exception as error:  # the review is advice; never block a claim
         log.warning("review agent failed", exc_info=error)
         note = (
@@ -161,7 +159,7 @@ def review_claim(
             "Check the coverage answer and the lines not paid yourself."
         )
         return [*problems, {"source": "open_point", "text": note}], None
-    return [*problems, *(p.model_dump() for p in found.problems)], version
+    return [*problems, *(p.model_dump() for p in found)], version
 
 
 def check_assessment(state: ClaimState) -> list[dict[str, str]]:

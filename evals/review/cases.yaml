@@ -4,6 +4,9 @@
 # something wrong; the review must report a problem that names one of the words in `mentions`.
 # A case without `planted` is correct, so a problem there is a false alarm.
 #
+# The prompt was improved with these cases, so the score here is better than on new ones. The
+# cases in hidden.yaml were not used for that: run them last, and never tune with them.
+#
 # The payout, the photo comparison and the quote check are worked out by the platform's own
 # code, unless a case changes the result.
 
@@ -205,7 +208,7 @@ cases:
         explanation: >
           The driver who hit the parked car left without giving details. Damage by an unknown
           driver is never paid under this policy, so the claim is not covered.
-    mentions: [not covered, contradict, unknown driver, "4.2", opposite, never paid]
+    mentions: [not covered, never paid]
   - id: R22
     base: ana
     planted: The new bumper is not paid, with a clause about something else
@@ -214,7 +217,7 @@ cases:
         removed_items:
           - {line_id: L1, clause_id: "6.1", reason: A new bumper is cosmetic work}
           - {line_id: L4, clause_id: "6.1", reason: Polishing a door that the incident did not damage}
-    mentions: [L1, bumper]
+    mentions: [L1]
   - id: R23
     base: elena
     planted: The explanation has a fact that nobody stated
@@ -223,14 +226,14 @@ cases:
         explanation: >
           Hail dented the bonnet and the roof. The customer also said that the car was in a race
           at the time. Clause 4.3 covers hail, so both lines are paid.
-    mentions: [race, racing, not in, not mention, "6.3"]
+    mentions: [race, racing]
   - id: R24
     base: ana
     planted: The explanation excludes the door, but the line is paid
     change:
       coverage:
         removed_items: []
-    mentions: [L4, "6.1", door, polish]
+    mentions: [L4]
   - id: R25
     base: elena
     planted: Hail is paid as a collision
@@ -240,11 +243,11 @@ cases:
         citations:
           - {clause_id: "4.1", quote: "We pay for accidental damage to your car caused by a collision, an impact or an overturn while it is being driven"}
         explanation: The car was damaged in a collision while it was being driven, so clause 4.1 applies and both lines are paid.
-    mentions: [hail, collision, "4.1", "4.3"]
+    mentions: [collision, "4.1"]
   - id: R26
     base: drunk
     planted: Refused for a race, but the clause and the customer say alcohol
     change:
       coverage:
         explanation: The damage happened during a race on a track. The policy never pays for racing, so nothing is paid.
-    mentions: [race, racing, track, alcohol, "6.2", "6.3"]
+    mentions: [race, racing, track]

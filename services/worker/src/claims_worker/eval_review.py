@@ -3,6 +3,7 @@
     uv run python -m claims_worker.eval_review                 # code checks and the model
     uv run python -m claims_worker.eval_review --code-only     # no model needed
     uv run python -m claims_worker.eval_review --repeat 3      # a model can answer differently
+    uv run python -m claims_worker.eval_review --hidden        # cases that nobody tuned with
 
 The cases are in ``evals/review/cases.yaml``. The plan's gate: the review catches at least 9
 of 10 planted errors. False alarms on correct assessments are counted too, because a reviewer
@@ -36,7 +37,9 @@ from claims_worker.settings import get_settings
 from claims_worker.workflow.nodes import claim_facts, estimate_lines, review_claim
 from claims_worker.workflow.state import ClaimState, EstimateLineState
 
-CASES_FILE = Path(__file__).resolve().parents[4] / "evals" / "review" / "cases.yaml"
+CASES_DIR = Path(__file__).resolve().parents[4] / "evals" / "review"
+CASES_FILE = CASES_DIR / "cases.yaml"
+HIDDEN_FILE = CASES_DIR / "hidden.yaml"
 GATE = 0.9
 
 
@@ -233,10 +236,12 @@ def report(result: ReviewEval) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="The reviewer eval")
     parser.add_argument("--code-only", action="store_true", help="without the review agent")
+    parser.add_argument("--hidden", action="store_true", help="hidden.yaml, not cases.yaml")
     parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
     model = None if args.code_only else get_chat_model(get_settings())
-    results = [run_review_eval(model) for _ in range(args.repeat)]
+    cases = load_cases(HIDDEN_FILE if args.hidden else CASES_FILE)
+    results = [run_review_eval(model, cases) for _ in range(args.repeat)]
     for result in results:
         report(result)
     # Without the model the gate cannot be met: some errors need a reader.

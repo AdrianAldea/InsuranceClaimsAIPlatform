@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from workflow_helpers import review_answer
+
 from claims_worker import eval_documents, eval_review
 from claims_worker.agents.fake import ScriptedChatModel
 from claims_worker.documents.guard import Guard
@@ -21,12 +23,13 @@ def test_code_finds_its_planted_errors_without_a_false_alarm() -> None:
 def test_a_problem_counts_only_when_it_names_the_error() -> None:
     [case] = [c for c in eval_review.load_cases() if c.id == "R22"]
 
-    def caught(problem: str) -> int:
-        answer = {"problems": [{"source": "coverage", "text": problem}]}
+    def caught(line_id: str) -> int:
+        line = {"line_id": line_id, "why": "A repair", "excluded": False}
+        answer = review_answer(lines=[line])
         return eval_review.run_review_eval(ScriptedChatModel(answers=[answer]), [case]).caught
 
-    assert caught("L1 is a repair, not cosmetic work") == 1
-    assert caught("The tone is not polite") == 0
+    assert caught("L1") == 1
+    assert caught("L4") == 0  # a problem, but not the planted one
 
 
 def test_the_document_eval_counts_points() -> None:
