@@ -52,7 +52,7 @@ class WorkerSettings(BaseSettings):
     # A photo needs a short answer, and this model tends to repeat itself when it has room.
     photo_agent: bool = True
     ollama_vision_model: str = "qwen3-vl:8b-instruct"
-    photo_max_output_tokens: PositiveInt = 600
+    photo_max_output_tokens: PositiveInt = 900
 
     # Uploaded files: the folder (a Docker volume) that the API writes to.
     files_dir: str = ".files"

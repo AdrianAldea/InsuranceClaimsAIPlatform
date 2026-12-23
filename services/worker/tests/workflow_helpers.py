@@ -102,6 +102,16 @@ def review_answer(**changes: Any) -> dict[str, Any]:
     }
 
 
+def photo_answer(description: str = "", text: str = "", **states: str) -> dict[str, Any]:
+    """What the vision model answers: ``photo_answer(rear_bumper="damaged")``."""
+    return {
+        "shows_car": True,
+        "parts": [{"part": part, "seen": "", "state": state} for part, state in states.items()],
+        "description": description,
+        "text_in_photo": text,
+    }
+
+
 # Two lines: the agents remove L2 under 6.1, which keeps the payout under 5,000 EUR.
 BIG_LINES = [
     {

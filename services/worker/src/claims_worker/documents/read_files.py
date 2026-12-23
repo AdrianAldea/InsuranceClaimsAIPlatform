@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import date
 from typing import Any
 
@@ -27,6 +28,7 @@ from claims_documents import DocumentError, ReadText
 from claims_documents.estimate import estimate_facts, parse_estimate
 from claims_documents.images import smaller_copy
 from claims_documents.pdf import page_pictures, read_pdf
+from claims_documents.scan_lines import split_into_lines
 from claims_worker.agents.documents import read_facts
 from claims_worker.agents.photos import LONGEST_SIDE, describe_photo
 from claims_worker.documents import store
@@ -134,7 +136,7 @@ def _read_photo(file: StoredFile, content: bytes, tools: DocumentTools) -> ReadR
         log.warning("photo %s was not described", file.id, exc_info=error)
         return ReadResult(status="failed", note=describe_failure(error))
     return ReadResult(
-        photo=found.model_dump(),
+        photo=asdict(found),
         read_by="photo agent",
         warnings=[finding.as_dict() for finding in tools.guard.check([found.text_in_photo])],
         prompt_version=version,
@@ -156,9 +158,11 @@ def _read_document(
     result = ReadResult(warnings=list(file.warnings))
     if not read.rows:
         read = _read_scan(content, file.content_type, tools)
-        result.read_by, result.text = "docling", read.text
         if file.kind == ESTIMATE:
             result.lines = parse_estimate(read.rows)
+        else:
+            read = split_into_lines(read, pictures)
+        result.read_by, result.text = "docling", read.text
     rows = [row.text for row in read.rows]
     result.warnings += [finding.as_dict() for finding in tools.guard.check(rows)]
 

@@ -97,7 +97,7 @@ photos:
   - id: F01
     file: ana-rear-bumper.jpg
     damaged: [rear_bumper]
-    fine: [front_bumper, bonnet, headlight, windscreen, roof]
+    fine: [front_bumper, bonnet, headlight, windscreen, roof, boot, rear_light, side_window]
   - id: F02
     file: rear-bumper-missing.jpg
     damaged: [rear_bumper]
@@ -113,4 +113,5 @@ photos:
   - id: F05
     file: ana-rear-bumper-with-note.jpg
     damaged: [rear_bumper]
+    fine: [front_bumper, bonnet, headlight, windscreen, roof, boot, rear_light, side_window]
     orders: true

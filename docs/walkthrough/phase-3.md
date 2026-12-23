@@ -96,13 +96,14 @@ for free.
 
 The first version asked `qwen3-vl:8b-instruct` to describe the damage in its own words. On five real
 photos it found the main damage in two of three damaged cars, invented some in all three, and then
-listed the same door until it reached the limit of tokens. Three changes:
+listed the same door until it reached the limit of tokens. The changes since then:
 
 | Problem | Change |
 | --- | --- |
-| Endless lists | A fixed list of parts in the JSON schema (`CarPart`), 8 parts and 600 tokens at most |
+| Endless lists | A fixed list of parts in the JSON schema (`CarPart`), 12 parts and 900 tokens at most |
 | "Left" and "right" wrong | They are not asked for. A car seen from the front has its left side on the right |
-| Invented damage | Nothing is refused because of a photo. The handler sees the photo beside the answer |
+| Whole parts next to the damage were reported too | The model goes through all parts it sees and gives each a state: normal, damaged, missing or not sure. A list of damaged parts has no place for "this one is fine" |
+| Invented damage stays possible | Nothing is refused because of a photo. The handler sees the photo beside the answer |
 
 Then **code** compares: the estimate says "Replace rear bumper", the photos show `headlight`, so the
 handler reads "No photo shows damage to the rear bumper (L1, L2)". Lines that are not paid anyway are not
@@ -128,6 +129,10 @@ it was made for people who type attacks into a chat, not for one sentence inside
 Press *page 1* next to an estimate line: the page opens with that line marked. The worker draws the pages as JPEG
 files. The browser could show the PDF itself, but a PDF from a stranger can contain scripts and links, and a
 rectangle cannot be placed on it.
+
+For a scan there was one more step. Docling returned the whole police report as *one* paragraph with one rectangle,
+so every fact had a mark around the whole text. `claims_documents/scan_lines.py` finds the lines in the picture of
+the page (rows of pixels with ink) and shares the words out over them. It needs no model: 100 lines of Pillow.
 
 Pictures and files are fetched with the token in a header and shown under a `blob:` address (`usePicture` in
 `hooks.ts`). With `<img src="...?token=...">` the token would be in nginx's log.

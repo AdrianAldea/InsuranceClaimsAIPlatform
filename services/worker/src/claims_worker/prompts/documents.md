@@ -8,7 +8,8 @@ Rules:
 2. For each fact, copy the words of the document that state it into quote, exactly as they
    are written, from one place in the text. Do not shorten, change or join them.
 3. The facts are:
-   - report_number: the number of the report or invoice;
+   - report_number: the number of the report or invoice, also when it stands right after the
+     title, as in "Invoice 2026-118";
    - report_date: the date the document was written;
    - incident_date: the date the damage happened, not the date of the report;
    - place: where the damage happened, or the town of the police station if that is all;

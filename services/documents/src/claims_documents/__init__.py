@@ -2,6 +2,7 @@
 
 * ``layout.py``   rows of text with their place on the page, whoever read them.
 * ``pdf.py``      digital PDFs: checks, visible text, hidden text, pictures of the pages.
+* ``scan_lines.py`` the lines of a scanned paragraph, for a mark on the right line.
 * ``images.py``   photos: checks, the date in the file, a fingerprint, smaller copies.
 * ``estimate.py`` the lines of a repair estimate, from rows of text.
 * ``storage.py``  the folder (a Docker volume) that holds the files.

@@ -7,11 +7,12 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from workflow_helpers import photo_answer
 
 from claims_documents import Box, ReadText, TextRow
 from claims_worker.agents.documents import read_facts
 from claims_worker.agents.fake import ScriptedChatModel
-from claims_worker.agents.photos import PhotoFindings, describe_photo
+from claims_worker.agents.photos import PhotoAnswer, describe_photo
 from claims_worker.llm import get_vision_model
 from claims_worker.prices import price_of
 from claims_worker.rules.documents import (
@@ -82,8 +83,7 @@ def test_the_document_goes_to_the_model_as_data() -> None:
 
 
 def test_a_photo_goes_to_the_model_as_a_picture() -> None:
-    answer = {"shows_car": True, "damaged_parts": [], "description": "", "text_in_photo": ""}
-    model = ScriptedChatModel(answers=[answer])
+    model = ScriptedChatModel(answers=[photo_answer()])
     found, _ = describe_photo(model, b"\xff\xd8\xffjpeg")
     assert found.shows_car
     parts: Any = model.calls[0][1].content
@@ -92,20 +92,20 @@ def test_a_photo_goes_to_the_model_as_a_picture() -> None:
 
 def test_the_photo_agent_can_only_name_parts_of_the_list() -> None:
     with pytest.raises(ValueError, match="left_rear_door_seal"):
-        PhotoFindings.model_validate(
-            {
-                "shows_car": True,
-                "damaged_parts": ["left_rear_door_seal"],
-                "description": "",
-                "text_in_photo": "",
-            }
-        )
+        PhotoAnswer.model_validate(photo_answer(left_rear_door_seal="damaged"))
+
+
+def test_only_damaged_and_missing_parts_are_reported() -> None:
+    answer = photo_answer(rear_bumper="missing", boot="normal", sill="damaged", wheel="not_sure")
+    answer["parts"] *= 2  # the left and the right one
+    found, _ = describe_photo(ScriptedChatModel(answers=[answer]), b"")
+    assert found.damaged_parts == ["rear_bumper", "sill"]
 
 
 def test_the_photo_agent_has_its_own_model_and_a_short_answer() -> None:
     settings = WorkerSettings(llm_provider="ollama")
     model: Any = get_vision_model(settings)
-    assert (model.model_name, model.max_tokens) == ("qwen3-vl:8b-instruct", 600)
+    assert (model.model_name, model.max_tokens) == ("qwen3-vl:8b-instruct", 900)
     assert get_vision_model(settings.model_copy(update={"photo_agent": False})) is None
 
 

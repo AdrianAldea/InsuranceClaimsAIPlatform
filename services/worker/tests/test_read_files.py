@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openai import APIConnectionError, APITimeoutError
 from PIL import Image, ImageDraw
-from workflow_helpers import COVERED, STAFF, intake_answer, status, worker_process
+from workflow_helpers import COVERED, STAFF, intake_answer, photo_answer, status, worker_process
 
 from claims_api.config import get_settings
 from claims_documents import Box, DocumentError, ReadText, TextRow
@@ -57,12 +57,8 @@ REPORT_FACTS = {
         {"name": "place", "value": "Cluj", "quote": "It happened in Cluj"},  # not in the text
     ]
 }
-REAR_BUMPER = {
-    "shows_car": True,
-    "damaged_parts": ["rear_bumper"],
-    "description": "The rear bumper is torn.",
-    "text_in_photo": "",
-}
+REAR_BUMPER = photo_answer("The rear bumper is torn.", rear_bumper="damaged")
+HEADLIGHT = photo_answer(headlight="damaged")
 
 
 ABOUT_FILES = ("documents", "photos", "security")
@@ -224,8 +220,7 @@ def test_what_does_not_fit_is_shown_to_the_handler(api: TestClient, wordings_loa
         {"name": "incident_date", "value": "2026-10-02", "quote": "On 2026-10-02"},
         {"name": "vehicle_registration", "value": "CJ 45 MDB", "quote": "the car CJ 45 MDB"},
     ]
-    headlight = {**REAR_BUMPER, "damaged_parts": ["headlight"]}
-    documents = tools(photos=[headlight, {**headlight, "shows_car": False, "damaged_parts": []}])
+    documents = tools(photos=[HEADLIGHT, {**photo_answer(), "shows_car": False}])
     answers = [{"facts": facts}, intake_answer(), COVERED]
     with worker_process(wordings_loaded, answers, documents) as work:
         work()
