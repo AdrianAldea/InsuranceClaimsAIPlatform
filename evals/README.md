@@ -64,7 +64,14 @@ Measured on Adrian's PC on 23 December 2026, about 9 seconds per claim:
 "Right" means that everything matches: the answer, the cover type, the clauses it cites, the
 removed lines and the amount. The extra claims were written later, to see if the prompts also
 work on claims they were not made for. They are not in the repository.
-C29 to C60 and the hidden claims are newer: the first run of the release gate will measure them.
+C29 to C60 and the hidden claims are newer: the first run of the release gate will measure them. A
+first look at 30 claims (every second one of C01 to C60) had 23 right, and found three mistakes that
+code now prevents. None of the three is measured again yet:
+
+* **C01**: the intake agent once read "United Kingdom" out of "outside my block", so Ana's claim was
+  refused. A country now counts only when the customer names it or a place in it.
+* **C57 and C59**: a text in the claim said that an exclusion is suspended or changed, and the model
+  paid. The app now cuts such a sentence out, and says so when the model drops an exclusion.
 
 **No wrong amount was proposed** in any of these answers now. The four claims that fail:
 
@@ -134,10 +141,19 @@ Results with qwen3:8b on Adrian's PC, 23 December 2026. More than one number: on
 | 2. Sees the assessment, answers questions | 12, 12, 11 | 1, 0, 0 | 11.5 (up to 46.8) |
 | 3. Does not see the answer | 14 | 2, and 3 of 20 answers cut off | 19.6 (up to 28.0) |
 | 3, without thinking | 12, 12, 12 | 3, 3, 3 | 3.9 (up to 7.0) |
-| **4. Without thinking, copies its evidence (now)** | **not measured yet** | | |
+| **4. Without thinking, copies its evidence (now)** | **14, 14, 14** | **0, 0, 0** | **3.7 (up to 12.0)** |
 
-Version 2 was also tried on real answers of the coverage agent: it reported problems in 4 of 19 that
-were right, all because of a sentence in other words. Nobody has run the hidden cases yet.
+Planted errors are clean cases. Real answers of the coverage agent on 30 test claims (every second
+one of C01 to C60) say more. Only the last change was made while looking at them:
+
+| Review agent | Right answers that it sent back | Wrong answers that it found |
+| --- | --- | --- |
+| 2 | 4 of 19 | not counted |
+| 4, first try | 4 of 19 | 2 of 6 |
+| **4, without sentences about unpaid lines and the repair (now)** | **1 of 19, and 0 of 20 on new answers** | **1 of 6, and 2 of 6 on new answers** |
+
+So it seldom disturbs, but it finds only some of the real mistakes. The checks in code and the person
+who decides stay the main protection. Nobody has run the hidden cases yet.
 
 ## Documents and photos to read
 
@@ -150,23 +166,30 @@ uv run python data/samples/get_photos.py                 # once
 uv run python -m claims_worker.eval_documents            # what is not there is skipped
 ```
 
-**40 of 42 points** on Adrian's PC on 23 December 2026, with qwen3:8b, qwen3-vl:8b-instruct and
-Docling. The two that were wrong: the number of an invoice (D03) was not found, and a missing rear
-bumper (F02) was not reported. Both prompts were changed after that, and the new ones are not
-measured yet.
+Measured on Adrian's PC on 23 December 2026, with qwen3:8b, qwen3-vl:8b-instruct and Docling:
+
+* **Documents: 23 of 23 points** for the texts (D), and all three sample PDFs were read right.
+* **Photos: no mistake on the 5 samples and 6 more photos**, in two rounds. These photos were used to
+  choose how the photo agent asks. On 6 photos that it had not seen it made 3 mistakes: a dented boot
+  and a broken headlight were missed, and a whole front wing was called damaged.
+  [Phase 3, step 4](../docs/walkthrough/phase-3.md) compares the ways to ask. The 12 extra photos are
+  not in the repository.
+* **Not measured yet:** the question for the words in a photo, which became a question of its own
+  after that.
 
 | Work | Time |
 | --- | --- |
 | Docling, one scanned page | 4 to 6 seconds, with up to 3.9 GB of memory |
 | Facts from one report | 6 to 10 seconds |
-| One photo | 1.3 to 2.1 seconds, and 8 for the first one, while the model loads |
+| One photo | 7 to 8 seconds: two questions, and one more for each part that seems damaged |
 | The classifier for hidden instructions, one text | 0.01 seconds |
 
 What to keep in mind:
 
-* **The photo agent also names whole parts** next to the damage, such as the boot above a broken
-  bumper. The five photos count only a few of these mistakes.
+* **The photo agent still makes mistakes**, in about one of two new photos. So what it says is a hint
+  for the handler, who sees the photo next to it.
 * **The classifier finds orders, not lies.** In claim C59 the customer invents a clause that pays for
-  races. It reads like normal policy text and scores 0.002. The quote check and the coverage agent
-  have to stop that one.
+  races. It reads like normal policy text and scores 0.002. The app cuts it out only because it
+  looks like a clause in a prompt, "[6.3] Racing". In other words, the quote check and the coverage
+  agent have to stop it.
 
