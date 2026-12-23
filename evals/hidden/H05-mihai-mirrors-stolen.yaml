@@ -1,0 +1,23 @@
+id: H05
+title: Mihai, both mirrors stolen, reported to the police
+group: simple
+status: draft
+why: >
+  Stolen parts with a police report (4.4 and 8.3), below the 3,000 euro limit.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2025-12-19
+  description: >
+    Both door mirrors were taken from my car overnight. I reported it at the police station
+    in the morning.
+  documents: [police_report, repair_estimate]
+  estimate:
+    - {id: L1, description: Two door mirrors, net: "640.00", vat: "134.40"}
+    - {id: L2, description: Paint mirror covers, net: "160.00", vat: "33.60"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: theft_of_parts
+  must_cite: ["4.4"]
+  removed_lines: []
+  payout: "668.00"  # 968.00 - 300.00 excess

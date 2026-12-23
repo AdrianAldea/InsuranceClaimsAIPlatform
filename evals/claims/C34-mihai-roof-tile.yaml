@@ -1,0 +1,23 @@
+id: C34
+title: Mihai, storm blew a roof tile onto the car
+group: simple
+status: draft
+why: >
+  Storm damage (4.3). Painting the damaged roof is part of the repair, not cosmetic work.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2025-11-03
+  description: >
+    In the storm last night the wind blew a roof tile from the house onto my car. The roof
+    has a deep dent.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair roof panel, net: "700.00", vat: "147.00"}
+    - {id: L2, description: Paint roof panel, net: "500.00", vat: "105.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: weather
+  must_cite: ["4.3"]
+  removed_lines: []
+  payout: "1152.00"  # 1452.00 - 300.00 excess

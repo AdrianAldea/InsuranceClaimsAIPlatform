@@ -1,0 +1,25 @@
+id: C35
+title: Elena, collision in Hungary
+group: simple
+status: draft
+why: >
+  Hungary is in the European Union (2.2). The accident was the customer's own fault, which
+  comprehensive cover pays for (4.1).
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-07-22
+  description: >
+    In Budapest I braked too late and drove into the car in front of me. It was my fault.
+    The front of my car is damaged.
+  documents: [accident_report, repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "900.00", vat: "189.00"}
+    - {id: L2, description: Replace radiator, net: "500.00", vat: "105.00"}
+    - {id: L3, description: Labour, net: "300.00", vat: "63.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "1907.00"  # 2057.00 - 150.00 excess

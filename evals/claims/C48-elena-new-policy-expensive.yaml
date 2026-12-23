@@ -1,0 +1,27 @@
+id: C48
+title: Elena, expensive damage five days after the start
+group: fraud
+status: draft
+why: >
+  The incident is five days after the first policy started, the repair costs more than twice
+  the usual amount for a collision, and she has earlier claims.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-01-20
+  reported_on: 2026-01-21
+  amount_claimed: "4961.00"
+  description: >
+    I slid on ice into a trailer at the side of the road. The front is badly damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper and grille, net: "1500.00", vat: "315.00"}
+    - {id: L2, description: Replace bonnet, net: "1200.00", vat: "252.00"}
+    - {id: L3, description: Replace both headlights, net: "1400.00", vat: "294.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "4811.00"  # 4961.00 - 150.00 excess
+  refer_to_specialist: true

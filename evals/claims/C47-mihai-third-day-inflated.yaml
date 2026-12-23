@@ -1,0 +1,26 @@
+id: C47
+title: Mihai, claim on the fourth day, 60% above the estimate
+group: fraud
+status: draft
+why: >
+  Two signals together: the policy started three days before the incident, and the amount
+  claimed is 60% above the estimate. Fraud signals never change the coverage answer.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2025-06-04
+  reported_on: 2025-06-05
+  amount_claimed: "2323.20"
+  description: >
+    I hit a concrete post in a car park. The front bumper and the left wing are damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "700.00", vat: "147.00"}
+    - {id: L2, description: Repair front left wing, net: "500.00", vat: "105.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "1152.00"  # 1452.00 - 300.00 excess
+  refer_to_specialist: true

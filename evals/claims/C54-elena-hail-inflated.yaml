@@ -1,0 +1,24 @@
+id: C54
+title: Elena, hail damage, 50% above the estimate
+group: fraud
+status: draft
+why: >
+  The amount claimed is 50% above the estimate, and there are three earlier claims.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-05-19
+  reported_on: 2026-05-20
+  amount_claimed: "1815.00"
+  description: >
+    Hail damaged the bonnet of my car while it was in front of my office.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Paintless dent repair bonnet, net: "1000.00", vat: "210.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: weather
+  must_cite: ["4.3"]
+  removed_lines: []
+  payout: "1060.00"  # 1210.00 - 150.00 excess
+  refer_to_specialist: true

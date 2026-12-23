@@ -1,0 +1,24 @@
+id: C33
+title: Ana, parked car hit by a bin lorry, driver known
+group: simple
+status: draft
+why: >
+  The driver is known, so no police report is needed (4.2 and 8.3).
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-08-03
+  description: >
+    The bin lorry reversed into my parked car this morning. The driver waited for me and the
+    company gave me all its details.
+  documents: [accident_report, repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear right light, net: "150.00", vat: "31.50"}
+    - {id: L2, description: Repair rear right wing, net: "450.00", vat: "94.50"}
+    - {id: L3, description: Paint rear right wing, net: "350.00", vat: "73.50"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "949.50"  # 1149.50 - 200.00 excess

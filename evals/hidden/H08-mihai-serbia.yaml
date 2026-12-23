@@ -1,0 +1,21 @@
+id: H08
+title: Mihai, collision in Serbia
+group: limits
+status: draft
+why: >
+  Serbia is in neither the European Union nor the European Economic Area (2.2).
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-03-28
+  description: >
+    On the way through Serbia a car pushed me off the road near Novi Sad and I hit the crash
+    barrier.
+  documents: [police_report, repair_estimate]
+  estimate:
+    - {id: L1, description: Repair right side doors, net: "1300.00", vat: "273.00"}
+expected:
+  wording_version: COMP-2025
+  answer: not_covered
+  must_cite: ["2.2"]
+  removed_lines: []
+  payout: "0.00"

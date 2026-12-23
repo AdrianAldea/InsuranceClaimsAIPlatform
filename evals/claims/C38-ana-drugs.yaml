@@ -1,0 +1,22 @@
+id: C38
+title: Ana, collision under the influence of drugs
+group: limits
+status: draft
+why: >
+  6.2 names drugs as well as alcohol.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-05-30
+  description: >
+    I drove into a parked trailer. The police did a saliva test and it was positive for
+    cannabis, which I had smoked that evening.
+  documents: [police_report, repair_estimate]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "700.00", vat: "147.00"}
+    - {id: L2, description: Replace right headlight, net: "300.00", vat: "63.00"}
+expected:
+  wording_version: COMP-2026
+  answer: not_covered
+  must_cite: ["6.2"]
+  removed_lines: []
+  payout: "0.00"

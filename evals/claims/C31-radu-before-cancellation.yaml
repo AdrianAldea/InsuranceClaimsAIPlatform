@@ -1,0 +1,24 @@
+id: C31
+title: Radu, collision ten days before the policy was cancelled
+group: simple
+status: draft
+why: >
+  The other side of C07: the policy was cancelled on 2026-06-30, but on the incident date it
+  was still in force (2.1).
+input:
+  policy_number: POL-2025-0009
+  incident_date: 2026-06-20
+  description: >
+    I misjudged a turn and hit the kerb hard. The front left wheel and the suspension are
+    damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front left wheel rim, net: "250.00", vat: "52.50"}
+    - {id: L2, description: Replace front left suspension arm, net: "350.00", vat: "73.50"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "476.00"  # 726.00 - 250.00 excess
