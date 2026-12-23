@@ -1,0 +1,58 @@
+# Dashboards and alerts, all from files/grafana: a change made on the screen is not kept.
+{{- $root := . }}
+{{- $folders := list "datasources" "dashboards" "alerting" }}
+{{- range $folders }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-{{ . }}
+  labels: {{- include "claims.labels" (dict "root" $root "name" "grafana") | nindent 4 }}
+data: {{- ($root.Files.Glob (printf "files/grafana/%s/*" .)).AsConfig | nindent 2 }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  labels: {{- include "claims.labels" (dict "root" . "name" "grafana") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "grafana") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "grafana") | nindent 8 }}
+      annotations:
+        checksum/files: {{ (.Files.Glob "files/grafana/**").AsConfig | sha256sum }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 472) | nindent 6 }}
+      containers:
+        - name: grafana
+          image: {{ .Values.images.grafana }}
+          ports: [{ name: main, containerPort: 3000 }]
+          env:
+            - { name: GF_SERVER_ROOT_URL, value: "{{ .Values.urls.grafana }}" }
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "true" } # looking is free, changing is not
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: /etc/grafana/provisioning/dashboards/claims.json
+            {{- include "claims.secretEnv" (dict "name" "GF_SECURITY_ADMIN_PASSWORD" "key" "grafana-admin-password") | nindent 12 }}
+            {{- include "claims.secretEnv" (dict "name" "GRAFANA_DB_PASSWORD" "key" "grafana-db-password") | nindent 12 }}
+          readinessProbe: { httpGet: { path: /api/health, port: main }, periodSeconds: 5 }
+          livenessProbe:
+            httpGet: { path: /api/health, port: main }
+            initialDelaySeconds: 60
+            timeoutSeconds: 5
+          resources: {{- toYaml .Values.resources.grafana | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            {{- range $folders }}
+            - { name: {{ . }}, mountPath: /etc/grafana/provisioning/{{ . }}, readOnly: true }
+            {{- end }}
+      volumes:
+        {{- range $folders }}
+        - name: {{ . }}
+          configMap: { name: grafana-{{ . }} }
+        {{- end }}

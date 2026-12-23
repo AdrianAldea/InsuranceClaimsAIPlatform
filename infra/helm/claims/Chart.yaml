@@ -1,0 +1,10 @@
+# A Helm chart is a folder of Kubernetes files with blanks in them; values.yaml fills the
+# blanks. "helm upgrade --install" sends the result to the cluster and remembers it, so the
+# next release changes only what is different, and "helm rollback" goes back.
+# Explained step by step in docs/kubernetes.md.
+apiVersion: v2
+name: claims
+description: The insurance claims platform - screen, API, agents, policy service, sign-in and dashboards.
+type: application
+version: 0.1.0      # of these files
+appVersion: "0.1.0" # of the platform

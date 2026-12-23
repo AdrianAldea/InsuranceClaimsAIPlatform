@@ -1,0 +1,30 @@
+# Only for tests: e2e/model_server.py stands in for Ollama and gives fixed answers.
+# "deploy.py --scripted-model" puts the script in the ConfigMap that this reads.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model
+  namespace: claims
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: model } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: model } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: model
+          image: python:3.13-slim
+          command: [python, -u, /srv/model_server.py]
+          ports: [{ containerPort: 11434 }]
+          readinessProbe: { httpGet: { path: /, port: 11434 }, periodSeconds: 3 }
+          volumeMounts: [{ name: script, mountPath: /srv }]
+      volumes: [{ name: script, configMap: { name: scripted-model } }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model
+  namespace: claims
+spec:
+  selector: { app.kubernetes.io/name: model }
+  ports: [{ port: 11434 }]

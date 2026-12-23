@@ -1,0 +1,4 @@
+# What is special about the environment on your PC; the rest is helm/claims/values.yaml.
+# The other passwords are generated in the cluster.
+secrets:
+  testUserPassword: claims # the same as with docker compose

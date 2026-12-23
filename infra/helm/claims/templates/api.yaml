@@ -1,0 +1,34 @@
+# The claims API (FastAPI).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels: {{- include "claims.labels" (dict "root" . "name" "api") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas.api }}
+  selector:
+    matchLabels: {{- include "claims.selector" (dict "root" . "name" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "api") | nindent 8 }}
+    spec:
+      {{- include "claims.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      initContainers: {{- include "claims.waitForMigrations" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ .Values.images.api }}
+          ports: [{ name: main, containerPort: 8000 }]
+          env:
+            {{- include "claims.secretEnv" (dict "name" "DB_PASSWORD" "key" "db-password") | nindent 12 }}
+            - name: DATABASE_URL
+              value: postgresql+psycopg://claims:$(DB_PASSWORD)@db:5432/claims
+            - name: OIDC_ISSUER
+              value: {{ .Values.urls.web }}/auth/realms/claims
+            - name: OIDC_JWKS_URL
+              value: http://keycloak:8080/auth/realms/claims/protocol/openid-connect/certs
+          # Ready: requests may come (the database answers). Live: the process still answers;
+          # if it does not, Kubernetes starts it again.
+          readinessProbe: { httpGet: { path: /health/ready, port: main }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health/live, port: main }, timeoutSeconds: 5 }
+          resources: {{- toYaml .Values.resources.api | nindent 12 }}
+          {{- include "claims.containerSecurity" . | nindent 10 }}

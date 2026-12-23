@@ -1,0 +1,30 @@
+{{/*
+A Service is a fixed name for containers that come and go: "http://api:8000" works inside the
+cluster whichever container answers. The names are the same as in compose.yaml, so nginx and
+the settings of the services need no second version.
+*/}}
+{{- $root := . }}
+{{- range list
+    (dict "name" "db" "port" 5432)
+    (dict "name" "api" "port" 8000)
+    (dict "name" "policy-service" "port" 8080)
+    (dict "name" "web" "port" 8080 "nodePort" .Values.nodePorts.web)
+    (dict "name" "keycloak" "port" 8080 "nodePort" .Values.nodePorts.keycloakAdmin)
+    (dict "name" "grafana" "port" 3000 "nodePort" .Values.nodePorts.grafana) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels: {{- include "claims.labels" (dict "root" $root "name" .name) | nindent 4 }}
+spec:
+  type: {{ if .nodePort }}NodePort{{ else }}ClusterIP{{ end }}
+  selector: {{- include "claims.selector" (dict "root" $root "name" .name) | nindent 4 }}
+  ports:
+    - name: main
+      port: {{ .port }}
+      targetPort: main
+      {{- with .nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+{{- end }}

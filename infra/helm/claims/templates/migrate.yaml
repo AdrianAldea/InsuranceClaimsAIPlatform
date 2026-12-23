@@ -1,0 +1,33 @@
+# Applies new migrations once per release, then sets up Grafana's database user. The release
+# number is in the name because a finished Job cannot be changed, only replaced.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate-{{ .Release.Revision }}
+  labels: {{- include "claims.labels" (dict "root" . "name" "migrate") | nindent 4 }}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {{- include "claims.labels" (dict "root" . "name" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "claims.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      initContainers:
+        - name: wait-for-db
+          image: {{ .Values.images.postgres }}
+          command: [sh, -c, "until pg_isready -h db -U claims -t 2; do sleep 1; done"]
+          {{- include "claims.containerSecurity" . | nindent 10 }}
+      containers:
+        - name: migrate
+          image: {{ .Values.images.api }}
+          command:
+            - sh
+            - -c
+            - alembic -c services/api/alembic.ini upgrade head && python -m claims_api.grafana_user
+          env:
+            {{- include "claims.secretEnv" (dict "name" "DB_PASSWORD" "key" "db-password") | nindent 12 }}
+            {{- include "claims.secretEnv" (dict "name" "GRAFANA_DB_PASSWORD" "key" "grafana-db-password") | nindent 12 }}
+            - name: DATABASE_URL
+              value: postgresql+psycopg://claims:$(DB_PASSWORD)@db:5432/claims
+          {{- include "claims.containerSecurity" . | nindent 10 }}

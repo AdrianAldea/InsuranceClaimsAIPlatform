@@ -1,0 +1,9 @@
+The claims platform is in namespace {{ .Release.Namespace }} (release {{ .Release.Revision }}).
+
+  Screen           {{ .Values.urls.web }}
+  Dashboards       {{ .Values.urls.grafana }}
+  Keycloak admin   {{ .Values.urls.keycloakAdmin }}/auth/admin
+
+A generated password, for example Keycloak's admin (the other names: kubectl describe secret):
+
+  kubectl get secret claims-secrets -n {{ .Release.Namespace }} -o go-template='{{ "{{index .data `keycloak-admin-password` | base64decode}}" }}'
