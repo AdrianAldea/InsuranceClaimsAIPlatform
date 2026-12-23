@@ -54,7 +54,8 @@ _WORDS: dict[str, str] = {
     "headlight": r"head ?(?:light|lamp)s?",
     "rear_light": rf"(?:rear|tail) {_SIDE}?(?:light|lamp)s?|tail ?(?:light|lamp)s?",
     "mirror": r"mirrors?",
-    "wheel": r"wheels?|rims?|tyres?|tires?",
+    # Not the steering wheel, and no work that a photo cannot show.
+    "wheel": r"(?<!steering )wheels?(?! (?:alignment|balancing|bearing))|rims?|tyres?|tires?",
     "sill": r"sills?",
     "grille": r"grille?s?",
 }

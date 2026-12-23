@@ -23,7 +23,7 @@ from claims_documents.layout import Box, ReadText, TextRow
 logger = logging.getLogger(__name__)
 
 MAX_PAGES = 20
-PAGE_PICTURE_WIDTH = 1240  # pixels: A4 at 150 dots per inch
+PAGE_PICTURE = (1240, 3508)  # pixels, at most: A4 at 150 dots per inch, and twice its height
 SMALLEST_READABLE = 3.0  # points; the small print of a contract is about 6
 NEARLY_WHITE = 0.92  # 1.0 is white
 
@@ -74,7 +74,10 @@ def page_pictures(content: bytes) -> list[bytes]:
     document = pypdfium2.PdfDocument(content)
     try:
         for page in document:
-            scale = PAGE_PICTURE_WIDTH / page.get_width()
+            # Both sides have a limit: a page can be a centimetre wide and metres long, and
+            # its picture would need more memory than the computer has.
+            width, height = page.get_size()
+            scale = min(PAGE_PICTURE[0] / width, PAGE_PICTURE[1] / height)
             out = io.BytesIO()
             page.render(scale=scale).to_pil().convert("RGB").save(out, "JPEG", quality=80)
             pictures.append(out.getvalue())

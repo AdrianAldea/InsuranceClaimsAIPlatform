@@ -87,7 +87,12 @@ def save_result(conn: Connection, claim_id: str, file: StoredFile, result: ReadR
     )
     if result.lines is not None:
         _replace_estimate(conn, claim_id, file.id, result.lines)
-    conn.execute("DELETE FROM claim_fact WHERE file_id = %s", (file.id,))
+    # A new estimate replaces the facts of the one before it, such as another car.
+    conn.execute(
+        "DELETE FROM claim_fact WHERE file_id IN (SELECT id FROM claim_file WHERE id = %s"
+        " OR (claim_id = %s AND kind = 'repair_estimate' AND kind = %s))",
+        (file.id, claim_id, file.kind),
+    )
     for fact in result.facts:
         conn.execute(
             "INSERT INTO claim_fact (claim_id, file_id, name, value, quote, page, box)"

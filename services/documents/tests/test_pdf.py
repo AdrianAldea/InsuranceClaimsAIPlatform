@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from simple_pdf import make_pdf
 
 from claims_documents import DocumentError
@@ -81,6 +83,13 @@ def test_every_page_gets_a_picture() -> None:
     pictures = page_pictures(make_pdf([["One"], ["Two"]]))
     assert len(pictures) == 2
     assert all(picture.startswith(b"\xff\xd8\xff") for picture in pictures)
+
+
+def test_a_page_of_a_strange_size_gets_a_picture_of_a_normal_size() -> None:
+    strip = make_pdf([["One"]]).replace(b"[0 0 595 842]", b"[0 0 9 14400]")
+    [picture] = page_pictures(strip)
+    with Image.open(io.BytesIO(picture)) as image:
+        assert max(image.size) <= 3508
 
 
 def test_text_that_postgresql_cannot_store_is_dropped() -> None:

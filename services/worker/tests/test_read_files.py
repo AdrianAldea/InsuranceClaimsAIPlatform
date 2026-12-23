@@ -328,6 +328,23 @@ def test_an_unreadable_scan_asks_the_customer_for_another_estimate(
     assert problems(api, claim_id, "documents") == []  # the first one was replaced
 
 
+def test_only_the_newest_estimate_counts(api: TestClient, wordings_loaded: str) -> None:
+    """Ana sends a scan of the wrong estimate, then the right one, and only then submits."""
+    claim_id = draft(api)
+    upload(api, claim_id, "repair_estimate", ESTIMATE_SCAN)
+    upload(api, claim_id, "repair_estimate", ESTIMATE)
+    submit(api, claim_id)
+    other_car = ["Vehicle: CJ 45 MDB", "L1 New engine 9000.00 0.00", "Total 9000.00 0.00 9000.00"]
+    answers = [intake_answer("collision", None), {**COVERED, "answer": "unclear"}]
+    with worker_process(wordings_loaded, answers, tools([other_car])) as work:
+        work()
+    lines = get(api, claim_id, "estimate")
+    assert [line["description"] for line in lines][0] == "Replace rear bumper" and len(lines) == 4
+    facts = {fact["name"]: fact["value"] for fact in get(api, claim_id, "facts")}
+    assert facts["vehicle_registration"] == "B 123 ANA"
+    assert problems(api, claim_id) == []
+
+
 REQUEST = httpx.Request("POST", "http://ollama")
 
 

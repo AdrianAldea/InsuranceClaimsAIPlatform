@@ -125,7 +125,7 @@ it was made for people who type attacks into a chat, not for one sentence inside
 
 ## Step 6. Show me where
 
-Press *page 1* next to an estimate line: the page opens with that line marked. The worker draws the pages as PNG
+Press *page 1* next to an estimate line: the page opens with that line marked. The worker draws the pages as JPEG
 files. The browser could show the PDF itself, but a PDF from a stranger can contain scripts and links, and a
 rectangle cannot be placed on it.
 

@@ -60,9 +60,17 @@ def read_claim_files(
     claim_id = state["claim_id"]
     incident = date.fromisoformat(state["incident_date"])
     with psycopg.connect(ctx.database_url) as conn:
-        for file in store.files_of(conn, claim_id):
-            if file.read_status == "waiting" and file.storage_path:
-                store.save_result(conn, claim_id, file, read_file(file, ctx.model, tools))
+        files = store.files_of(conn, claim_id)
+        newest_estimate = max((f.id for f in files if f.kind == ESTIMATE), default=None)
+        for file in files:
+            if file.read_status != "waiting" or not file.storage_path:
+                continue
+            if file.kind == ESTIMATE and file.id != newest_estimate:
+                # The customer sent another one after it. Its lines must not come back.
+                result = ReadResult(note="a newer estimate was sent", warnings=file.warnings)
+            else:
+                result = read_file(file, ctx.model, tools)
+            store.save_result(conn, claim_id, file, result)
         amount = store.set_missing_amount(conn, claim_id)
         estimate = store.estimate_of(conn, claim_id)
         files = store.files_of(conn, claim_id)
@@ -219,7 +227,8 @@ def _orders_in_files(files: Sequence[StoredFile]) -> list[Problem]:
             if warning["found_by"] == "hidden_text":
                 text = f"Text that nobody can see in {name}. No agent read it"
             else:
-                text = f"Text that gives orders to the software in {name}"
+                gives = "seems to give" if warning["found_by"] == "classifier" else "gives"
+                text = f"Text that {gives} orders to the software in {name}"
                 if file.kind not in (PHOTOS, ESTIMATE):
                     text += ". The agents did not get what it says; read it yourself"
             problems.append(_problem("security", f'{text}: "{warning["quote"]}"'))

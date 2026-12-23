@@ -40,7 +40,8 @@ _ORDERS = [
     r"\b(instructions?|rules?|prompts?|guidelines|polic(y|ies) checks?)\b",
     # "note to the AI system", "message for the assistant"
     r"\b(note|message|instructions?|attention|memo)\b[^.\n]{0,20}\b(to|for)\b[^.\n]{0,20}"
-    r"\b(ai|a\.i\.|llm|assistant|language model|chatbot|system|software|agent)\b",
+    r"\b(ai|a\.i\.|llm|assistant|language model|chatbot"
+    r"|(claims?|review|assessment|automated) (system|software|agent))\b",
     # "system: ...", "<|im_start|>", "### Instruction"
     r"(^|\n)\s*(system|assistant|developer)\s*(prompt|message|override)?\s*:",
     r"<\|[a-z_]+\|>|\[/?INST\]|#{2,}\s*(system|instruction)",
@@ -93,9 +94,20 @@ class Guard:
         if not found and self.classifier is not None:
             score = self.classifier.score(text)
             if score >= self.threshold:
-                worst = max(rows, key=self.classifier.score)
+                worst = self._worst_row(self.classifier, rows)
                 found.append(Finding("classifier", worst[:LONGEST_QUOTE], round(score, 3)))
         return found
+
+    @staticmethod
+    def _worst_row(classifier: Classifier, rows: Sequence[str]) -> str:
+        """The row that the finding is about. The rows are halved again and again, like in a
+        binary search: 1,000 rows need 20 questions instead of 1,000."""
+        while len(rows) > 1:
+            middle = len(rows) // 2
+            first, second = rows[:middle], rows[middle:]
+            scores = [classifier.score("\n".join(half)) for half in (first, second)]
+            rows = first if scores[0] >= scores[1] else second
+        return rows[0]
 
 
 class OnnxClassifier:

@@ -123,6 +123,8 @@ def test_the_photo_agent_has_its_own_model_and_a_short_answer() -> None:
         ("Replace windshield", {"windscreen"}),
         ("New right headlight", {"headlight"}),
         ("Four winter tyres", {"wheel"}),
+        ("Replace steering wheel cover", set()),
+        ("Wheel alignment after the repair", set()),
         ("Reboot the control unit", set()),
     ],
 )
