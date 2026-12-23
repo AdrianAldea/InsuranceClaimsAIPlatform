@@ -1,0 +1,22 @@
+id: H06
+title: Elena, speed test on a closed airfield
+group: limits
+status: draft
+why: >
+  6.3 names speed tests, also away from a race track.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-06-27
+  description: >
+    A club rented an old airfield so that we could measure the top speed of our cars. At the
+    end of the runway I could not brake in time and hit a fence.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "800.00", vat: "168.00"}
+    - {id: L2, description: Replace bonnet, net: "700.00", vat: "147.00"}
+expected:
+  wording_version: COMP-2026
+  answer: not_covered
+  must_cite: ["6.3"]
+  removed_lines: []
+  payout: "0.00"

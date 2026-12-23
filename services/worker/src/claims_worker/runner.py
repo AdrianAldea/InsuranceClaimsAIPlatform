@@ -32,11 +32,9 @@ from langgraph.types import Command
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
-from claims_worker.policy_service import McpPolicyService
 from claims_worker.settings import get_settings
-from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler
-from claims_worker.workflow.context import WorkflowContext
+from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler, trace_metadata
+from claims_worker.workflow.context import WorkflowContext, create_context
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
 
@@ -254,7 +252,7 @@ def run_job(
         "configurable": configurable,
         # Model-call recorders (agent_run, Langfuse). LangGraph hands them to every step.
         "callbacks": [recorder, *tracers],
-        "metadata": {"claim_id": job.claim_id},
+        "metadata": trace_metadata(job.claim_id, job.kind),
     }
     # Every question to the policy service is about this claim's customer and nobody else.
     context = replace(context, policy=context.policy.for_customer(customer_of(conn, job.claim_id)))
@@ -382,15 +380,7 @@ def work_once(
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = get_settings()
-    model = get_chat_model(settings)
-    context = WorkflowContext(
-        model=model,
-        review_model=model if settings.review_agent else None,
-        embeddings=get_embeddings(settings),
-        embedding_model=embedding_model_id(settings),
-        policy=McpPolicyService(settings.policy_service_url),
-        database_url=settings.psycopg_url,
-    )
+    context = create_context(settings)
     # The checkpointer needs its own connection in autocommit mode (LangGraph's rule).
     with (
         psycopg.connect(

@@ -51,4 +51,4 @@ def review_assessment(
         f"Assessment:\n<<<\n{json.dumps(assessment, indent=1)}\n>>>"
     )
     messages = [SystemMessage(prompt.text), HumanMessage(message)]
-    return ask(model, ReviewResult, messages), prompt.version
+    return ask(model, ReviewResult, messages, prompt), prompt.version

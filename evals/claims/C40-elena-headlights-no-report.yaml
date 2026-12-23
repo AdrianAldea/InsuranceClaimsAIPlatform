@@ -1,0 +1,23 @@
+id: C40
+title: Elena, headlights stolen, no police report
+group: missing
+status: draft
+why: >
+  Theft needs a police report (4.4 and 8.3), so the customer is asked for it.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-06-14
+  description: >
+    Somebody stole both headlights from my car last night. I have not been to the police
+    yet.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Two headlights, net: "1200.00", vat: "252.00"}
+    - {id: L2, description: Labour, net: "150.00", vat: "31.50"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  missing: [police_report]
+  must_cite: ["4.4", "8.3"]
+  removed_lines: []
+  payout: null  # nothing is paid until the police report arrives

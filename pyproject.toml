@@ -30,6 +30,13 @@ e2e = [
     "pytest-playwright==0.10.0",
     "playwright==1.66.1",
 ]
+# Only for ml/: training the fraud model and comparing search methods.
+ml = [
+    "scikit-learn==1.10.0",
+    "mlflow==3.19.0",
+    "onnxruntime==1.32.0",
+    "tokenizers==1.0.0",
+]
 
 [tool.ruff]
 line-length = 100
@@ -55,8 +62,11 @@ ignore = [
     "SIM905",  # "a an and".split() is easier to read than a long list of quoted words
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"ml/fraud/invented.py" = ["S311"]  # "random" makes invented claims here, not passwords
+
 [tool.ruff.lint.isort]
-known-first-party = ["claims_api", "claims_worker"]
+known-first-party = ["claims_api", "claims_worker", "ml"]
 
 [tool.mypy]
 strict = true
@@ -67,6 +77,10 @@ explicit_package_bases = true
 [[tool.mypy.overrides]]
 module = ["tests.*", "conftest", "workflow_helpers", "simple_pdf", "make_samples"]
 disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "onnxruntime.*"]  # no type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["services/api/tests", "services/worker/tests"]

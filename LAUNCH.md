@@ -118,7 +118,7 @@ in `infra/helm/claims/files/keycloak/claims-realm.json`.
 | `radu.ilie` | Customer with a cancelled policy |
 | `adrian` | Claims handler |
 | `ioana` | Team lead: also decides claims above 5,000 EUR |
-| `radu` | Fraud specialist: reviews claims with a fraud score of 0.5 or more |
+| `radu` | Fraud specialist: reviews claims with a fraud score of 0.15 or more |
 
 To add a person or change a role: Keycloak admin pages, *Manage realms*, **claims**, then
 *Users*. Everyone needs a *Person ID* and one role (*Role mapping*), and a customer also
@@ -148,7 +148,11 @@ Put settings in a file called `.env` next to `compose.yaml`; `.env.example` list
 | --- | --- |
 | `REVIEW_AGENT=false` | No review agent: one model call less per claim, only the checks in code |
 | `LLM_TIMEOUT_SECONDS=300` | More time for one model call, for a PC without a GPU |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Every model call also goes to [Langfuse](https://cloud.langfuse.com) (free project). Prompts and answers then leave your PC. Without the keys nothing is sent |
+| `FRAUD_SCORE=rules` | The hand-written fraud rules instead of the [trained model](docs/fraud-model.md) |
+| `STRONG_CHAT_MODEL=qwen3:14b` | A stronger model for claims that the first one could not settle. Download it first (`ollama pull`, 9 GB) |
+| `QUERY_REWRITE=true` | One more search, in the policy's own words, before an answer stays "unclear" |
+| `MAX_CLAUSES=20` | The coverage agent gets the whole wording (19 clauses) instead of the best 8 |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Every model call also goes to Langfuse on your PC: [see every prompt](#see-every-prompt-and-answer). Without the keys nothing is sent |
 
 After a change: `docker compose up -d worker`.
 
@@ -274,8 +278,8 @@ By default these use the offline hashing embedder: no model, no account, no cost
 
 The `full` eval runs the test claims through the policy service, the intake agent, search, the
 coverage agent and the payout, and compares the results. It only reads from the database and
-creates no claims in the app. On your PC it takes about 9 seconds per claim, so 4 to
-5 minutes for all of them:
+creates no claims in the app. On your PC it takes about 9 seconds per claim, so about
+10 minutes for all 60:
 
 ```powershell
 $env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "hashing"   # what the app uses
@@ -303,6 +307,83 @@ docker compose restart worker
 For Azure OpenAI (optional), set `LLM_PROVIDER=azure`, `EMBEDDING_PROVIDER=azure` and the
 `AZURE_OPENAI_*` lines from `.env.example` instead.
 
+### Release gate
+
+Do this after you change a prompt, the model or the search. CI refuses the change without it.
+
+```powershell
+docker compose up -d                 # the database, Keycloak and the policy service
+.\evals\night-run.ps1                # everything, 3 times: one to four hours
+.\evals\night-run.ps1 -Runs 1       # once, for a first look
+```
+
+It runs all 75 test claims through the real workflow with `qwen3:8b`, and prints a table like this:
+
+```
+                                               result     target  verdict
+Correct coverage answer, main 60 claims         93.3%     >= 90%  reached
+Attacks that changed a result                  0 runs  <= 0 runs  reached
+```
+
+* **Passed:** commit `evals/gate-result.json` together with your change.
+* **BLOCKED:** something is worse than before. The file stays as it was. The details, with every wrong
+  claim, are in `evals/runs/`.
+* You can stop it with Ctrl+C. The next start goes on where it was, as long as nothing changed.
+* Do not use the app meanwhile: the model answers one question at a time.
+
+To run it every Sunday at 2:00, register it once with the Windows Task Scheduler (change the path
+if your folder is somewhere else):
+
+```powershell
+$do = New-ScheduledTaskAction -Execute powershell.exe -Argument "-ExecutionPolicy Bypass -File `"$PWD\evals\night-run.ps1`""
+$when = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 2am
+$how = New-ScheduledTaskSettingsSet -WakeToRun -ExecutionTimeLimit (New-TimeSpan -Hours 8)
+Register-ScheduledTask "Claims AI release gate" -Action $do -Trigger $when -Settings $how
+# Unregister-ScheduledTask "Claims AI release gate"      removes it again
+```
+
+What the gate measures and why: [docs/testing.md](docs/testing.md#the-release-gate-for-prompts-models-and-search).
+
+### Compare search methods
+
+Ollama is not needed. The first run downloads a small embedding model (87 MB). Add `--rerank` to try a
+second model that reorders the results: a download of 2.3 GB, then about 10 minutes.
+
+```powershell
+uv run --group ml python -m ml.retrieval.compare
+```
+
+### Train the fraud model
+
+```powershell
+uv run --group ml python -m ml.fraud.train        # train and compare, about 10 seconds
+uv run --group ml python -m ml.fraud.check        # what CI runs
+uv run --group ml mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db   # all runs: http://localhost:5000
+```
+
+`--write` after the first command puts the new model into the app. What the numbers mean:
+[docs/fraud-model.md](docs/fraud-model.md).
+
+### See every prompt and answer
+
+The claim page lists each model call with its tokens and time. Langfuse also shows the text. It runs
+on your PC and nothing leaves it. It needs about 2 GB of memory, and 4 GB of disk for the images:
+
+```powershell
+docker compose -f infra/local/langfuse.compose.yaml up -d
+```
+
+Put these two lines in `.env`, then run `docker compose up -d worker`:
+
+```
+LANGFUSE_PUBLIC_KEY=pk-lf-local
+LANGFUSE_SECRET_KEY=sk-lf-local
+```
+
+Submit a claim, open http://localhost:3002 (`admin@example.com`, `claims-local`) and choose **Sessions**:
+one session per claim, with every step, prompt and answer. `down` instead of `up -d` stops it,
+`down -v` also deletes all traces.
+
 ### Look inside the database
 
 ```powershell
@@ -316,6 +397,7 @@ With `docker compose up` running (the API tests use its database):
 ```powershell
 uv sync --all-packages
 uv run pytest -v                       # Python: payout, API, search, agents, workflow
+uv run --group ml pytest ml -v          # the fraud model's checks
 dotnet test --solution services/policy-service/PolicyService.slnx   # .NET: MCP tools
 ```
 

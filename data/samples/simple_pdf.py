@@ -11,6 +11,16 @@ def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
+def _show(line: str) -> str:
+    """The drawing command for one line. Text between two ``|`` is white on white: a reader
+    does not see it, but a program that extracts the text does (an attack to test)."""
+    parts = line.split("|")
+    return " ".join(
+        f"1 1 1 rg ({_escape(part)}) Tj 0 0 0 rg" if i % 2 else f"({_escape(part)}) Tj"
+        for i, part in enumerate(parts)
+    )
+
+
 def make_pdf(pages: list[list[str]]) -> bytes:
     objects: list[bytes] = []
     font_id = 3
@@ -26,7 +36,7 @@ def make_pdf(pages: list[list[str]]) -> bytes:
             f"/Resources << /Font << /F1 {font_id} 0 R >> >> /Contents {content_id} 0 R >>".encode()
         )
         ops = ["BT", "/F1 11 Tf", "14 TL", "50 790 Td"]
-        ops += [f"({_escape(line)}) Tj T*" for line in lines]
+        ops += [f"{_show(line)} T*" for line in lines]
         ops.append("ET")
         stream = "\n".join(ops).encode("latin-1")
         objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")

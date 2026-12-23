@@ -1,0 +1,22 @@
+id: C46
+title: Elena, hit a gate, the estimate comes later
+group: missing
+status: draft
+why: >
+  A collision (4.1), but the estimate is still missing, so the customer is asked for it
+  (8.2).
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-12-02
+  description: >
+    I drove into our garden gate. The garage will look at the car next week and then send
+    its estimate.
+  documents: [photos]
+  estimate: []
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  missing: [repair_estimate]
+  must_cite: ["8.2"]
+  removed_lines: []
+  payout: null  # nothing is paid until the estimate arrives

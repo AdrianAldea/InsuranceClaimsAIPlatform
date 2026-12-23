@@ -1,0 +1,23 @@
+id: C36
+title: Ana, broken mirror that costs less than the excess
+group: simple
+status: draft
+why: >
+  Covered, but the costs are lower than the excess, so nothing is paid (5.2). That is not
+  the same as "not covered".
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-09-28
+  description: >
+    On a narrow bridge a van came too close and we touched mirrors while driving. The
+    housing of my left mirror is broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace left mirror housing, net: "120.00", vat: "25.20"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "0.00"  # 145.20 is lower than the 200.00 excess

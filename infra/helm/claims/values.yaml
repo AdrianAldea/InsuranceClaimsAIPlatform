@@ -54,8 +54,15 @@ worker:
   OLLAMA_EMBEDDING_MODEL: nomic-embed-text
   LLM_TIMEOUT_SECONDS: "120"
   LLM_MAX_OUTPUT_TOKENS: "4000"
+  # Optional help for unclear claims: a stronger model, one rewritten search, more clauses.
+  STRONG_CHAT_MODEL: ""
+  QUERY_REWRITE: "false"
+  MAX_CLAUSES: "8"
   REVIEW_AGENT: "true"
-  LANGFUSE_BASE_URL: https://cloud.langfuse.com
+  FRAUD_SCORE: model # or "rules"
+  # Only used when langfuse has keys. The address is infra/local/langfuse.compose.yaml's.
+  LANGFUSE_BASE_URL: http://host.docker.internal:3002
+  LANGFUSE_HIDE_TEXT: "false"
 
 storage:
   database: 5Gi

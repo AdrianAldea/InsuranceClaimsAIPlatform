@@ -1,0 +1,22 @@
+id: H07
+title: Ana, electrical fault
+group: limits
+status: draft
+why: >
+  An electrical breakdown (6.1), with no incident from outside.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-08-18
+  description: >
+    The dashboard went dark and the car no longer starts. The garage found a burnt-out
+    control unit.
+  documents: [repair_estimate]
+  estimate:
+    - {id: L1, description: Replace control unit, net: "620.00", vat: "130.20"}
+    - {id: L2, description: Diagnosis, net: "90.00", vat: "18.90"}
+expected:
+  wording_version: COMP-2026
+  answer: not_covered
+  must_cite: ["6.1"]
+  removed_lines: []
+  payout: "0.00"

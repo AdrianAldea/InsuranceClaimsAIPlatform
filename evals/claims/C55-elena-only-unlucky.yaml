@@ -1,0 +1,26 @@
+id: C55
+title: Elena, an ordinary collision after three earlier claims
+group: fraud
+status: draft
+why: >
+  The other side of the group: three earlier claims alone are bad luck, not a reason to send
+  someone to the fraud specialist.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-11-05
+  reported_on: 2026-11-07
+  amount_claimed: "726.00"
+  description: >
+    I turned too tightly in a car park and scraped a pillar. The rear right door is
+    scratched and dented.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair and paint rear right door, net: "600.00", vat: "126.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "576.00"  # 726.00 - 150.00 excess
+  refer_to_specialist: false

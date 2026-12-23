@@ -1,0 +1,22 @@
+id: C43
+title: Elena, hail damage from the year before
+group: missing
+status: draft
+why: >
+  The date of the incident decides which term applies (2.1). The description gives another
+  date than the claim, a time before this policy started.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-10-03
+  description: >
+    My car has hail dents on the roof. The hail storm was in August last year, but I only
+    noticed the dents now.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Paintless dent repair roof, net: "900.00", vat: "189.00"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  must_cite: ["2.1"]
+  removed_lines: []
+  payout: null  # nothing is paid until a person decides

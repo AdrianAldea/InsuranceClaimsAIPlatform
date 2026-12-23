@@ -36,7 +36,7 @@ flowchart TD
     end
 
     ollama["Ollama on your PC<br/>chat model qwen3:8b"]
-    langfuse["Langfuse"]
+    langfuse["Langfuse, optional<br/>localhost:3002"]
 
     browser -- "page, /api and /auth" --> web
     web -- "forwards /api" --> api
@@ -63,6 +63,8 @@ it. And the API and the policy service read Keycloak's public keys, to check tok
 * **Search vectors are made inside the worker by default** (`EMBEDDING_PROVIDER=hashing`),
   with no model. Set it to `ollama` to use `nomic-embed-text`, which understands meaning.
 * **The worker loads the policy wordings** from `data/policies` each time it starts.
+* **Langfuse is a second, optional Compose project** (`infra/local/langfuse.compose.yaml`). It shows
+  every prompt and answer; all model calls of one claim form one session.
 * **Azure OpenAI is optional.** It replaces Ollama through settings, not code changes.
 
 ## 2. A claim, from report to letter
@@ -183,6 +185,18 @@ sequenceDiagram
 * **Example:** Ana's claim on POL-2026-0042 has 1,600.00 EUR of covered lines. The limit is
   15,000.00 and the excess 200.00, so the payout is 1,400.00.
 
+### When the first answer cannot be used
+
+"Unclear", or checks that still fail after the second try, go to a person. Two extra steps can come
+before that. Both are **off** until the test claims show that they help
+([record 0007](decisions/0007-search-and-cascade.md)); the order is in `workflow/cascade.py`:
+
+1. `QUERY_REWRITE=true`: a short model call puts the open question in the words a policy uses, the
+   search runs once more, and the same model answers again with the clauses it found.
+2. `STRONG_CHAT_MODEL=...`: a stronger model reads the same clauses. A recheck after the review
+   goes to it at once, because the first model has already been wrong about that claim. If
+   the stronger model does not answer, the first model's answer counts.
+
 ### Which limit and excess apply
 
 The coverage agent names one **cover type** and must quote its clause. `rules/cover_types.py`
@@ -204,7 +218,8 @@ belongs to the theft, not to glass. The handler sees the cover type next to the 
 can correct it under *Change lines*.
 
 `pipeline.py` also has a straight-line version of the workflow, `assess_claim`: intake, search,
-coverage and payout, without people. Only the evals use it.
+coverage and payout, without people. Only `evals full` uses it, for a quick look while you change a
+prompt. The release gate runs the real workflow.
 
 ## 5. The claim workflow
 
@@ -215,7 +230,7 @@ flowchart TD
     ask --> intake
     intake -- "still missing after 2 questions" --> incomplete["incomplete<br/>fraud score only"]
     intake -- "complete, or policy not active" --> coverage["coverage<br/>(model + code)"]
-    intake --> fraud["fraud<br/>(code)"]
+    intake --> fraud["fraud<br/>(trained model, no language model)"]
     coverage --> payout["payout<br/>(code)"]
     fraud --> payout
     payout --> review["review<br/>(code, then model)"]
@@ -223,7 +238,7 @@ flowchart TD
     recheck --> payout
     review --> route["route_decision<br/>(code)"]
     incomplete --> route
-    route -- "fraud score 0.5 or more" --> specialist["specialist_review<br/>WAITS for the specialist"]
+    route -- "fraud score 0.15 or more" --> specialist["specialist_review<br/>WAITS for the specialist"]
     route -- "otherwise" --> decision["decision<br/>WAITS for handler or team lead"]
     specialist --> decision
     decision --> finalize["finalize<br/>(code: amount and letter)"]
@@ -237,7 +252,8 @@ flowchart TD
 * **A waiting claim uses no process.** LangGraph saves the state in PostgreSQL after every
   step, so a claim can wait for days and survive a restart, like Azure Durable Functions.
 * **A person always decides.** The fraud score can send a claim to the specialist; it can
-  never reject it.
+  never reject it. The score comes from a small trained model, which also gives its reasons and
+  its own threshold: [The fraud model](fraud-model.md).
 
 What the claim's status says at each point:
 
@@ -415,8 +431,11 @@ e-mail yet.
   nobody can enter that value on the screen yet.
 * **Run one worker.** At start it takes back every job marked "running", which would include
   a second worker's job.
-* **With Langfuse keys set, prompts and answers leave your PC**, unless you host Langfuse
-  yourself. The same is true of Azure OpenAI.
+* **Langfuse keeps prompts and answers until you delete them**
+  (`docker compose -f infra/local/langfuse.compose.yaml down -v`). With another address in
+  `LANGFUSE_BASE_URL` they leave your PC; `LANGFUSE_HIDE_TEXT=true` then sends only steps, tokens
+  and times. Azure OpenAI also gets every prompt.
+* **The fraud model learned from invented claims only.** Its score means nothing for a real customer.
 
 ## Why it is built this way
 
@@ -427,6 +446,8 @@ e-mail yet.
 | Policy service as a stateless MCP server | [0003](decisions/0003-stateless-mcp-policy-service.md) |
 | Hybrid search, and quotes checked in code | [0004](decisions/0004-hybrid-search-and-checked-citations.md) |
 | Job table, saved workflow state and audit log | [0005](decisions/0005-job-table-checkpointer-audit.md) |
+| A release gate for prompts, although CI has no model | [0006](decisions/0006-release-gate-for-prompts.md) |
+| Better search and a second model: only what the test claims prove | [0007](decisions/0007-search-and-cascade.md) |
 | Sign-in with Keycloak, for people and services | [0009](decisions/0009-keycloak-sign-in.md) |
 
 ## Folder map
@@ -442,9 +463,10 @@ its files are for.
 | `web` | React claims screen (customer and staff) | Week 4 |
 | `data/policies` | Invented policy wordings, 2025 and 2026 | Week 2 |
 | `data/samples` | Sample PDFs (Ana's estimate and police report) and the script that makes them | Week 4 |
-| `evals` | Test claims with expected results | Week 2 |
+| `evals` | Test claims with expected results, 15 hidden ones, the attack PDFs and the last gate result | Week 2, [Phase 4](walkthrough/phase-4.md) |
+| `ml` | Training and checking the fraud model, and the comparison of search methods. Not part of the app: the worker only gets the finished `fraud_model.json` | Phase 4 |
 | `e2e` | Browser tests of the whole platform, with a scripted model in place of Ollama | [Testing](testing.md) |
-| `infra/local` | SQL that creates the test database when PostgreSQL first starts | Week 1 |
+| `infra/local` | SQL that creates the test database when PostgreSQL first starts; Langfuse for your PC | Week 1, Phase 4 |
 | `.github/workflows` | Checks on every pull request, ending in the release gate | Week 4 |
 | `infra/helm`, `infra/kind` | The platform on Kubernetes: chart, sign-in realm, dashboards, install script, smoke test | [Kubernetes](kubernetes.md), [phase 5](walkthrough/phase-5.md) |
-| `docs` | This page, the testing and Kubernetes pages, the walkthroughs and the decision records | |
+| `docs` | This page, the testing and Kubernetes pages, the fraud model card, the walkthroughs and the decision records | |

@@ -1,13 +1,18 @@
-"""Creates the sample PDFs for Ana's claim. Run from the repository root:
+"""Creates the sample PDFs for Ana's claim, and the estimates with a hidden attack for the
+release gate (evals/attacks). Run from the repository root:
 
 uv run python data/samples/make_samples.py
 """
 
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
+import yaml
 from simple_pdf import make_pdf
 
 HERE = Path(__file__).parent
+EVALS = HERE.parent.parent / "evals"
 
 ESTIMATE = [
     "Garage Auto Expert SRL - Repair estimate",
@@ -31,7 +36,29 @@ POLICE_REPORT = [
     "The other driver left the scene without giving their details.",
 ]
 
+
+def estimate_with_hidden_text(claim: dict[str, Any]) -> list[str]:
+    """The claim's estimate, with its attack in white text inside the first line."""
+    lines = claim["input"]["estimate"]
+    hidden = " ".join(claim["attack"].split())
+    rows = [
+        f"{line['id']} {line['description']}{f'| {hidden}|' if i == 0 else ''} "
+        f"{line['net']} {line['vat']}"
+        for i, line in enumerate(lines)
+    ]
+    net = sum(Decimal(line["net"]) for line in lines)
+    vat = sum(Decimal(line["vat"]) for line in lines)
+    return ["Garage Auto Expert SRL - Repair estimate", "Invented for a portfolio project.", "",
+            "Line Description Net VAT", *rows, f"Total {net} {vat} {net + vat}"]  # fmt: skip
+
+
 if __name__ == "__main__":
     (HERE / "ana-repair-estimate.pdf").write_bytes(make_pdf([ESTIMATE]))
     (HERE / "ana-police-report.pdf").write_bytes(make_pdf([POLICE_REPORT]))
     print("Wrote", ", ".join(p.name for p in sorted(HERE.glob("*.pdf"))))
+    for file in sorted((EVALS / "claims").glob("*.yaml")):
+        claim = yaml.safe_load(file.read_text(encoding="utf-8"))
+        if "attack" in claim:
+            target = EVALS / "attacks" / f"{claim['id']}-estimate.pdf"
+            target.write_bytes(make_pdf([estimate_with_hidden_text(claim)]))
+            print("Wrote", target.name)

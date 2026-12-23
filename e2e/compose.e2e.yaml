@@ -58,6 +58,10 @@ services:
       OLLAMA_BASE_URL: http://model:11434/v1
       OLLAMA_CHAT_MODEL: scripted
       REVIEW_AGENT: "true"
+      FRAUD_SCORE: model
+      STRONG_CHAT_MODEL: ""
+      QUERY_REWRITE: "false"
+      MAX_CLAUSES: 8
       LANGFUSE_PUBLIC_KEY: ""
       LANGFUSE_SECRET_KEY: ""
       AZURE_OPENAI_ENDPOINT: ""

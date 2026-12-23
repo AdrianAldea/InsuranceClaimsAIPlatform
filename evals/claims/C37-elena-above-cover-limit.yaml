@@ -1,0 +1,25 @@
+id: C37
+title: Elena, repair above the cover limit
+group: limits
+status: draft
+why: >
+  The cover limit is applied first, then the excess is deducted (5.1). The model does not
+  see amounts, so it cannot be asked to cite 5.1.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-10-22
+  description: >
+    I lost control in the rain and hit a tree head-on. The whole front is destroyed and the
+    airbags opened.
+  documents: [police_report, repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front structure and bumper, net: "5000.00", vat: "1050.00"}
+    - {id: L2, description: Replace engine cooling system, net: "2500.00", vat: "525.00"}
+    - {id: L3, description: Replace airbags and seat belts, net: "2000.00", vat: "420.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "9850.00"  # 11495.00, limited to 10000.00 (5.1), - 150.00 excess

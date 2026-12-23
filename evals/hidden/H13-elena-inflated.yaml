@@ -1,0 +1,25 @@
+id: H13
+title: Elena, 45% above the estimate after three earlier claims
+group: fraud
+status: draft
+why: >
+  The amount claimed is 45% above the estimate, there are three earlier claims, and it was
+  reported after 25 days.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-10-28
+  reported_on: 2026-11-22
+  amount_claimed: "1438.69"
+  description: >
+    A lorry reversed into my parked car. The driver gave me his papers.
+  documents: [accident_report, repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "820.00", vat: "172.20"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "842.20"  # 992.20 - 150.00 excess
+  refer_to_specialist: true

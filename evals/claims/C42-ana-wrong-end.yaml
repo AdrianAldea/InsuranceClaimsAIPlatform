@@ -1,0 +1,23 @@
+id: C42
+title: Ana, hit from behind, but the estimate is for the front
+group: missing
+status: draft
+why: >
+  The description and the estimate contradict each other. A collision is covered (4.1), but
+  nobody can say which damage it caused, so a person asks. Any clause may be cited.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-06-25
+  description: >
+    At a red light another car drove into the back of mine. The rear bumper is broken. The
+    front is fine.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "700.00", vat: "147.00"}
+    - {id: L2, description: Replace left headlight, net: "400.00", vat: "84.00"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  must_cite: []
+  removed_lines: []
+  payout: null  # nothing is paid until a person decides

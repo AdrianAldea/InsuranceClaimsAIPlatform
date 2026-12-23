@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import date, timedelta
 
 from platform_client import PASSWORD
 from playwright.sync_api import Page, expect
 from stack import Stack
 
 SignIn = Callable[[str], Page]  # the sign_in fixture in conftest.py
+
+# A claim is reported on the day the test runs. With a fixed incident date it would be reported
+# later every day, and the fraud score would send a large one to the specialist one day. Ana's
+# policy ends on 28 February 2027 (seed.json).
+THREE_DAYS_AGO = min(date.today() - timedelta(days=3), date(2027, 2, 28)).isoformat()  # noqa: DTZ011
 
 
 def sign_in_on_keycloak(page: Page, username: str, password: str = PASSWORD) -> None:
@@ -58,7 +64,7 @@ def report_collision(
     return stack.report_claim(
         "ana",
         policy_number="POL-2026-0042",
-        incident_date="2026-11-14",
+        incident_date=THREE_DAYS_AGO,
         description=description,
         amount_claimed=amount,
         estimate=[{"line_id": "L1", "description": "Front end", "net": amount}],
