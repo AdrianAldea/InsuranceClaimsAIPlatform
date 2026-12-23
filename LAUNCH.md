@@ -226,7 +226,8 @@ By default these use the offline hashing embedder: no model, no account, no cost
 
 The `full` eval runs the test claims through the policy service, the intake agent, search, the
 coverage agent and the payout, and compares the results. It only reads from the database and
-creates no claims in the app. On your PC it takes about 6 minutes:
+creates no claims in the app. On your PC it takes about 9 seconds per claim, so 4 to
+5 minutes for all of them:
 
 ```powershell
 $env:LLM_PROVIDER = "ollama"; $env:EMBEDDING_PROVIDER = "hashing"   # what the app uses
