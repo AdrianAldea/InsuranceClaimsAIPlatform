@@ -136,7 +136,8 @@ def test_a_change_above_5000_goes_back_to_a_team_lead(wordings_loaded: str) -> N
     keep_all = {"action": "change", "removed_line_ids": [], "user": "adrian", "role": "handler"}
     pause = run.go(Command(resume=keep_all))
     assert pause == {"type": "approval", "role": "team_lead"}  # not approved by the handler
-    assert "5245.00" in run.state["review"]["problems"][-1]["text"]
+    note = run.state["review"]["problems"][-1]["text"]
+    assert "5245.00" in note and "cover type" not in note
     lead = {**keep_all, "user": "ioana", "role": "team_lead"}
     assert run.go(Command(resume=lead)) is None
     outcome = run.state["outcome"]

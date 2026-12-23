@@ -176,3 +176,14 @@ def test_a_person_can_correct_the_cover_type(api: TestClient, wordings_loaded: s
     history = api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()
     decided = next(row for row in history if row["action"] == "decision_change")
     assert decided["detail"]["cover_type"] == "glass_replacement"
+
+
+def test_the_team_lead_is_told_about_a_corrected_cover_type(wordings_loaded: str) -> None:
+    """2,800.00 EUR for stolen parts; as a collision it is above what a handler may pay."""
+    run = Run([intake_answer("theft", None), THEFT], wordings_loaded)
+    big = lines([{"id": "L1", "description": "Front end", "net": "5000.00", "vat": "1050.00"}])
+    run.go(claim(amount_claimed="6050.00", estimate=big))
+    change = {"action": "change", "cover_type": "collision", "user": "adrian", "role": "handler"}
+    assert run.go(Command(resume=change)) == {"type": "approval", "role": "team_lead"}
+    note = run.state["review"]["problems"][-1]["text"]
+    assert "5850.00 EUR" in note and note.endswith("changed the cover type to collision.")

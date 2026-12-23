@@ -384,6 +384,9 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
             f"{choice.get('user', 'The handler')} chose to pay {result.amount} EUR, above "
             f"{TEAM_LEAD_ABOVE} EUR: a team lead decides."
         )
+        if cover_type != cover.get("cover_type"):
+            # The proposal on the screen is still the agents' one, so say what was corrected.
+            note += f" The handler changed the cover type to {cover_type}."
         problems = [*state.get("review", {}).get("problems", [])]
         return {
             "decided_by_role": "team_lead",

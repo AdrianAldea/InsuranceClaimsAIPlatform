@@ -215,7 +215,7 @@ def test_an_invented_quote_never_becomes_a_payout(stack: Stack, sign_in: SignIn)
     claim_id = report_collision(stack, "900.00", "I hit a deer near the forest.")
     adrian = sign_in("Adrian")
     open_claim(adrian, claim_id)
-    expect(adrian.get_by_text("quote check failed")).to_be_visible()
+    expect(adrian.get_by_text("did not pass the checks")).to_be_visible()
     expect(adrian.get_by_text("No amount proposed")).to_be_visible()
     expect(adrian.get_by_label("Approve as proposed")).to_have_count(0)
     assert stack.actions(claim_id).count("coverage_recheck") == 1  # one more try, not a loop
