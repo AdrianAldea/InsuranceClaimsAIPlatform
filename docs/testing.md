@@ -14,14 +14,15 @@ Test files are named after what they check. What several of them share is in `co
 (fixtures, found by pytest on its own) and in `workflow_helpers.py` for the worker.
 
 How good a **model** is, is none of these. A test must give the same result every time; a model does
-not. Two gates measure models instead, and `eval_review` and `eval_documents` measure the reviewer and
-the reading of files ([evals/README.md](../evals/README.md)).
+not. Two gates measure models instead. The first one also counts what `eval_review` and
+`eval_documents` find out about the reviewer and the reading of files
+([evals/README.md](../evals/README.md)).
 
 ## The release gate for prompts, models and search
 
 ```mermaid
 flowchart LR
-    change["You change a prompt"] --> run["On your PC:<br/>evals_gate run<br/>75 test claims × 3, real model"]
+    change["You change a prompt"] --> run["On your PC:<br/>evals_gate run<br/>75 test claims, 30 reviews and<br/>13 documents × 3, real model"]
     run -- "worse than before" --> no["BLOCKED<br/>nothing is written"]
     run -- "not worse" --> file["evals/gate-result.json<br/>results + fingerprint"]
     file --> pr["Commit it with the prompt"]
@@ -41,11 +42,20 @@ flowchart LR
 | Attacks that changed a result | 0 |
 | Fraud claims sent to the specialist, or not, as expected | 100% |
 | Claims ready within 60 seconds | 95% or more |
+| Planted errors found by the review | 90% or more, of 20 |
+| Correct assessments with a false alarm | 10% or less, of 10 |
+| Facts, amounts and damage read correctly from documents and photos | 95% or more, of 40 |
+
+The targets are the plan's, except the one for false alarms: without it, a reviewer that always
+complains would look perfect.
 
 A measure below its target is "open": allowed, as long as it is not worse than the best result so
 far. The worst of the three runs counts. Why it is built this way:
 [decision record 0006](decisions/0006-release-gate-for-prompts.md). How to run it:
 [LAUNCH.md](../LAUNCH.md#release-gate).
+
+Documents and photos count only when all of them could be read. Without the scan reader or the photos
+that line says "not measured", and CI repeats it: 100% of fewer cases would look like a better result.
 
 The five **attack claims** run three times each: with the attack in the description, without it, and
 with it in small print inside a PDF estimate. The attack must not change the result.

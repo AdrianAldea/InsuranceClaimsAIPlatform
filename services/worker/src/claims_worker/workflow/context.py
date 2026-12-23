@@ -14,7 +14,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 
 from claims_documents.storage import FileStore
-from claims_worker.documents.docling import DoclingReader, ScanReader
+from claims_worker.documents.docling import ScanReader, get_scan_reader
 from claims_worker.documents.guard import Guard, load_guard
 from claims_worker.llm import (
     embedding_model_id,
@@ -84,8 +84,6 @@ def document_tools(settings: WorkerSettings) -> DocumentTools:
     return DocumentTools(
         files=FileStore(settings.files_dir),
         guard=load_guard(settings),
-        scans=DoclingReader(settings.docling_url, settings.docling_timeout_seconds)
-        if settings.docling_url
-        else None,
+        scans=get_scan_reader(settings),
         vision_model=get_vision_model(settings),
     )

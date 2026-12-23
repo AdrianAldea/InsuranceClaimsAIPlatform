@@ -3,12 +3,17 @@
 Runs the release gate without anybody at the PC: all test claims, three times, with the model.
 
 .DESCRIPTION
-About 85 claims a pass, 20 to 60 seconds each, so three passes take one to four hours: a job for the
-night. Everything is written to evals/runs/ (not in git). A run that stops half-way goes on where
-it was when you start the script again.
+First the two short evals: 13 documents and photos to read, 30 assessments to review. Then about 85
+claims a pass, 10 to 60 seconds each, so three passes take one to four hours: a job for the night.
+Everything is written to evals/runs/ (not in git). A run that stops half-way goes on where it was
+when you start the script again.
 
 Needs Ollama and the app's containers ("docker compose up -d"). Do not use the app during the run:
 the model answers one question at a time.
+
+The documents are measured only when nothing is missing: the photos (data/samples/get_photos.py)
+and the image of the scan reader, about 5 GB ("docker compose --profile scans pull docling").
+Without them the script says "NOT MEASURED, documents" and does the rest.
 
 .EXAMPLE
 .\evals\night-run.ps1            # now
@@ -31,7 +36,33 @@ foreach ($service in @{ Name = "Ollama"; Url = "http://localhost:11434/api/versi
     }
 }
 
-uv run python -m claims_worker.evals_gate run --runs $Runs 2>&1 | Tee-Object $log
-$result = $LASTEXITCODE
+# The app's scan reader cannot be reached from the PC, on purpose (see compose.yaml), so the gate
+# starts one of its own for the sample scans. It never downloads the image.
+$reader = "claims-gate-docling"
+$started = $false
+if (-not $env:DOCLING_URL) {
+    $image = (docker compose --profile scans config --format json | ConvertFrom-Json).services.docling.image
+    if ($image -and (docker image ls -q $image)) {
+        docker run -d --rm --name $reader -p 127.0.0.1:5001:5001 -e HF_HUB_OFFLINE=1 $image | Out-Null
+        $started = $LASTEXITCODE -eq 0
+    }
+}
+try {
+    if ($started) {
+        $env:DOCLING_URL = "http://localhost:5001"
+        foreach ($attempt in 1..60) {  # it needs up to a minute to start
+            try { Invoke-WebRequest "$env:DOCLING_URL/health" -UseBasicParsing -TimeoutSec 5 | Out-Null; break }
+            catch { Start-Sleep 3 }
+        }
+    }
+    uv run python -m claims_worker.evals_gate run --runs $Runs 2>&1 | Tee-Object $log
+    $result = $LASTEXITCODE
+}
+finally {  # also after Ctrl+C
+    if ($started) {
+        docker stop $reader | Out-Null
+        Remove-Item Env:DOCLING_URL  # a second start in this window needs a new reader
+    }
+}
 if ($result -eq 0) { "Passed. Commit evals/gate-result.json." } else { "Not passed. See $log." }
 exit $result

@@ -3,8 +3,11 @@ what code can find, and the counting is right."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+from openai import APIConnectionError
 from workflow_helpers import review_answer
 
 from claims_worker import eval_documents, eval_review
@@ -56,6 +59,13 @@ def test_the_document_eval_counts_points() -> None:
     assert set(result.skipped) == {"S02", "F01", "F02", "F03", "F04", "F05"}
 
 
+def test_a_model_that_is_not_there_is_not_a_wrong_answer() -> None:
+    request: Any = SimpleNamespace(headers={})
+    gone = ScriptedChatModel(answers=[APIConnectionError(request=request)])
+    with pytest.raises(ConnectionError, match="no model server"):
+        eval_documents.run_document_eval(gone, None, None, Guard(), only=["D01"])
+
+
 def test_the_guard_cases() -> None:
-    result = eval_documents.run_document_eval(None, None, None, Guard(), only=["D06", "D08", "S01"])
+    result = eval_documents.run_document_eval(None, None, None, Guard(), only=["G01", "G03", "S01"])
     assert (result.correct, result.total) == (4, 4)
