@@ -23,7 +23,7 @@ a { color: var(--accent); }
 .brand { font-weight: 700; text-decoration: none; color: var(--ink); }
 .who { color: var(--muted); }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; margin: 1rem 0; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; margin: 1rem 0; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: #fff; }
 th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -56,6 +56,7 @@ mark { background: #ffe58a; }
 label { display: block; margin: 0.6rem 0; }
 label.inline { display: inline-block; margin: 0.2rem 1rem 0.2rem 0; }
 input:not([type]), input[type="date"], select, textarea { display: block; width: 100%; box-sizing: border-box; padding: 0.45rem; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+input[type="file"] { display: block; margin-top: 0.2rem; }
 td input { width: 100%; }
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0.8rem 0; }
 button, .button { font: inherit; padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
@@ -76,3 +77,18 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 ul.plain li { padding: 0.25rem 0; }
 .upload { margin: 0.5rem 0 1rem; }
 tfoot th { border-top: 1px solid var(--line, #d0d5dd); }
+
+.photos { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; }
+.photos li { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; align-items: start; }
+.photos p { margin: 0.2rem 0; }
+button.thumb { padding: 0; border: 1px solid var(--line); background: var(--bg); color: var(--muted); min-height: 120px; overflow: hidden; }
+button.thumb img { display: block; width: 100%; }
+@media (max-width: 600px) { .photos li { grid-template-columns: 1fr; } }
+
+/* A page of a document over the claim, with the place where something was read. */
+.viewer { position: fixed; inset: 0; background: rgb(29 36 51 / 60%); display: grid; place-items: center; padding: 1rem; z-index: 10; }
+.viewer-box { background: #fff; border-radius: 8px; padding: 1rem; width: min(900px, 100%); max-height: calc(100vh - 2rem); box-sizing: border-box; overflow: auto; }
+.viewer-box .row { position: sticky; top: -1rem; background: #fff; padding: 0.4rem 0; z-index: 1; }
+.page { position: relative; }
+.page img { display: block; width: 100%; border: 1px solid var(--line); box-sizing: border-box; }
+.page .mark { position: absolute; background: rgb(255 229 138 / 45%); border: 2px solid var(--warn); border-radius: 3px; mix-blend-mode: multiply; }

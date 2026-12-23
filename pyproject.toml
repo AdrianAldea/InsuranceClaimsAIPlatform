@@ -14,7 +14,7 @@ dependencies = []
 package = false
 
 [tool.uv.workspace]
-members = ["services/api", "services/worker"]
+members = ["services/api", "services/documents", "services/worker"]
 
 [dependency-groups]
 # Tools used by every project: tests, linting and type checking.
@@ -23,6 +23,7 @@ dev = [
     "httpx2==2.18.1",
     "ruff==0.17.8",
     "mypy==2.5.0",
+    "pypdf==7.4.2",  # makes password-protected PDFs for the tests
     "types-pyyaml==6.0.12.20261220",
 ]
 # Only for the end-to-end tests in e2e/: uv run --group e2e pytest e2e
@@ -66,24 +67,24 @@ ignore = [
 "ml/fraud/invented.py" = ["S311"]  # "random" makes invented claims here, not passwords
 
 [tool.ruff.lint.isort]
-known-first-party = ["claims_api", "claims_worker", "ml"]
+known-first-party = ["claims_api", "claims_documents", "claims_worker", "ml"]
 
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["services/api/src", "services/worker/src", "services/worker/tests", "data/samples", "e2e"]
+mypy_path = ["services/api/src", "services/documents/src", "services/worker/src", "services/worker/tests", "data/samples", "e2e"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["tests.*", "conftest", "workflow_helpers", "simple_pdf", "make_samples"]
+module = ["tests.*", "conftest", "workflow_helpers", "simple_pdf", "make_samples", "scans"]
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "onnxruntime.*"]  # no type information
+module = ["pypdfium2.*", "sklearn.*", "onnxruntime.*"]  # no type information
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["services/api/tests", "services/worker/tests"]
+testpaths = ["services/api/tests", "services/documents/tests", "services/worker/tests"]
 addopts = "--import-mode=importlib"
 # Lets worker tests import their shared helpers (workflow_helpers.py).
 pythonpath = ["services/worker/tests", "data/samples", "e2e"]

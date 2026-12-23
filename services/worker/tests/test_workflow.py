@@ -30,9 +30,9 @@ def test_ana_reaches_a_handler_and_is_approved(wordings_loaded: str) -> None:
     outcome = run.state["outcome"]
     assert outcome["status"] == "approved" and outcome["amount"] == "1400.00"
     assert "We will pay 1400.00 EUR" in outcome["letter"] and "L4" in outcome["letter"]
-    assert run.steps[0] == "intake"
-    assert set(run.steps[1:3]) == {"coverage", "fraud"}  # ran side by side, in any order
-    assert run.steps[3:] == ["payout", "review", "route_decision", "decision", "finalize"]
+    assert run.steps[:2] == ["read_files", "intake"]
+    assert set(run.steps[2:4]) == {"coverage", "fraud"}  # ran side by side, in any order
+    assert run.steps[4:] == ["payout", "review", "route_decision", "decision", "finalize"]
 
 
 def test_missing_police_report_asks_the_customer_once(wordings_loaded: str) -> None:

@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import psycopg
@@ -32,9 +32,12 @@ from langgraph.types import Command
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from claims_worker.audit import audit
+from claims_worker.documents.store import estimate_of
+from claims_worker.prices import Price, price_of, unknown_price
 from claims_worker.settings import get_settings
 from claims_worker.tracing import ModelCall, ModelCallRecorder, langfuse_handler, trace_metadata
-from claims_worker.workflow.context import WorkflowContext, create_context
+from claims_worker.workflow.context import WorkflowContext, create_context, document_tools
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
 
@@ -106,11 +109,6 @@ def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
     ).fetchone()
     if claim is None:
         raise LookupError(f"claim {claim_id} not found")
-    lines = conn.execute(
-        "SELECT line_id, description, net, vat, betterment FROM estimate_line "
-        "WHERE claim_id = %s ORDER BY id",
-        (claim_id,),
-    ).fetchall()
     return {
         "claim_id": claim_id,
         "reference": f"CLM-{claim[0]}",
@@ -120,28 +118,8 @@ def initial_state(conn: psycopg.Connection[Any], claim_id: str) -> ClaimState:
         "amount_claimed": str(claim[4]),
         "documents": list(claim[5]),
         "reported_on": claim[6].isoformat(),
-        "estimate": [
-            {
-                "id": line[0],
-                "description": line[1],
-                "net": str(line[2]),
-                "vat": str(line[3]),
-                "betterment": str(line[4]),
-            }
-            for line in lines
-        ],
+        "estimate": estimate_of(conn, claim_id),
     }
-
-
-def audit(
-    conn: psycopg.Connection[Any], claim_id: str, action: str, detail: dict[str, Any]
-) -> None:
-    """One row in the permanent log. ``detail`` holds IDs, versions and fixed codes only: the
-    database refuses any other key (migration 0007), because rows can never be deleted."""
-    conn.execute(
-        "INSERT INTO audit_event (claim_id, actor, action, detail) VALUES (%s, 'worker', %s, %s)",
-        (claim_id, action, Jsonb(detail)),
-    )
 
 
 def step_detail(step: str, update: dict[str, Any]) -> dict[str, Any]:
@@ -207,12 +185,17 @@ def save_recommendation(conn: psycopg.Connection[Any], claim_id: str, state: Cla
     return version
 
 
-def save_model_calls(conn: psycopg.Connection[Any], claim_id: str, calls: list[ModelCall]) -> None:
+def save_model_calls(
+    conn: psycopg.Connection[Any],
+    claim_id: str,
+    calls: list[ModelCall],
+    price: Price = unknown_price,
+) -> None:
     """One agent_run row per model call (see tracing.py)."""
     for call in calls:
         conn.execute(
             "INSERT INTO agent_run (claim_id, step, model, input_tokens, output_tokens,"
-            " duration_ms, ok, error) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            " duration_ms, ok, error, cost_usd) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 claim_id,
                 call.step,
@@ -222,6 +205,7 @@ def save_model_calls(conn: psycopg.Connection[Any], claim_id: str, calls: list[M
                 call.duration_ms,
                 call.ok,
                 call.error,
+                price(call),
             ),
         )
 
@@ -233,6 +217,7 @@ def run_job(
     conn: psycopg.Connection[Any],
     recorder: ModelCallRecorder,
     tracers: Sequence[BaseCallbackHandler] = (),
+    price: Price = unknown_price,
 ) -> str:
     """Run the graph for one job until it pauses or ends, then record the result.
 
@@ -283,7 +268,7 @@ def run_job(
                 audit(conn, job.claim_id, step, step_detail(step, update or {}))
                 # Its model calls too: a stopped worker never reaches the end of the job, and
                 # a finished step does not run again, so its calls would be lost.
-                save_model_calls(conn, job.claim_id, recorder.take())
+                save_model_calls(conn, job.claim_id, recorder.take(), price)
                 conn.commit()
         snapshot = graph.get_state({"configurable": configurable})
     return record_result(conn, job.claim_id, snapshot)
@@ -348,6 +333,7 @@ def work_once(
     context: WorkflowContext,
     conn: psycopg.Connection[Any],
     tracers: Sequence[BaseCallbackHandler] = (),
+    price: Price = unknown_price,
 ) -> bool:
     """Run one job if there is one. Returns False when the queue was empty."""
     job = take_job(conn)
@@ -356,14 +342,15 @@ def work_once(
     log.info("job %s: %s claim %s", job.id, job.kind, job.claim_id)
     recorder = ModelCallRecorder()
     try:
-        status = run_job(job, graph, context, conn, recorder, tracers)
+        status = run_job(job, graph, context, conn, recorder, tracers, price)
         log.info("job %s: claim %s is %s", job.id, job.claim_id, status)
-        save_model_calls(conn, job.claim_id, recorder.take())
+        save_model_calls(conn, job.claim_id, recorder.take(), price)
         finish_job(conn, job, None)
     except Exception as error:
         conn.rollback()
         log.exception("job %s failed", job.id)
-        save_model_calls(conn, job.claim_id, recorder.take())  # the failed step's calls
+        # The failed step's calls
+        save_model_calls(conn, job.claim_id, recorder.take(), price)
         finish_job(conn, job, error)
     return True
 
@@ -371,7 +358,7 @@ def work_once(
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = get_settings()
-    context = create_context(settings)
+    context = replace(create_context(settings), documents=document_tools(settings))
     # The checkpointer needs its own connection in autocommit mode (LangGraph's rule).
     with (
         psycopg.connect(
@@ -385,9 +372,10 @@ def main() -> None:
         graph = build_graph(saver)
         tracer = langfuse_handler(settings)
         tracers = [tracer] if tracer else []
+        price = price_of(settings)
         log.info("worker started, model %s", settings.llm_provider)
         while True:
-            if not work_once(graph, context, conn, tracers):
+            if not work_once(graph, context, conn, tracers, price):
                 time.sleep(1)
 
 

@@ -6,11 +6,14 @@ of ``os.environ`` lookups spread through the code.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import PositiveFloat, PositiveInt
+from pydantic import Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+NonNegativeDecimal = Annotated[Decimal, Field(ge=0)]
 
 
 class WorkerSettings(BaseSettings):
@@ -50,10 +53,44 @@ class WorkerSettings(BaseSettings):
     max_clauses: PositiveInt = 8
 
     # The review agent (a model call after the code checks). Off: code checks only.
+    # Its answer is short. When the model does not stop by itself, the claim waits less long.
     review_agent: bool = True
+    review_max_output_tokens: PositiveInt = 2000
+    review_thinking: bool = False  # True: five times slower, and more answers are cut off
 
     # "model": the trained fraud model (rules/fraud_model.json). "rules": the hand-written ones.
     fraud_score: Literal["model", "rules"] = "model"
+
+    # The photo agent: a second model that can see. With Azure, the chat model does both.
+    # A photo needs a short answer, and this model tends to repeat itself when it has room.
+    photo_agent: bool = True
+    ollama_vision_model: str = "qwen3-vl:8b-instruct"
+    photo_max_output_tokens: PositiveInt = 900
+
+    # Uploaded files: the folder (a Docker volume) that the API writes to.
+    files_dir: str = ".files"
+    # The scan reader, its own container (see documents/docling.py). Empty: scans are not read.
+    docling_url: str = ""
+    docling_timeout_seconds: PositiveFloat = 300
+
+    # The classifier for hidden instructions (see documents/guard.py). Empty: fixed phrases
+    # only. The SHA-256 pins the exact files; change them together with the model.
+    guard_model: str = ""
+    guard_revision: str = "e06f9626dc214338093993e1ac7a6bc687b1a555"  # the commit on the Hub
+    guard_file: str = "onnx/model_quantized.onnx"
+    guard_file_sha256: str = "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7"
+    guard_tokenizer_sha256: str = "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1"
+    # Low on purpose. Of 28 claims, 8 documents and every policy clause, one harmless text scored
+    # above 0.06. The same planted order scored 0.22 to 0.62, depending on the lines around it.
+    # A false alarm costs a look at the document; a missed order reaches the agents.
+    guard_threshold: float = 0.2
+    models_dir: str = ""  # where the classifier is kept; empty: Hugging Face's own folder
+
+    # What the model calls cost (see prices.py). Azure: US dollars per million tokens, from
+    # your price list. Ollama: what your PC costs per hour while it works.
+    llm_usd_per_million_input_tokens: NonNegativeDecimal | None = None
+    llm_usd_per_million_output_tokens: NonNegativeDecimal | None = None
+    ollama_usd_per_hour: NonNegativeDecimal = Decimal("0")
 
     # Optional tracing in Langfuse. Empty keys: no tracing. The address is the one of
     # infra/local/langfuse.compose.yaml, so a key alone never sends a claim to the internet.

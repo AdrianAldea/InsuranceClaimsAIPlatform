@@ -1,8 +1,8 @@
 """Creating, reading and deleting claims.
 
-The other claim endpoints are next to this file: ``files.py`` (PDF uploads), ``workflow.py``
-(what people send to the agents, and what the agents produced) and ``events.py`` (live
-updates).
+The other claim endpoints are next to this file: ``files.py`` (documents and photos),
+``workflow.py`` (what people send to the agents, and what the agents produced) and
+``events.py`` (live updates).
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from claims_api.claim_service import (
 )
 from claims_api.db import SessionDep
 from claims_api.models import Claim, ClaimStatus, EstimateLine
+from claims_api.routes.files import file_store
 from claims_api.schemas import ClaimCreate, EstimateLineRead
 
 router = APIRouter(prefix="/claims", tags=["claims"])
@@ -74,6 +75,7 @@ def delete_draft(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
     record(session, claim_id, user, "draft_deleted", {})
     session.delete(claim)
     session.commit()
+    file_store().delete_claim(claim_id)  # after the commit: a file without a row harms nobody
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

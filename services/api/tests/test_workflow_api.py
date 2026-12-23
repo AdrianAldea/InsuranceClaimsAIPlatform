@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from threading import Timer
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +10,6 @@ from simple_pdf import make_pdf
 from sqlalchemy import text
 
 from claims_api import db
-from claims_api.documents import storable
 
 SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples"
 
@@ -38,6 +38,7 @@ def test_estimate_lines_are_stored_exactly(client: TestClient) -> None:
             "net": "661.16",
             "vat": "138.84",
             "betterment": "0.00",
+            **dict.fromkeys(("file_id", "page", "box")),  # null: the line was typed in
         }
     ]
 
@@ -73,6 +74,24 @@ def test_live_events_send_the_status(client: TestClient, staff: TestClient) -> N
     with client.stream("GET", url) as response:
         body = "".join(response.iter_text())
     assert "event: step" not in body and "Being assessed" in body
+
+
+def test_a_customer_page_is_refreshed_when_a_file_was_read(client: TestClient) -> None:
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    client.post(f"/claims/{claim_id}/submit")
+
+    def the_worker_reads_a_file() -> None:
+        row = "INSERT INTO audit_event (claim_id, actor, action, detail) VALUES (:id, :a, :b, '{}')"
+        with db.get_engine().begin() as conn:
+            conn.execute(text(row), {"id": claim_id, "a": "worker", "b": "file_read"})
+
+    later = Timer(0.5, the_worker_reads_a_file)  # between the first and the second look
+    later.start()
+    with client.stream("GET", f"/claims/{claim_id}/events?timeout_seconds=2") as response:
+        body = "".join(response.iter_text())
+    later.join()
+    # The same status twice: the page loads the lines of the scan. What was read is not said.
+    assert body.count("event: status") == 2 and "file_read" not in body
 
 
 def test_decision_needs_a_reason_to_reject(staff: TestClient, client: TestClient) -> None:
@@ -135,7 +154,7 @@ def test_bad_files_are_refused_with_a_reason(client: TestClient) -> None:
         return detail
 
     assert "only PDF" in send(b"MZ\x90\x00 not a pdf")
-    assert "scanned" in send(make_pdf([[]]))
+    assert "no text and no picture" in send(make_pdf([[]]))
     assert "no estimate lines" in send(make_pdf([["Just a letter"]]))
     wrong_total = make_pdf([["L1 Bumper 100.00 21.00", "Total 100.00 21.00 999.00"]])
     assert "total says 999.00" in send(wrong_total)
@@ -226,7 +245,8 @@ def test_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClien
     ("rows", "reason"),
     [
         (["L1 X 100.00 21.00", "Total 100.00 21.00 121.00"], "line L1, description"),
-        ([f"L1 {'x' * 501} 100.00 21.00", "Total 100.00 21.00 121.00"], "line L1, description"),
+        # The amounts of this one run off the page, where nobody can read them.
+        ([f"L1 {'x' * 501} 100.00 21.00", "Total 100.00 21.00 121.00"], "could not be read"),
         (["L1 Bumper 99999999999.00 0.00", "Total 99999999999.00 0.00 99999999999.00"], "net"),
         (
             ["L1 Bumper 9999999999.00 0.00", "L2 Paint 1.00 0.00"]
@@ -264,7 +284,3 @@ def test_a_stored_line_that_breaks_todays_rules_can_still_be_read(client: TestCl
     response = client.get(f"/claims/{claim_id}/estimate")
     assert response.status_code == 200
     assert response.json()[0]["description"] == "X"
-
-
-def test_text_that_postgresql_cannot_store_is_dropped_from_a_pdf() -> None:
-    assert storable("Bumper\x00 \ud83dand paint") == "Bumper and paint"

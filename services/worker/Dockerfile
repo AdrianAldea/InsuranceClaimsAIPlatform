@@ -9,16 +9,19 @@ WORKDIR /app
 # Dependencies first, cached between code changes (same pattern as the API image).
 COPY pyproject.toml uv.lock ./
 COPY services/api/pyproject.toml services/api/pyproject.toml
+COPY services/documents/pyproject.toml services/documents/pyproject.toml
 COPY services/worker/pyproject.toml services/worker/pyproject.toml
-RUN mkdir -p services/api/src/claims_api services/worker/src/claims_worker \
- && touch services/api/src/claims_api/__init__.py services/worker/src/claims_worker/__init__.py \
+RUN for package in api/src/claims_api documents/src/claims_documents worker/src/claims_worker; do \
+      mkdir -p services/$package && touch services/$package/__init__.py; done \
  && uv sync --frozen --no-dev --package claims-worker --no-install-workspace
 
+COPY services/documents services/documents
 COPY services/worker services/worker
 COPY data/policies data/policies
 RUN uv sync --frozen --no-dev --package claims-worker
 
-RUN useradd --create-home app
+# Not root. A new volume takes over the owner of the folder it is mounted on.
+RUN useradd --create-home app && mkdir -p /data/files /data/models && chown -R app:app /data
 USER app
 ENV PATH="/opt/venv/bin:$PATH"
 # Load (or refresh) the policy wordings, then take jobs until stopped. "exec" puts the worker

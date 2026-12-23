@@ -8,6 +8,7 @@ import type {
   CoverType,
   DocumentType,
   EstimateLine,
+  Fact,
   FileInfo,
   Recommendation,
 } from "./types";
@@ -28,7 +29,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   // A FormData body (file upload) sets its own Content-Type with the multipart boundary.
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (typeof init?.body === "string") headers["Content-Type"] = "application/json";
@@ -43,6 +44,11 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, detail);
   }
+  return response;
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
   if (response.status === 204) return undefined as T; // "No Content": there is no body
   return (await response.json()) as T;
 }
@@ -90,9 +96,28 @@ export const api = {
     form.append("file", file);
     return call<FileInfo>(`/claims/${id}/files`, { method: "POST", body: form });
   },
+  // Sends the files one after the other. A refused file does not stop the ones after it.
+  uploadFiles: async (id: string, files: [DocumentType, File][]) => {
+    const done: string[] = [];
+    const refused: string[] = [];
+    for (const [kind, file] of files) {
+      try {
+        done.push((await api.uploadFile(id, kind, file)).file_name);
+      } catch (e) {
+        refused.push(`${file.name} (${(e as Error).message})`);
+      }
+    }
+    return { done, refused };
+  },
   listFiles: (id: string) => call<FileInfo[]>(`/claims/${id}/files`),
+  getFacts: (id: string) => call<Fact[]>(`/claims/${id}/facts`),
+  // Files and page pictures are fetched like everything else, with the token in a header.
+  // An <img src> or <a href> could only send it in the address, where logs would keep it.
+  getFile: async (id: string, fileId: number) =>
+    (await send(`/claims/${id}/files/${fileId}`)).blob(),
+  getPage: async (id: string, fileId: number, page: number) =>
+    (await send(`/claims/${id}/files/${fileId}/pages/${page}`)).blob(),
   getAgentRuns: (id: string) => call<AgentRun[]>(`/claims/${id}/agent-runs`),
-  // EventSource and <a href> cannot send headers, so these carry the token in the URL.
-  fileUrl: (id: string, fileId: number) => `/api/claims/${id}/files/${fileId}?token=${token}`,
+  // EventSource cannot send headers, so this one carries the token in the URL.
   eventsUrl: (id: string) => `/api/claims/${id}/events?token=${token}`,
 };

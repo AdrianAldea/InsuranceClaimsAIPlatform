@@ -76,6 +76,15 @@ class Stack:
     def _model_answers(self) -> bool:
         return httpx.get(MODEL, trust_env=False).is_success
 
+    def kill(self, service: str) -> None:
+        """Like a power cut. For a moment after it, Docker still lists the container as running,
+        and ``compose start`` would then skip it without a word."""
+        self.compose("kill", service)
+        wait_until(
+            lambda: service not in self.compose("ps", "--services", "--status", "running").split(),
+            f"{service} to stop",
+        )
+
     @contextmanager
     def model_mode(self, mode: str) -> Iterator[None]:
         """Break the model inside the ``with`` block (see model_server.py)."""

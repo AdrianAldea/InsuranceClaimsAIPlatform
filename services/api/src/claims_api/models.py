@@ -20,6 +20,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    Double,
     Enum,
     ForeignKey,
     Index,
@@ -188,6 +189,13 @@ class EstimateLine(Base):
     net: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     vat: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     betterment: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    # Where the line was read; empty for a line that was typed in. ``box`` is a rectangle
+    # [left, top, right, bottom] in fractions of the page, so it fits a picture of any size.
+    file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("claim_file.id", ondelete="SET NULL"), nullable=True
+    )
+    page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    box: Mapped[list[float] | None] = mapped_column(ARRAY(Double), nullable=True)
 
 
 class ClaimJob(Base):
@@ -300,11 +308,20 @@ class AuditEvent(Base):
 
 
 class ClaimFile(Base):
-    """An uploaded PDF. Stored in the database for the first release; the files move to a
-    Docker volume in Phase 3 (see the plan)."""
+    """An uploaded document or photo. The file itself is in a Docker volume, at
+    ``storage_path`` (see claims_documents/storage.py); this row has what was read from it."""
 
     __tablename__ = "claim_file"
-    __table_args__ = (UniqueConstraint("claim_id", "sha256", name="uq_claim_file_content"),)
+    __table_args__ = (
+        UniqueConstraint("claim_id", "sha256", name="uq_claim_file_content"),
+        CheckConstraint(
+            "(content IS NULL) <> (storage_path IS NULL)", name="ck_claim_file_one_place"
+        ),
+        CheckConstraint(
+            "read_status IN ('waiting', 'read', 'failed')", name="ck_claim_file_read_status"
+        ),
+        Index("ix_claim_file_photo_hash", "photo_hash"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     claim_id: Mapped[uuid.UUID] = mapped_column(
@@ -316,13 +333,49 @@ class ClaimFile(Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
     page_count: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64))  # the same file twice is refused
-    text: Mapped[str] = mapped_column(Text)  # what pypdf read, for the handler and agents
-    content: Mapped[bytes] = mapped_column(LargeBinary)
+    text: Mapped[str] = mapped_column(Text)  # what a person can read in it; empty for a photo
+    storage_path: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Files from before migration 0009 are still here, and not in the volume.
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+    # The API reads digital PDFs at the upload. The worker does the rest after the claim is
+    # submitted (scans, photos, facts), and then sets "read" or "failed".
+    read_status: Mapped[str] = mapped_column(
+        String(16), default="waiting", server_default="waiting"
+    )
+    read_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # pdfplumber, docling
+    read_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # why it failed
+    # Hidden instructions that were found: [{"found_by": ..., "quote": ...}]. Staff only.
+    warnings: Mapped[list[object]] = mapped_column(JSONB, default=list, server_default="[]")
+
+    # Photos only: the camera's date, the fingerprint (claims_documents/images.py), and what
+    # the vision model saw.
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    photo_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    photo: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ClaimFact(Base):
+    """A fact that a document states, with the exact words and their place on the page, so a
+    person can check it with one click. Written by the worker."""
+
+    __tablename__ = "claim_fact"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("claim.id", ondelete="CASCADE"), index=True
+    )
+    file_id: Mapped[int] = mapped_column(ForeignKey("claim_file.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(32))  # vehicle_registration, report_number, ...
+    value: Mapped[str] = mapped_column(Text)
+    quote: Mapped[str] = mapped_column(Text)
+    page: Mapped[int] = mapped_column(Integer)
+    box: Mapped[list[float] | None] = mapped_column(ARRAY(Double), nullable=True)
+
+
 class AgentRun(Base):
-    """One model call: which step, which model, tokens and time. Written by the worker."""
+    """One model call: which step, which model, tokens, time and cost. Written by the worker."""
 
     __tablename__ = "agent_run"
 
@@ -335,4 +388,6 @@ class AgentRun(Base):
     duration_ms: Mapped[int] = mapped_column(Integer)
     ok: Mapped[bool] = mapped_column(Boolean)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # US dollars, six decimals: one call costs far less than a cent. Null: no known price.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

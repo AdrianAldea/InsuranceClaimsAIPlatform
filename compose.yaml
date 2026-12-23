@@ -6,6 +6,8 @@
 #   policy-service  .NET 10 MCP server                    http://localhost:5080/mcp
 #   worker          runs the claim workflow (needs a model: Ollama on your PC by default)
 #   web             the claims screen (React)            http://localhost:3000
+#   docling         reads scanned documents; only with "docker compose --profile scans up",
+#                   because its image needs about 5 GB of disk
 #
 # Passwords here are for local development only.
 name: claims-ai
@@ -45,6 +47,9 @@ services:
       dockerfile: services/api/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://claims:claims@db:5432/claims
+      FILES_DIR: /data/files
+    volumes:
+      - claim-files:/data/files  # uploaded files; the worker reads them there
     ports:
       - "8000:8000"
     depends_on:
@@ -80,6 +85,20 @@ services:
       MAX_CLAUSES: ${MAX_CLAUSES:-8}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      # The photo agent: a second model in Ollama that can see.
+      PHOTO_AGENT: ${PHOTO_AGENT:-true}
+      OLLAMA_VISION_MODEL: ${OLLAMA_VISION_MODEL:-qwen3-vl:8b-instruct}
+      # Uploaded files, and the scan reader (the docling service below).
+      FILES_DIR: /data/files
+      DOCLING_URL: ${DOCLING_URL:-http://docling:5001}
+      # The classifier for hidden instructions: about 300 MB, downloaded at the first start.
+      # Empty: only the fixed phrases are looked for.
+      GUARD_MODEL: ${GUARD_MODEL-Horizon-Labs/prompt-injection-guard-small}
+      MODELS_DIR: /data/models
+      # What the model calls cost, for the "Model calls" table (see prices.py).
+      OLLAMA_USD_PER_HOUR: ${OLLAMA_USD_PER_HOUR:-0}
+      LLM_USD_PER_MILLION_INPUT_TOKENS:  # no value here: passed on only when .env has it
+      LLM_USD_PER_MILLION_OUTPUT_TOKENS:
       # The review agent, and optional Langfuse tracing (empty keys: off).
       REVIEW_AGENT: ${REVIEW_AGENT:-true}
       # "model": the trained fraud model; "rules": the hand-written rules.
@@ -88,6 +107,10 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://host.docker.internal:3002}
       LANGFUSE_HIDE_TEXT: ${LANGFUSE_HIDE_TEXT:-false}
+    volumes:
+      - claim-files:/data/files
+      - models:/data/models
+    networks: [default, scans]
     extra_hosts:
       - "host.docker.internal:host-gateway"  # needed on Linux; Docker Desktop has it already
     depends_on:
@@ -95,6 +118,23 @@ services:
         condition: service_completed_successfully
       policy-service:
         condition: service_started
+    restart: unless-stopped
+
+  # Reads scans: text recognition and tables, on the processor. A scan is a file from a
+  # stranger, so this container reaches nothing: its only network has no internet and no
+  # database, and nothing is published on your PC.
+  docling:
+    image: ghcr.io/docling-project/docling-serve-cpu:v1.43.0
+    profiles: [scans]
+    environment:
+      HF_HUB_OFFLINE: "1"  # its models are in the image; never look for newer ones
+      DOCLING_SERVE_MAX_SYNC_WAIT: "300"  # seconds for one document
+    networks: [scans]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as r; r.urlopen('http://localhost:5001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
     restart: unless-stopped
 
   web:
@@ -108,3 +148,9 @@ services:
 
 volumes:
   db-data:
+  claim-files:
+  models:
+
+networks:
+  scans:
+    internal: true  # no way out to the internet

@@ -7,9 +7,10 @@ Layers, from the outside in:
 * ``auth.py``          who is asking and which role they have. Like an authentication handler
   with ``[Authorize(Roles = ...)]``.
 * ``claim_service.py`` what the claim endpoints share. Like an application service.
-* ``documents.py``     reads uploaded PDFs.
 * ``schemas.py``       request and response shapes (Pydantic). Like DTO records with validation.
 * ``models.py``        database tables (SQLAlchemy). Like Entity Framework entities.
 * ``db.py``            engine and session per request. Like ``DbContext`` registration.
 * ``config.py``        settings from environment variables. Like ``IOptions<T>``.
+
+Uploaded files are read by the shared package ``claims_documents`` (services/documents).
 """
