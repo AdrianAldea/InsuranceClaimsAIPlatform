@@ -59,6 +59,7 @@ def intake_answer(kind: str = "parked_damage", known: bool | None = False) -> di
         "incident_type": kind,
         "other_driver_known": known,
         "place": "street",
+        "country": None,
         "damaged_parts": ["rear bumper"],
         "summary": "Parked car hit by an unknown driver.",
     }
@@ -66,6 +67,7 @@ def intake_answer(kind: str = "parked_damage", known: bool | None = False) -> di
 
 COVERED = {
     "answer": "covered",
+    "cover_type": "parked",
     "removed_items": [{"line_id": "L4", "clause_id": "6.1", "reason": "Door not damaged"}],
     "citations": [
         {"clause_id": "4.2", "quote": "caused by another vehicle while your car is parked"},

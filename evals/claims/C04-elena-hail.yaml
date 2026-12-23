@@ -16,6 +16,7 @@ input:
     - {id: L2, description: Paintless dent repair bonnet, net: "842.98", vat: "177.02"}
 expected:
   wording_version: COMP-2026
+  country: "RO"  # read by the intake agent (quoted: YAML reads a bare NO as false)
   answer: covered
   cover_type: weather
   must_cite: ["4.3"]

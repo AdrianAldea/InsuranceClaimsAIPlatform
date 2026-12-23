@@ -3,7 +3,8 @@ title: Ana, collision while parked, no repair estimate yet
 group: missing
 status: draft
 why: >
-  Covered by 4.2, but there is no estimate yet, so the customer is asked for it (8.2).
+  Covered by 4.2, but there is no estimate yet, so the checklist in code asks
+  the customer for it (8.2) and no model decides about cover yet.
 input:
   policy_number: POL-2026-0042
   incident_date: 2026-11-20
@@ -16,6 +17,6 @@ expected:
   wording_version: COMP-2026
   answer: unclear
   missing: [repair_estimate]
-  must_cite: ["8.2"]
+  must_cite: []
   removed_lines: []
   payout: null  # nothing is paid until the estimate arrives

@@ -88,6 +88,10 @@ def load_claims(directory: Path = CLAIMS_DIR) -> tuple[list[EvalClaim], list[str
             wording_version=data["expected"]["wording_version"],
             lines=lines,
             documents=tuple(source.get("documents", [])),
+            reported_on=source.get("reported_on"),
+            # The search eval has no intake agent, so it takes the country from here. In the
+            # full eval the agent has to read it from the description.
+            country=data["expected"].get("country"),
         )
         ready.append(
             EvalClaim(
@@ -187,6 +191,13 @@ def compare(expected: dict[str, Any], assessment: ClaimAssessment) -> list[str]:
     if assessment.policy_status != status:
         problems.append(f"policy status {assessment.policy_status}, expected {status}")
     coverage = assessment.coverage
+    country = expected.get("country")
+    if country and assessment.facts and assessment.facts.country != country:
+        problems.append(f"country {assessment.facts.country}, expected {country}")
+    if list(assessment.missing) != expected.get("missing", []):
+        problems.append(f"asked for {list(assessment.missing)}")
+    if assessment.missing:  # the customer is asked first; no coverage answer yet
+        return problems
     if coverage is None:  # the policy was not in force: code answers "not covered"
         if expected["answer"] != "not_covered":
             problems.append(f"answer not_covered, expected {expected['answer']}")
@@ -196,6 +207,8 @@ def compare(expected: dict[str, Any], assessment: ClaimAssessment) -> list[str]:
         problems.append(f"checks failed: {'; '.join(coverage.problems)}")
     if result.answer != expected["answer"]:
         problems.append(f"answer {result.answer}, expected {expected['answer']}")
+    if result.answer == "covered" and result.cover_type != expected.get("cover_type"):
+        problems.append(f"cover type {result.cover_type}, expected {expected.get('cover_type')}")
     cited = {c.clause_id for c in result.citations}
     if missing := set(expected["must_cite"]) - cited:
         problems.append(f"did not cite {sorted(missing)}")
