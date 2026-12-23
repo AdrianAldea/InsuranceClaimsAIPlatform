@@ -29,6 +29,7 @@ def intake(kind: str, other_driver_known: bool | None, parts: list[str]) -> dict
         "incident_type": kind,
         "other_driver_known": other_driver_known,
         "place": "street",
+        "country": None,
         "damaged_parts": parts,
         "summary": "Scripted summary.",
     }
@@ -44,6 +45,7 @@ def coverage(
         )
     return {
         "answer": answer,
+        "cover_type": {"4.1": "collision", "4.2": "parked"}[clause],
         "removed_items": [
             {"line_id": line, "clause_id": "6.1", "reason": reason}
             for line, reason in (removed or {}).items()

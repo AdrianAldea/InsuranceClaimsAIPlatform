@@ -2,10 +2,14 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import type { Claim, Recommendation, User } from "../types";
 import { DecisionPanel } from "./DecisionPanel";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const claim = { id: "c1", status: "ready_for_decision" } as Claim;
 const handler: User = { name: "adrian", role: "handler", label: "Adrian" };
@@ -98,6 +102,35 @@ describe("DecisionPanel", () => {
     });
     expect(screen.queryByLabelText("Approve as proposed")).toBeNull();
     expect(screen.getByLabelText("Change lines")).toBeChecked();
+  });
+
+  it("sends the corrected cover type with a change", async () => {
+    const decide = vi.spyOn(api, "decide").mockResolvedValue(claim);
+    const parked = { ...recommendation.coverage, cover_type: "parked" as const };
+    panel([], handler, { ...recommendation, coverage: parked });
+    await userEvent.click(screen.getByLabelText("Change lines"));
+    const what = screen.getByLabelText(/What happened/);
+    expect(what).toHaveValue("parked"); // starts on the agents' answer
+    await userEvent.selectOptions(what, "Stolen parts (4.4)");
+    await userEvent.selectOptions(screen.getByLabelText("Reason code"), "wrong_clause");
+    await userEvent.type(screen.getByLabelText(/^Reason \(/), "The wheels were stolen.");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm decision" }));
+    expect(decide).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({ action: "change", cover_type: "theft_of_parts" }),
+    );
+  });
+
+  it("asks what happened when the agents named no cover type", async () => {
+    panel([], handler, {
+      ...recommendation,
+      coverage: { answer: "unclear", cover_type: "none", policy_status: "active" },
+    });
+    await userEvent.selectOptions(screen.getByLabelText("Reason code"), "missing_fact");
+    await userEvent.type(screen.getByLabelText(/^Reason \(/), "I called the customer.");
+    expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText(/What happened/), "collision");
+    expect(screen.getByRole("button", { name: "Confirm decision" })).toBeEnabled();
   });
 
   it("sends claims above 5,000 EUR to a team lead", () => {

@@ -1,0 +1,22 @@
+id: C27
+title: Ana, cracked windscreen replaced, 2026 wording
+group: simple
+status: draft
+why: >
+  From a test on 2026-12-23, where the payout took the normal excess of 200.00. The 2026
+  wording takes the glass excess when the glass is replaced (5.3).
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-10-05
+  description: >
+    A stone hit the windscreen on the motorway and it cracked. The garage replaced the windscreen.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace windscreen, net: "500.00", vat: "105.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: glass_replacement
+  must_cite: ["5.3"]
+  removed_lines: []
+  payout: "505.00"  # 605.00 - 100.00 glass excess

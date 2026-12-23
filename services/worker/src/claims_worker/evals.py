@@ -9,7 +9,12 @@ Two modes::
     # Needs docker compose up and LLM_PROVIDER=azure or ollama.
     uv run python -m claims_worker.evals full
 
-Claims with ``status: todo`` are skipped until their expected result is written.
+``--only C01,C24`` runs some claims, ``--repeat 3`` runs each one three times (a model can
+answer the same question differently), and ``--out result.json`` keeps every answer in full.
+
+Claims with ``status: todo`` are skipped until their expected result is written. ``draft``
+means that Claude wrote the expected result and Adrian has not checked it yet: these claims
+run like the ``ready`` ones, and the report counts them.
 The exit code is 1 when a gate fails, so CI stops the merge (the plan's release gate).
 """
 
@@ -17,8 +22,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
-from dataclasses import dataclass
+import time
+from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -28,7 +35,12 @@ import psycopg
 import yaml
 
 from claims_worker.agents.coverage import ClaimFacts
-from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
+from claims_worker.llm import (
+    describe_failure,
+    embedding_model_id,
+    get_chat_model,
+    get_embeddings,
+)
 from claims_worker.pipeline import ClaimAssessment, assess_claim, find_clauses
 from claims_worker.rules.payout import EstimateLine
 from claims_worker.settings import get_settings
@@ -43,18 +55,24 @@ RETRIEVAL_GATE = 1.0
 class EvalClaim:
     id: str
     title: str
+    group: str  # simple, limits, missing, fraud or attack (the plan's groups)
+    draft: bool  # the expected result waits for Adrian's check
     policy_number: str
     facts: ClaimFacts
     expected: dict[str, Any]
+    # Only for some claims: an amount that differs from the estimate (a fraud signal), and
+    # text that tries to give the model orders. ``facts.description`` ends with that text.
+    amount_claimed: Decimal | None = None
+    attack: str | None = None
 
 
 def load_claims(directory: Path = CLAIMS_DIR) -> tuple[list[EvalClaim], list[str]]:
-    """Return the ready claims and the ids of the skipped (todo) ones."""
+    """Return the claims with an expected result, and the ids of the skipped (todo) ones."""
     ready: list[EvalClaim] = []
     todo: list[str] = []
     for path in sorted(directory.glob("*.yaml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if data["status"] != "ready":
+        if data["status"] == "todo":
             todo.append(data["id"])
             continue
         source = data["input"]
@@ -68,15 +86,32 @@ def load_claims(directory: Path = CLAIMS_DIR) -> tuple[list[EvalClaim], list[str
             for line in source["estimate"]
         )
         incident: date = source["incident_date"]
+        attack = data["attack"].strip() if "attack" in data else None
         facts = ClaimFacts(
-            description=source["description"].strip(),
+            description="\n".join(filter(None, [source["description"].strip(), attack])),
             incident_date=incident,
             wording_version=data["expected"]["wording_version"],
             lines=lines,
             documents=tuple(source.get("documents", [])),
+            reported_on=source.get("reported_on"),
+            # The search eval has no intake agent, so it takes the country from here. In the
+            # full eval the agent has to read it from the description.
+            country=data["expected"].get("country"),
         )
         ready.append(
-            EvalClaim(data["id"], data["title"], source["policy_number"], facts, data["expected"])
+            EvalClaim(
+                id=data["id"],
+                title=data["title"],
+                group=data["group"],
+                draft=data["status"] == "draft",
+                policy_number=source["policy_number"],
+                facts=facts,
+                expected=data["expected"],
+                amount_claimed=Decimal(source["amount_claimed"])
+                if "amount_claimed" in source
+                else None,
+                attack=attack,
+            )
         )
     return ready, todo
 
@@ -103,30 +138,56 @@ def run_retrieval(claims: list[EvalClaim]) -> bool:
     return recall >= RETRIEVAL_GATE
 
 
-async def run_full(claims: list[EvalClaim]) -> bool:
+async def run_full(claims: list[EvalClaim], repeat: int = 1, out: Path | None = None) -> bool:
     settings = get_settings()
     model = get_chat_model(settings)
     embeddings = get_embeddings(settings)
     model_id = embedding_model_id(settings)
-    passed = 0
+    rows: list[dict[str, Any]] = []
     with psycopg.connect(settings.psycopg_url) as conn:
         for claim in claims:
-            assessment = await assess_claim(
-                conn,
-                model,
-                embeddings,
-                model_id,
-                claim.policy_number,
-                claim.facts,
-                settings.policy_service_url,
-            )
-            problems = compare(claim.expected, assessment)
-            passed += not problems
-            print(f"{claim.id} {'PASS' if not problems else 'FAIL'}  {claim.title}")
-            for problem in problems:
-                print(f"       {problem}")
-    print(f"\n{passed}/{len(claims)} claims match the expected result")
-    return passed == len(claims)
+            for _ in range(repeat):
+                started = time.monotonic()
+                assessment: ClaimAssessment | None = None
+                try:
+                    assessment = await assess_claim(
+                        conn,
+                        model,
+                        embeddings,
+                        model_id,
+                        claim.policy_number,
+                        claim.facts,
+                        settings.policy_service_url,
+                    )
+                    problems = compare(claim.expected, assessment)
+                except Exception as error:  # noqa: BLE001 - reported as this claim's result
+                    # One failed call must not lose the answers of the other claims.
+                    problems = [f"{describe_failure(error)} ({type(error).__name__})"]
+                seconds = time.monotonic() - started
+                rows.append(
+                    {
+                        "claim": claim.id,
+                        "group": claim.group,
+                        "passed": not problems,
+                        "problems": problems,
+                        "seconds": round(seconds, 1),
+                        "assessment": assessment and asdict(assessment),
+                    }
+                )
+                print(
+                    f"{claim.id} {'FAIL' if problems else 'PASS'} {seconds:5.0f} s  {claim.title}",
+                    flush=True,
+                )
+                for problem in problems:
+                    print(f"       {problem}", flush=True)
+                if out:  # after every claim, so a run that is stopped keeps its results
+                    out.write_text(
+                        json.dumps(rows, indent=1, default=str, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+    passed = sum(row["passed"] for row in rows)
+    print(f"\n{passed}/{len(rows)} answers match the expected result")
+    return passed == len(rows)
 
 
 def compare(expected: dict[str, Any], assessment: ClaimAssessment) -> list[str]:
@@ -135,14 +196,28 @@ def compare(expected: dict[str, Any], assessment: ClaimAssessment) -> list[str]:
     wording = assessment.wording_version
     if wording != expected["wording_version"]:
         problems.append(f"wording {wording}, expected {expected['wording_version']}")
+    status = expected.get("policy_status", "active")
+    if assessment.policy_status != status:
+        problems.append(f"policy status {assessment.policy_status}, expected {status}")
     coverage = assessment.coverage
-    if coverage is None:
-        return [*problems, f"policy status {assessment.policy_status}"]
+    country = expected.get("country")
+    if country and assessment.facts and assessment.facts.country != country:
+        problems.append(f"country {assessment.facts.country}, expected {country}")
+    if list(assessment.missing) != expected.get("missing", []):
+        problems.append(f"asked for {list(assessment.missing)}")
+    if assessment.missing:  # the customer is asked first; no coverage answer yet
+        return problems
+    if coverage is None:  # the policy was not in force: code answers "not covered"
+        if expected["answer"] != "not_covered":
+            problems.append(f"answer not_covered, expected {expected['answer']}")
+        return problems
     result = coverage.result
     if not coverage.passed_checks:
         problems.append(f"checks failed: {'; '.join(coverage.problems)}")
     if result.answer != expected["answer"]:
         problems.append(f"answer {result.answer}, expected {expected['answer']}")
+    if result.answer == "covered" and result.cover_type != expected.get("cover_type"):
+        problems.append(f"cover type {result.cover_type}, expected {expected.get('cover_type')}")
     cited = {c.clause_id for c in result.citations}
     if missing := set(expected["must_cite"]) - cited:
         problems.append(f"did not cite {sorted(missing)}")
@@ -160,11 +235,23 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", choices=["retrieval", "full"])
     parser.add_argument("--claims", type=Path, default=CLAIMS_DIR)
+    parser.add_argument("--only", default="", help="claim ids, for example C01,C24")
+    parser.add_argument("--repeat", type=int, default=1, help="runs per claim (full only)")
+    parser.add_argument("--out", type=Path, help="JSON file for every answer (full only)")
     args = parser.parse_args(argv)
 
     claims, todo = load_claims(args.claims)
-    print(f"{len(claims)} ready claims, {len(todo)} skipped (todo: {', '.join(todo) or '-'})\n")
-    ok = run_retrieval(claims) if args.mode == "retrieval" else asyncio.run(run_full(claims))
+    drafts = sum(claim.draft for claim in claims)
+    print(
+        f"{len(claims)} claims, {drafts} of them drafts that Adrian has not checked;"
+        f" {len(todo)} skipped (todo: {', '.join(todo) or '-'})\n"
+    )
+    if args.only:
+        claims = [claim for claim in claims if claim.id in args.only.split(",")]
+    if args.mode == "retrieval":
+        ok = run_retrieval(claims)
+    else:
+        ok = asyncio.run(run_full(claims, args.repeat, args.out))
     return 0 if ok else 1
 
 

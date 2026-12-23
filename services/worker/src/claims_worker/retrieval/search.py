@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 import sys
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import psycopg
@@ -71,8 +71,11 @@ def hybrid_search(
     wording_version: str,
     query: str,
     max_results: int = MAX_RESULTS,
+    required: Sequence[str] = (),
 ) -> list[SearchHit]:
-    """The clauses of one wording that fit ``query``, best first, then the cover clauses."""
+    """The clauses of one wording that fit ``query``, best first, then the clauses that are
+    always needed: ``required`` ones (code knows that the claim depends on them) and the cover
+    clauses."""
     vector = embeddings.embed_query(query)
     ranked = {
         "meaning": _by_meaning(conn, wording_version, embedding_model, vector),
@@ -90,7 +93,7 @@ def hybrid_search(
             score=round(scores.get(clause_no, 0.0), 5),
             found_by=found_by or _ranks(ranked, clause_no),
         )
-        for clause_no, found_by in _choose(best_first, clauses, max_results).items()
+        for clause_no, found_by in _choose(best_first, clauses, max_results, required).items()
     ]
 
 
@@ -147,7 +150,10 @@ def _load_clauses(conn: psycopg.Connection, wording_version: str) -> dict[str, _
 
 
 def _choose(
-    best_first: list[str], clauses: dict[str, _Clause], max_results: int
+    best_first: list[str],
+    clauses: dict[str, _Clause],
+    max_results: int,
+    required: Sequence[str] = (),
 ) -> dict[str, str | None]:
     """The clauses to return, in order, each with why it was added. None: it ranked well.
 
@@ -163,6 +169,9 @@ def _choose(
     for clause_no in best_first[TOP:]:
         if len(chosen) < max_results:
             chosen.setdefault(clause_no, None)
+    for clause_no in required:
+        if clause_no in clauses:
+            chosen.setdefault(clause_no, "always included (the facts need it)")
     for clause_no in sorted(clauses):
         if clauses[clause_no].kind == "cover":
             chosen.setdefault(clause_no, "always included (cover clause)")

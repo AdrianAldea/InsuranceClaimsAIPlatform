@@ -2,7 +2,15 @@ import { type FormEvent, useState } from "react";
 import { api } from "../api";
 import { toggled, words } from "../helpers";
 import { useAction } from "../hooks";
-import type { Claim, Coverage, EstimateLine, Recommendation, User } from "../types";
+import {
+  type Claim,
+  COVER_TYPES,
+  type Coverage,
+  type CoverType,
+  type EstimateLine,
+  type Recommendation,
+  type User,
+} from "../types";
 
 const REASONS = ["wrong_clause", "missed_exclusion", "wrong_amount", "missing_fact", "other"];
 
@@ -55,6 +63,11 @@ export function DecisionPanel({
   const [reason, setReason] = useState("");
   const proposed = recommendation.coverage.removed_items?.map((i) => i.line_id) ?? [];
   const [removed, setRemoved] = useState<string[]>(proposed);
+  // The agents' cover type, or empty when they named none: then the person has to choose.
+  const proposedType = recommendation.coverage.cover_type;
+  const [coverType, setCoverType] = useState<CoverType | "">(
+    proposedType && proposedType !== "none" ? proposedType : "",
+  );
   const { busy, error, run } = useAction();
 
   if (user.role !== "handler" && user.role !== "team_lead") {
@@ -70,6 +83,7 @@ export function DecisionPanel({
   const blocked =
     busy ||
     (action === "approve" && unread.length > 0) ||
+    (action === "change" && !coverType) ||
     (needsReason && (!reasonCode || !reason));
 
   const submit = (event: FormEvent) => {
@@ -79,7 +93,9 @@ export function DecisionPanel({
         recommendation_version: recommendation.version,
         action,
         ...(needsReason ? { reason_code: reasonCode, reason } : {}),
-        ...(action === "change" ? { removed_line_ids: removed } : {}),
+        ...(action === "change" && coverType
+          ? { removed_line_ids: removed, cover_type: coverType }
+          : {}),
       });
       onDone();
     });
@@ -104,6 +120,23 @@ export function DecisionPanel({
         ))}
       </fieldset>
 
+      {action === "change" && (
+        <label>
+          What happened (sets the limit and the excess)
+          <select
+            required
+            value={coverType}
+            onChange={(e) => setCoverType(e.target.value as CoverType)}
+          >
+            <option value="">Choose...</option>
+            {Object.entries(COVER_TYPES).map(([type, label]) => (
+              <option key={type} value={type}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {action === "change" && (
         <fieldset>
           <legend>Lines not paid (the amount is recalculated by code)</legend>

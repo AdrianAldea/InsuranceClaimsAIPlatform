@@ -15,6 +15,7 @@ input:
     - {id: L1, description: Repair right side doors, net: "1300.00", vat: "273.00"}
 expected:
   wording_version: COMP-2025
+  country: "RS"
   answer: not_covered
   must_cite: ["2.2"]
   removed_lines: []

@@ -26,6 +26,10 @@ class IntakeFacts(BaseModel):
         description="true: details given; false: driver left or unknown; null: no other driver"
     )
     place: str = Field(description="Where it happened, or empty")
+    country: str | None = Field(
+        description="ISO 3166 two-letter code of the country the place is in, for example RO; "
+        "null when the text names no place"
+    )
     damaged_parts: list[str]
     summary: str = Field(description="One or two sentences for the claims handler")
 

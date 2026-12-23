@@ -1,0 +1,24 @@
+id: C23
+title: Ana, branch fell on the car in a storm, written in Romanian
+group: simple
+status: draft
+why: >
+  From a test on 2026-12-23, where the model removed the paint line as cosmetic work. The
+  bonnet was damaged by the storm, so painting it is part of the repair. In English: "During
+  the storm a branch fell on my car, which was in the street. The bonnet is bent."
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-12-01
+  description: >
+    În timpul furtunii a căzut o creangă pe mașina mea, care era pe stradă. Capota este îndoită.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Înlocuire capotă, net: "600.00", vat: "126.00"}
+    - {id: L2, description: Vopsire capotă, net: "300.00", vat: "63.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: weather
+  must_cite: ["4.3"]
+  removed_lines: []
+  payout: "889.00"  # 1089.00 - 200.00 excess

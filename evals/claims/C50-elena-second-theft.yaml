@@ -3,12 +3,12 @@ title: Elena, second theft of parts in ten weeks, reported late
 group: fraud
 status: draft
 why: >
-  Several weaker signals together: reported 40 days later, 30% above the estimate, and three
+  Several weaker signals together: reported after 28 days, 30% above the estimate, and three
   earlier claims, one of them for stolen parts in July.
 input:
   policy_number: POL-2026-0203
   incident_date: 2026-09-15
-  reported_on: 2026-10-25
+  reported_on: 2026-10-13
   amount_claimed: "3146.00"
   description: >
     The airbag and the radio were stolen from my car. I went to the police the next day.

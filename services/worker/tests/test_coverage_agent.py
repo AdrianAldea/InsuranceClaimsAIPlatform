@@ -1,5 +1,6 @@
 """The coverage agent with a scripted model: no network, same result every run."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -46,6 +47,7 @@ CLAIM = ClaimFacts(
 )
 GOOD = {
     "answer": "covered",
+    "cover_type": "parked",
     "removed_items": [{"line_id": "L4", "clause_id": "6.1", "reason": "Door not damaged"}],
     "citations": [
         {"clause_id": "4.2", "quote": "damage to your car caused by another vehicle"},
@@ -98,7 +100,7 @@ def test_prompt_version_is_a_short_stable_hash() -> None:
 
 
 def check(**changes: object) -> list[str]:
-    return check_result(CoverageResult.model_validate({**GOOD, **changes}), CLAUSES, CLAIM.lines)
+    return check_result(CoverageResult.model_validate({**GOOD, **changes}), CLAUSES, CLAIM)
 
 
 def test_quote_rules() -> None:
@@ -118,3 +120,50 @@ def test_line_and_answer_rules() -> None:
     assert "pays nothing" in check(answer="not_covered")[0]
     assert "longer than 800" in check(explanation="x" * 801)[0]
     assert check(answer="unclear", citations=[], removed_items=[]) == []
+
+
+def test_a_line_is_only_removed_by_an_exclusion() -> None:
+    by_cover = [{"line_id": "L4", "clause_id": "4.2", "reason": "?"}]
+    assert "4.2, which excludes nothing" in check(removed_items=by_cover)[0]
+
+
+def test_the_cover_type_rests_on_its_quoted_clause() -> None:
+    """The cover type sets the limit and the excess, so a wrong one costs money."""
+    assert "needs a cover_type" in check(cover_type="none")[0]
+    assert "glass_repair is clause 5.3: quote that clause" in check(cover_type="glass_repair")[0]
+    # Only a covered claim is paid, so only there it matters.
+    assert check(answer="unclear", cover_type="none", removed_items=[]) == []
+
+
+def test_an_accident_outside_the_territory_cannot_be_covered() -> None:
+    """The test claim in Zurich: the model answered "covered" with no warning."""
+    abroad = replace(CLAIM, country="CH")
+    problems = check_result(CoverageResult.model_validate(GOOD), CLAUSES, abroad)
+    assert problems == [
+        "The incident happened in CH, outside the territory of clause 2.2, so the claim "
+        "cannot be covered."
+    ]
+    assert "OUTSIDE the territory" in build_claim_message(abroad, CLAUSES)
+    norway = replace(CLAIM, country="NO")
+    assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, norway) == []
+    assert "inside the territory" in build_claim_message(norway, CLAUSES)
+
+
+def test_late_notice_is_counted_in_code() -> None:
+    def message(day: date) -> str:
+        return build_claim_message(replace(CLAIM, reported_on=day), CLAUSES)
+
+    assert "days after the incident" not in message(date(2026, 12, 14))  # 30 days
+    assert "Reported 31 days after the incident" in message(date(2026, 12, 15))
+
+
+def test_the_facts_decide_which_clauses_are_always_there() -> None:
+    assert CLAIM.required_clauses == ()
+    late_abroad = replace(CLAIM, country="CH", reported_on=date(2027, 1, 30))
+    assert late_abroad.required_clauses == ("2.2", "8.1")
+
+
+def test_the_clauses_come_first_in_the_same_order() -> None:
+    message = build_claim_message(CLAIM, CLAUSES)
+    assert message == build_claim_message(CLAIM, CLAUSES[::-1])
+    assert message.index("[4.2]") < message.index("[6.1]") < message.index(CLAIM.description)
