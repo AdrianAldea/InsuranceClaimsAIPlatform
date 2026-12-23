@@ -198,6 +198,8 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
 * Browser tests click through the whole platform ([testing.md](../testing.md)).
 * A claim that is not covered opens on *Reject*, so that paying it is a deliberate choice.
 * Every model call has a time limit and an output limit.
+* The estimate lines in a PDF follow the same rules as typed lines: a description of 2 to 500
+  characters, at most 200 lines, and amounts that the database can store.
 * The audit log holds IDs only, and the database checks it
   ([architecture.md, section 7](../architecture.md#what-the-permanent-history-keeps)).
 

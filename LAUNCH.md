@@ -116,7 +116,8 @@ every request and the API checks the role. Anyone can pick any of them.
 
 PDF only, up to 5 MB and 20 pages, with real text (a scanned PDF is refused with a message).
 An estimate needs lines like `L1 Replace rear bumper 661.16 138.84` and a `Total` line that
-matches them. Make the samples again with `uv run python data/samples/make_samples.py`.
+matches them. It can have up to 200 lines, each with a description of 2 to 500 characters.
+Make the samples again with `uv run python data/samples/make_samples.py`.
 
 ### Settings
 

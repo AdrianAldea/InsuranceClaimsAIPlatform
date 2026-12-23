@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import asdict
 from decimal import Decimal
 from typing import Annotated
 from urllib.parse import quote
@@ -69,7 +68,7 @@ def upload_file(
     )
     session.add(stored)
     if lines:
-        replace_estimate(session, claim_id, [asdict(line) for line in lines])
+        replace_estimate(session, claim_id, [line.model_dump() for line in lines])
         if claim.status == ClaimStatus.DRAFT:
             claim.amount_claimed = sum((line.net + line.vat for line in lines), Decimal(0))
     claim.documents = sorted({*claim.documents, kind})

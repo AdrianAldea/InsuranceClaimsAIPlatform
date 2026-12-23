@@ -58,9 +58,7 @@ CUSTOMER_STATUS = {
 
 
 class EstimateLineIn(BaseModel):
-    """One line of a repair estimate."""
-
-    model_config = ConfigDict(from_attributes=True)
+    """One line of a repair estimate, typed in or read from a PDF."""
 
     line_id: str = Field(pattern=r"^L[0-9]{1,3}$", examples=["L1"])
     description: Text = Field(min_length=2, max_length=500)
@@ -74,6 +72,19 @@ class EstimateLineIn(BaseModel):
         if self.betterment > self.net:
             raise ValueError("betterment cannot be more than the net amount")
         return self
+
+
+class EstimateLineRead(BaseModel):
+    """A stored estimate line. It repeats none of the limits above: a line saved before a
+    limit existed must stay readable, or the whole claim page fails."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    line_id: str
+    description: str
+    net: Decimal
+    vat: Decimal
+    betterment: Decimal
 
 
 def _unique_line_ids(value: list[EstimateLineIn]) -> list[EstimateLineIn]:
@@ -93,7 +104,7 @@ EstimateIn = Annotated[
 class ClaimCreate(BaseModel):
     """What a customer sends to open a draft claim."""
 
-    policy_number: str = Field(min_length=3, max_length=32, examples=["POL-2026-0042"])
+    policy_number: Text = Field(min_length=3, max_length=32, examples=["POL-2026-0042"])
     incident_date: date = Field(examples=["2026-11-14"])
     description: Text = Field(min_length=10, max_length=5000)
     # 0.00 is allowed for a draft whose estimate comes as a PDF: the upload sets the amount
