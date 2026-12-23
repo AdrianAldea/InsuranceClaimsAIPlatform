@@ -163,7 +163,12 @@ def load_guard(settings: WorkerSettings) -> Guard:
             ("tokenizer.json", settings.guard_tokenizer_sha256),
         ):
             path = Path(
-                hf_hub_download(settings.guard_model, name, cache_dir=settings.models_dir or None)
+                hf_hub_download(
+                    settings.guard_model,
+                    name,
+                    revision=settings.guard_revision,
+                    cache_dir=settings.models_dir or None,
+                )
             )
             _check_sha256(path, sha256)
             paths.append(path)

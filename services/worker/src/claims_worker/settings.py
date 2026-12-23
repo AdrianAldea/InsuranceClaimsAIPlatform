@@ -63,12 +63,13 @@ class WorkerSettings(BaseSettings):
     # The classifier for hidden instructions (see documents/guard.py). Empty: fixed phrases
     # only. The SHA-256 pins the exact files; change them together with the model.
     guard_model: str = ""
+    guard_revision: str = "e06f9626dc214338093993e1ac7a6bc687b1a555"  # the commit on the Hub
     guard_file: str = "onnx/model_quantized.onnx"
     guard_file_sha256: str = "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7"
     guard_tokenizer_sha256: str = "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1"
-    # Low on purpose. In 28 claims and 8 documents, harmless texts scored 0.007 at most, and a
-    # planted order between 0.34 and 0.62, depending on the lines around it. A false alarm costs
-    # a look at the document; a missed order reaches the agents.
+    # Low on purpose. Of 28 claims, 8 documents and every policy clause, one harmless text scored
+    # above 0.06. The same planted order scored 0.22 to 0.62, depending on the lines around it.
+    # A false alarm costs a look at the document; a missed order reaches the agents.
     guard_threshold: float = 0.2
     models_dir: str = ""  # where the classifier is kept; empty: Hugging Face's own folder
 
