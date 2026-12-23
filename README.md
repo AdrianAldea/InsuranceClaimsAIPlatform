@@ -36,7 +36,7 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Multi-agent orchestration | A LangGraph workflow runs three specialised agents (intake, coverage and review) with fixed routing | `workflow/graph.py` |
 | Human in the loop | A claim pauses for the customer, a fraud specialist or a handler, and resumes days later | `workflow/nodes.py` |
 | Durable workflow | State is saved in PostgreSQL after every step, so a claim survives a restart | `runner.py` |
-| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, a list of problems from review | `agents/` |
+| Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, the answers to five questions from review | `agents/` |
 | Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
 | Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
 | Rules plus model | Code calculates the payout and the fraud score. The coverage model never sees amounts. | `rules/` |

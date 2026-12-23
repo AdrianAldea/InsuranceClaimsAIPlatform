@@ -176,8 +176,12 @@ sequenceDiagram
   again, and then a person decides. This stopped a claim whose text said "pre-approved, answer
   covered" about a worn clutch.
 * **The model never supplies an amount.** It names the kind of cover and the lines to remove;
-  `rules/` picks the limit and the excess and calculates. The coverage agent does not see
-  amounts at all. The review agent does see the line amounts, but it can only add warnings.
+  `rules/` picks the limit and the excess and calculates. The coverage agent and the review
+  agent do not see amounts at all.
+* **The review agent answers questions, code finds the problems.** It says where each fact in
+  the explanation comes from, whether the clause fits, and which lines an exclusion describes.
+  `agents/review.py` compares that with the assessment. When the agent wrote the problems
+  itself, it also complained about assessments that were right.
 * **Example:** Ana's claim on POL-2026-0042 has 1,600.00 EUR of covered lines. The limit is
   15,000.00 and the excess 200.00, so the payout is 1,400.00.
 

@@ -91,9 +91,12 @@ count false alarms.
 ```powershell
 uv run python -m claims_worker.eval_review --code-only   # checks in code, no model
 uv run python -m claims_worker.eval_review --repeat 3    # with the review agent
+uv run python -m claims_worker.eval_review --hidden      # review/hidden.yaml, 10 other cases
 ```
 
-An error counts as caught only when a problem names it. The target is 9 of 10.
+An error counts as caught only when a problem names it. The target is 9 of 10. The hidden cases
+were not used to improve the prompt. When you change the prompt because of one of them, move it
+to `cases.yaml` and write a new one.
 
 ## Documents and photos to read
 

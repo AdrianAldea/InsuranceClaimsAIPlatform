@@ -143,8 +143,24 @@ uv run python -m claims_worker.eval_review --code-only   # the checks in code al
 uv run python -m claims_worker.eval_review --repeat 3    # with the model
 ```
 
-Code alone finds 10 of the 14, with no false alarm. The other 4 need somebody who reads. The results with the model
-are in [evals/README.md](../../evals/README.md#planted-errors-for-the-reviewer).
+Code alone finds 10 of the 14, with no false alarm. The other 4 need somebody who reads.
+
+**The first measurement changed the design.** The agent used to write a list of problems. qwen3:8b found all 14
+errors that way, but it also complained about correct assessments, such as "L4 was not damaged, so its removal is
+correctly justified". In the app, that sends a good answer back to the coverage agent. A stricter prompt helps a
+little; a different question helps more:
+
+| Before | Now |
+|---|---|
+| "Report the problems you find" | "Which exclusion describes line L4?", "Where does the customer say this?" |
+| The model decides what is wrong | `find_problems` in `agents/review.py` compares the answers with the assessment |
+
+A line that is not paid and that an exclusion really describes gives no problem, whatever the model writes about it.
+And when the model says that the customer mentioned a race, code looks for those words in the claim.
+
+`evals/review/hidden.yaml` has 10 more cases that were written before this change and not used to tune it. A score on
+cases that you tuned with is always too good; it is the same reason why you don't test a trained model on its
+training data. The results are in [evals/README.md](../../evals/README.md#planted-errors-for-the-reviewer).
 
 ## What the hand test found
 

@@ -202,7 +202,8 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
   characters, at most 200 lines, and amounts that the database can store.
 * The audit log holds IDs only, and the database checks it
   ([architecture.md, section 7](../architecture.md#what-the-permanent-history-keeps)).
-
+* The review agent no longer writes its problems itself: it answers five questions, and code
+  compares the answers with the assessment ([phase-3.md, step 7](phase-3.md)).
 * Files are in a Docker volume, scans and photos are accepted, and the worker reads them
   ([Phase 3](phase-3.md)). The PDF code of step 4 is now in `services/documents`.
 
