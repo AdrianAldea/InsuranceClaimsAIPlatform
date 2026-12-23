@@ -5,7 +5,8 @@ it is refused with a clear message. Docling reads scans later (Phase 3).
 
 The repair estimate format is the invented garage's (see data/samples/): one line per row,
 ``L1  Replace rear bumper  661.16  138.84``, then ``Total  <net>  <vat>  <gross>``. The
-total is checked against the lines, so a misread amount cannot slip through quietly.
+total is checked against the lines, so a misread amount cannot slip through quietly. The
+lines then follow the same rules as lines typed in on the screen (``EstimateIn``).
 """
 
 from __future__ import annotations
@@ -17,13 +18,20 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
+from pydantic import TypeAdapter, ValidationError
 from pypdf import PdfReader
+
+from claims_api.schemas import EstimateIn, EstimateLineIn
 
 logger = logging.getLogger(__name__)
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_PAGES = 20
-_LINE = re.compile(r"^(L\d{1,3})\s+(.+?)\s+(\d+\.\d{2})\s+(\d+\.\d{2})$")
+MAX_TOTAL = Decimal("9999999999.99")  # the most that numeric(12, 2) can hold
+_ESTIMATE: TypeAdapter[list[EstimateLineIn]] = TypeAdapter(EstimateIn)
+_LINE = re.compile(
+    r"^(?P<line_id>L\d{1,3})\s+(?P<description>.+?)\s+(?P<net>\d+\.\d{2})\s+(?P<vat>\d+\.\d{2})$"
+)
 _TOTAL = re.compile(r"^Total\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})$")
 _LOOKS_LIKE_LINE = re.compile(r"^L\d{1,3}\s")
 
@@ -37,14 +45,6 @@ class PdfText:
     pages: int
     text: str
     sha256: str
-
-
-@dataclass(frozen=True)
-class ParsedLine:
-    line_id: str
-    description: str
-    net: Decimal
-    vat: Decimal
 
 
 def read_pdf(content: bytes) -> PdfText:
@@ -76,18 +76,23 @@ def _extract_text(content: bytes) -> tuple[int, str]:
     if pages > MAX_PAGES:
         raise DocumentError(f"the PDF has more than {MAX_PAGES} pages")
     text = "\n".join(page.extract_text() for page in reader.pages)
-    # Some PDFs carry NUL characters; PostgreSQL text cannot store them.
-    return pages, text.replace("\x00", "")
+    return pages, storable(text)
 
 
-def parse_estimate(text: str) -> list[ParsedLine]:
-    lines: list[ParsedLine] = []
+def storable(text: str) -> str:
+    """The text without what PostgreSQL cannot store, which some PDFs carry: NUL characters
+    and lone surrogates (half of a two-part character, such as an emoji)."""
+    return text.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
+
+
+def parse_estimate(text: str) -> list[EstimateLineIn]:
+    rows: list[dict[str, str]] = []
     unreadable: list[str] = []
     total: tuple[Decimal, Decimal, Decimal] | None = None
     for raw in text.splitlines():
         row = " ".join(raw.split())  # PDF text often has odd spacing
         if match := _LINE.match(row):
-            lines.append(ParsedLine(match[1], match[2], Decimal(match[3]), Decimal(match[4])))
+            rows.append(match.groupdict())
         elif match := _TOTAL.match(row):
             total = (Decimal(match[1]), Decimal(match[2]), Decimal(match[3]))
         elif _LOOKS_LIKE_LINE.match(row):
@@ -95,13 +100,14 @@ def parse_estimate(text: str) -> list[ParsedLine]:
     if unreadable:
         # Never skip a line silently: a skipped line is money the customer doesn't get.
         raise DocumentError(f"these lines could not be read: {'; '.join(unreadable[:3])}")
-    if not lines:
+    if not rows:
         raise DocumentError("no estimate lines found (expected rows like 'L1 ... 100.00 21.00')")
     if total is None:
         raise DocumentError("no 'Total net vat gross' line found, so the lines cannot be checked")
-    ids = [line.line_id for line in lines]
+    ids = [row["line_id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise DocumentError("an estimate line number appears twice")
+    lines = _check_rules(rows)
     net = sum((line.net for line in lines), Decimal(0))
     vat = sum((line.vat for line in lines), Decimal(0))
     if (net, vat, net + vat) != total:
@@ -109,4 +115,19 @@ def parse_estimate(text: str) -> list[ParsedLine]:
             f"the lines add up to {net} + {vat} = {net + vat}, "
             f"but the estimate's total says {total[2]}"
         )
+    if total[2] > MAX_TOTAL:
+        raise DocumentError(f"the estimate's total is too high: {total[2]}")
     return lines
+
+
+def _check_rules(rows: list[dict[str, str]]) -> list[EstimateLineIn]:
+    """The rows as estimate lines, or the first rule that they break."""
+    try:
+        return _ESTIMATE.validate_python(rows)
+    except ValidationError as error:
+        first = error.errors()[0]
+        where = "the estimate"
+        if first["loc"]:  # (row number, field), or empty when the whole list is the problem
+            row, *field = first["loc"]
+            where = ", ".join([f"line {rows[int(row)]['line_id']}", *map(str, field)])
+        raise DocumentError(f"{where}: {first['msg']}") from error

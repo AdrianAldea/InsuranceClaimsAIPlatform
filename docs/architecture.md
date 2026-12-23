@@ -97,7 +97,7 @@ What the API checks before it writes anything:
 | Creating a claim on someone else's policy, or the wrong role | 403 |
 | Opening someone else's claim | 404, so nobody can find out which claims exist |
 | Not possible in the claim's current status, or a newer recommendation exists | 409 |
-| Invalid data (future date, negative amount), or a PDF that cannot be read | 422 with the reasons |
+| Invalid data (future date, negative amount), a PDF that cannot be read, or estimate lines in a PDF that break the rules for typed lines | 422 with the reasons |
 
 ## 3. Python asks the .NET policy service a question over MCP
 

@@ -26,7 +26,7 @@ from claims_api.claim_service import (
 )
 from claims_api.db import SessionDep
 from claims_api.models import Claim, ClaimStatus, EstimateLine
-from claims_api.schemas import ClaimCreate, EstimateLineIn
+from claims_api.schemas import ClaimCreate, EstimateLineRead
 
 router = APIRouter(prefix="/claims", tags=["claims"])
 
@@ -77,7 +77,7 @@ def delete_draft(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{claim_id}/estimate", response_model=list[EstimateLineIn])
+@router.get("/{claim_id}/estimate", response_model=list[EstimateLineRead])
 def get_estimate(claim_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> list[EstimateLine]:
     find_claim(session, claim_id, user)
     return estimate_of(session, claim_id)

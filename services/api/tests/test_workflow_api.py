@@ -1,12 +1,15 @@
 """Workflow endpoints that need no worker. The full flow is in the worker's test_runner.py."""
 
+import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from simple_pdf import make_pdf
 from sqlalchemy import text
 
 from claims_api import db
+from claims_api.documents import storable
 
 SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples"
 
@@ -164,15 +167,31 @@ def test_a_customer_can_delete_a_draft_but_not_a_submitted_claim(client: TestCli
     assert client.delete(f"/claims/{submitted}").status_code == 409
 
 
-def test_bad_input_gets_422_not_500(client: TestClient) -> None:
+def test_bad_input_gets_422_not_500(client: TestClient, staff: TestClient) -> None:
     nul = {**CLAIM, "description": "Hit\x00 overnight."}
     assert client.post("/claims", json=nul).status_code == 422
+    # Staff may type any policy number, so this one is not stopped by "not your policy".
+    nul = {**CLAIM, "policy_number": "POL\x00-1"}
+    assert staff.post("/claims", json=nul).status_code == 422
     line = {"line_id": "L1", "description": "Rear bumper", "net": "661.16", "vat": "138.84"}
     too_much = {**CLAIM, "estimate": [{**line, "betterment": "900.00"}]}
     assert client.post("/claims", json=too_much).status_code == 422
     claim_id = client.post("/claims", json=CLAIM).json()["id"]
     twice = {"text": "Here.", "estimate": [line, line]}
     assert client.post(f"/claims/{claim_id}/answers", json=twice).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ['"description": "Half an emoji: \\ud83d."', '"amount_claimed": NaN'],
+    ids=["text", "NaN"],
+)
+def test_a_value_that_json_cannot_repeat_gets_422(client: TestClient, bad: str) -> None:
+    body = json.dumps(CLAIM)[:-1] + f", {bad}}}"  # the last of two equal keys counts
+    response = client.post("/claims", content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    reason = response.json()["detail"][0]
+    assert reason["loc"] == ["body", bad.split('"')[1]] and "input" not in reason
 
 
 def test_file_names_with_accents_download(client: TestClient, staff: TestClient) -> None:
@@ -201,3 +220,51 @@ def test_an_estimate_must_have_a_total_and_no_unreadable_lines(client: TestClien
     assert "could not be read" in refused(
         ["L1 Bumper 100.00 21.00", "L2 Paint 50,00 10,50", "Total 100.00 21.00 121.00"]
     )
+
+
+@pytest.mark.parametrize(
+    ("rows", "reason"),
+    [
+        (["L1 X 100.00 21.00", "Total 100.00 21.00 121.00"], "line L1, description"),
+        ([f"L1 {'x' * 501} 100.00 21.00", "Total 100.00 21.00 121.00"], "line L1, description"),
+        (["L1 Bumper 99999999999.00 0.00", "Total 99999999999.00 0.00 99999999999.00"], "net"),
+        (
+            ["L1 Bumper 9999999999.00 0.00", "L2 Paint 1.00 0.00"]
+            + ["Total 10000000000.00 0.00 10000000000.00"],
+            "total is too high",
+        ),
+        (
+            [f"L{n} Part 1.00 0.00" for n in range(1, 202)] + ["Total 201.00 0.00 201.00"],
+            "at most 200",
+        ),
+    ],
+    ids=["one letter", "long text", "high amount", "high total", "201 lines"],
+)
+def test_pdf_lines_follow_the_same_rules_as_typed_lines(
+    client: TestClient, rows: list[str], reason: str
+) -> None:
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    pages = [rows[i : i + 50] for i in range(0, len(rows), 50)]
+    files = {"file": ("e.pdf", make_pdf(pages), "application/pdf")}
+    url = f"/claims/{claim_id}/files"
+    response = client.post(url, data={"kind": "repair_estimate"}, files=files)
+    assert response.status_code == 422
+    assert reason in response.json()["detail"]
+    lines = client.get(f"/claims/{claim_id}/estimate").json()
+    assert [line["description"] for line in lines] == ["Replace rear bumper"]  # unchanged
+
+
+def test_a_stored_line_that_breaks_todays_rules_can_still_be_read(client: TestClient) -> None:
+    claim_id = client.post("/claims", json=CLAIM).json()["id"]
+    with db.get_engine().begin() as conn:
+        conn.execute(
+            text("UPDATE estimate_line SET description = 'X' WHERE claim_id = :id"),
+            {"id": claim_id},
+        )
+    response = client.get(f"/claims/{claim_id}/estimate")
+    assert response.status_code == 200
+    assert response.json()[0]["description"] == "X"
+
+
+def test_text_that_postgresql_cannot_store_is_dropped_from_a_pdf() -> None:
+    assert storable("Bumper\x00 \ud83dand paint") == "Bumper and paint"
