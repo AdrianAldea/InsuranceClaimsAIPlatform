@@ -294,7 +294,7 @@ the claim's id, the time, the action, who did it, and a few details:
 
 | Row | Details it keeps | Where the rest is |
 | --- | --- | --- |
-| Answer, specialist finding, decision | Job id and pause id. For a decision also the recommendation version, the reason code, the removed line ids and a corrected cover type | The text: `claim_job`, `decision` |
+| Answer, specialist finding, decision | Job id and pause id. For a decision also the recommendation version, the reason code, the removed line ids and the chosen cover type | The text: `claim_job`, `decision` |
 | Uploaded file | File id, kind, number of pages and lines | Name and contents: `claim_file` |
 | Finished step | Wording version, prompt version, kinds of missing documents, new status | Results: `recommendation`, `claim` and the saved workflow state |
 | Pause | Pause id, missing documents or the role that decides | |
