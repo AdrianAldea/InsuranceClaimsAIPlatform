@@ -208,5 +208,5 @@ required check for `main` in GitHub: *Settings → Branches → Add rule → Req
 
 See the plan's section *AI features: built and planned*. Next in line: OCR for scanned PDFs,
 deadlines and reminders (Phase 3), then reranking and query rewriting (Phase 4).
-The model evals with qwen3:8b pass 3 of 5; C02 and C03 are model mistakes to work on with
-better prompts or a bigger model.
+The model evals with qwen3:8b passed 3 of 5 then. New prompts and more checks in code came on
+23 December; the results are in [evals/README.md](../../evals/README.md#results-with-qwen38b).

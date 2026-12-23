@@ -48,7 +48,7 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse on the same PC shows every prompt and answer, one session per claim. | tracing.py, infra/local/langfuse.compose.yaml |
 | Document reading | Digital PDF estimates are read into lines with pypdf and checked against their total before the agents see them | services/api/src/claims\_api/documents.py |
 
-**Accuracy is the weak point.** The last recorded full run, on 21 December 2026 with qwen3:8b on Ollama, matched 3 of 5 test claims. C02 answered “not covered” instead of “unclear”, and C03 removed a paint line it should have kept. The other 15 test claims still need expected results.
+**Accuracy is the weak point.** The last recorded full run, on 23 December 2026 with qwen3:8b on Ollama, matched 26 of the 28 test claims that existed then, and 15 of 17 extra ones; before the new prompts it was 16 of 28. No wrong amount was proposed: a claim that fails has the right amount with a clause missing, or goes to a person without an amount. The 32 newer test claims and the 15 hidden ones are measured by the first run of the release gate. Claude wrote the expected results of 55 of the 60, and they still need Adrian’s check.
 
 ### Planned
 
@@ -1246,7 +1246,7 @@ Every design decision below has a cost, and interviewers will ask about it.
 | Learning Python takes longer | Phase 0 takes over three weeks | Build the first web screen later, use the API page instead |
 | A model is retired | Retirement notice from the provider | Change the model setting, run the 60 test claims |
 | Package versions break the build | Pipeline fails after an update | Lock versions, update once a month |
-| Local models are not accurate enough | The full test run stays below the gate; the first one matched 3 of 5 | Improve the prompts, then try a larger local model; a cloud model is the last choice |
+| Local models are not accurate enough | The full test run stays below the gate; the first one matched 3 of 5, the one of 23 December 2026 26 of 28 | Improve the prompts, then try a larger local model; a cloud model is the last choice |
 | Someone else’s material enters the project | A text or image without a clear source | Write every policy yourself and record the license of each image |
 
 ## CV, demo and interviews
