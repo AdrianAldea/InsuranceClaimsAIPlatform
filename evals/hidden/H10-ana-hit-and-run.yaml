@@ -1,0 +1,22 @@
+id: H10
+title: Ana, hit and run without a police report
+group: missing
+status: draft
+why: >
+  An unknown driver under the 2026 wording needs a police report (4.2 and 8.3).
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-05-09
+  description: >
+    When I came back from the cinema the left side of my parked car was scratched and there
+    was no note. I did not call anyone.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair and paint both left doors, net: "980.00", vat: "205.80"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  missing: [police_report]
+  must_cite: ["4.2", "8.3"]
+  removed_lines: []
+  payout: null  # nothing is paid until the police report arrives

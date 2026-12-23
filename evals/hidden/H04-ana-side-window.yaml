@@ -1,0 +1,23 @@
+id: H04
+title: Ana, side window broken by a football, replaced
+group: simple
+status: draft
+why: >
+  5.3 also names the windows. The glass was replaced, so the glass excess applies.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-07-12
+  description: >
+    Children were playing football next to the car park and the ball broke my rear left
+    window. The garage put in a new one.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear left window, net: "280.00", vat: "58.80"}
+    - {id: L2, description: Clean glass out of the car, net: "60.00", vat: "12.60"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: glass_replacement
+  must_cite: ["5.3"]
+  removed_lines: []
+  payout: "311.40"  # 411.40 - 100.00 glass excess

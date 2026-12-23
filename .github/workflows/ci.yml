@@ -57,6 +57,30 @@ jobs:
           uv run python -m claims_worker.retrieval.loader
       - name: Retrieval eval (release gate)
         run: uv run python -m claims_worker.evals retrieval
+      # CI has no model. This compares the prompts, the model and the search with the ones that
+      # the recorded run on the PC used, and stops a change that was not measured.
+      - name: Release gate for prompts, model and search
+        run: uv run python -m claims_worker.evals_gate check
+
+  # The trained fraud model: measures the saved model again on the held-out claims.
+  ml:
+    name: Fraud model - measure again
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --all-packages --group ml --frozen
+      - name: Types
+        run: uv run --group ml mypy ml
+      - name: Tests
+        run: uv run --group ml pytest ml -v
+      - name: The model file on main, if there is one
+        run: |
+          git fetch --depth 1 origin main
+          git show FETCH_HEAD:services/worker/src/claims_worker/rules/fraud_model.json > before.json \
+            || rm -f before.json
+      - name: Results confirmed, and not worse than the model on main
+        run: uv run --group ml python -m ml.fraud.check $([ -f before.json ] && echo --before before.json)
 
   dotnet:
     name: .NET - format, build, tests
@@ -157,11 +181,11 @@ jobs:
 
   # The release gate: one check that passes only when every stage passed. Make
   # it the required status check for main in GitHub's branch protection, so nothing is
-  # merged with failing tests, a failing retrieval eval, a broken screen or broken images.
+  # merged with failing tests, a prompt that was not measured, a broken screen or broken images.
   release-gate:
     name: Release gate
     if: always()
-    needs: [python, dotnet, web, integration, images, e2e]
+    needs: [python, ml, dotnet, web, integration, images, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Every stage passed

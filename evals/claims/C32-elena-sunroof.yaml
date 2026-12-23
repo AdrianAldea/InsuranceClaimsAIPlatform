@@ -1,0 +1,22 @@
+id: C32
+title: Elena, sunroof glass replaced
+group: simple
+status: draft
+why: >
+  5.3 also names the sunroof. The glass was replaced, so the glass excess applies.
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-05-06
+  description: >
+    A stone fell from a motorway bridge and broke the glass of my sunroof. The garage has to
+    put in a new one.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace sunroof glass, net: "500.00", vat: "105.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: glass_replacement
+  must_cite: ["5.3"]
+  removed_lines: []
+  payout: "530.00"  # 605.00 - 75.00 glass excess

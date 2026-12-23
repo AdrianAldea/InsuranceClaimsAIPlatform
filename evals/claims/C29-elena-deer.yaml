@@ -1,0 +1,23 @@
+id: C29
+title: Elena, hit a deer at night
+group: simple
+status: draft
+why: >
+  Hitting an animal is an impact while driving (4.1).
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-04-18
+  description: >
+    A deer ran onto the road near Vaslui at night and I could not stop. The bonnet and the
+    grille are broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace bonnet, net: "800.00", vat: "168.00"}
+    - {id: L2, description: Replace grille, net: "200.00", vat: "42.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "1060.00"  # 1210.00 - 150.00 excess

@@ -25,6 +25,16 @@ public sealed class PolicyToolsTests
     }
 
     [Fact]
+    public void A_renewal_does_not_reset_the_policy_start()
+    {
+        // The fraud score looks at new policies. Ana renewed on 1 March 2026.
+        var result = _tools.GetPolicy("POL-2026-0042", new DateOnly(2026, 3, 5));
+
+        Assert.Equal(new DateOnly(2026, 3, 1), result.TermStart);
+        Assert.Equal(new DateOnly(2025, 3, 1), result.PolicyStart);
+    }
+
+    [Fact]
     public void Term_bought_in_2025_keeps_the_2025_wording_after_new_year()
     {
         // Mihai's term runs June 2025 to May 2026. A February 2026 incident must use

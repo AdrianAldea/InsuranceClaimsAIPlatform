@@ -74,13 +74,20 @@ services:
       # Limits on one model call, so a stuck call cannot hold up every claim.
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-120}
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-4000}
+      # Optional help for unclear claims: a stronger model, one rewritten search.
+      STRONG_CHAT_MODEL: ${STRONG_CHAT_MODEL:-}
+      QUERY_REWRITE: ${QUERY_REWRITE:-false}
+      MAX_CLAUSES: ${MAX_CLAUSES:-8}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
       # The review agent, and optional Langfuse tracing (empty keys: off).
       REVIEW_AGENT: ${REVIEW_AGENT:-true}
+      # "model": the trained fraud model; "rules": the hand-written rules.
+      FRAUD_SCORE: ${FRAUD_SCORE:-model}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
-      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://host.docker.internal:3002}
+      LANGFUSE_HIDE_TEXT: ${LANGFUSE_HIDE_TEXT:-false}
     extra_hosts:
       - "host.docker.internal:host-gateway"  # needed on Linux; Docker Desktop has it already
     depends_on:

@@ -41,7 +41,7 @@ def extract_facts(
     prompt = load_prompt("intake")
     text = description + "".join(f"\n\nLater answer from the customer:\n{a}" for a in answers)
     messages = [SystemMessage(prompt.text), HumanMessage(f"<<<\n{text}\n>>>")]
-    return ask(model, IntakeFacts, messages), prompt.version
+    return ask(model, IntakeFacts, messages, prompt), prompt.version
 
 
 # Documents each wording asks for, by incident type. The 2026 wording added the police

@@ -1,0 +1,27 @@
+id: C53
+title: Ana, expensive parking damage on the second day
+group: fraud
+status: draft
+why: >
+  The incident is on the second day of the first policy and costs almost three times the
+  usual amount for parking damage. The 2025 wording covers it without a police report (4.2).
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2025-03-02
+  reported_on: 2025-03-03
+  amount_claimed: "3267.00"
+  description: >
+    My car was parked in the street and somebody hit it and drove away. The whole left side
+    is damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace both left doors, net: "1800.00", vat: "378.00"}
+    - {id: L2, description: Paint left side, net: "900.00", vat: "189.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: parked
+  must_cite: ["4.2"]
+  removed_lines: []
+  payout: "3067.00"  # 3267.00 - 200.00 excess
+  refer_to_specialist: true

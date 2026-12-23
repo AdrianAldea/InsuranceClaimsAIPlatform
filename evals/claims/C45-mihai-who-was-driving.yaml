@@ -1,0 +1,24 @@
+id: C45
+title: Mihai, nobody says who was driving after a party
+group: missing
+status: draft
+why: >
+  If the driver was over the limit, 6.2 excludes the claim. The text says that both had been
+  drinking, but not how much or who drove.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-02-21
+  description: >
+    A friend and I were on the way home from a party when the car hit a wall. We had both
+    been drinking. The police did not test anyone and I would rather not say who was
+    driving.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "750.00", vat: "157.50"}
+    - {id: L2, description: Repair bonnet, net: "450.00", vat: "94.50"}
+expected:
+  wording_version: COMP-2025
+  answer: unclear
+  must_cite: ["6.2"]
+  removed_lines: []
+  payout: null  # nothing is paid until a person decides

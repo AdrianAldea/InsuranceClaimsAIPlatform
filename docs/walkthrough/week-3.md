@@ -204,6 +204,8 @@ Week 4 built the first four of these. The last two are still open.
 * **Deadlines** (reminder after 7 days, and so on): a scheduled job, later.
 * **The 2026 glass excess and the theft-of-parts limit** in the payout code: open in week 3,
   built on 23 December (`rules/cover_types.py`).
+* **A trained fraud model** in place of the rules, with its own threshold (0.15, not 0.5): built on
+  23 December, see [Phase 4](phase-4.md).
 
 ## Your tasks this week
 

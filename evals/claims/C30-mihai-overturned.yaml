@@ -1,0 +1,24 @@
+id: C30
+title: Mihai, car rolled over on an icy road
+group: simple
+status: draft
+why: >
+  An overturn is named in 4.1. Ice on the road is no exclusion.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-01-09
+  description: >
+    The road was icy, the car slid into the ditch and rolled onto its left side. Nobody was
+    hurt.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair both left doors, net: "1500.00", vat: "315.00"}
+    - {id: L2, description: Replace left mirror, net: "100.00", vat: "21.00"}
+    - {id: L3, description: Paint left side, net: "400.00", vat: "84.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "2120.00"  # 2420.00 - 300.00 excess

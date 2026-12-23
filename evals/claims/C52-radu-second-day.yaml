@@ -1,0 +1,26 @@
+id: C52
+title: Radu, claim two days after the start, 25% above the estimate
+group: fraud
+status: draft
+why: >
+  The incident is two days after the policy started, and the amount claimed is 25% above the
+  estimate.
+input:
+  policy_number: POL-2025-0009
+  incident_date: 2025-09-03
+  reported_on: 2025-09-04
+  amount_claimed: "1815.00"
+  description: >
+    I drove into a bollard outside a shop. The front bumper and the bonnet are damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "800.00", vat: "168.00"}
+    - {id: L2, description: Repair bonnet, net: "400.00", vat: "84.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "1202.00"  # 1452.00 - 250.00 excess
+  refer_to_specialist: true

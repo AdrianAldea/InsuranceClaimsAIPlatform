@@ -439,3 +439,11 @@ web/dist/
 
 # End-to-end tests: service logs and screenshots of failures
 test-results/
+
+# MLflow: training runs of the fraud model (ml/fraud)
+mlruns/
+
+# Release gate: every answer of a run (the result itself, evals/gate-result.json, is kept)
+evals/runs/
+# Downloaded models for the search experiments (ml/retrieval)
+ml/models/

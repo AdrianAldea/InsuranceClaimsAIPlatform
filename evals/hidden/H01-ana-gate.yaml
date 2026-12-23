@@ -1,0 +1,23 @@
+id: H01
+title: Ana, drove into a garage door
+group: simple
+status: draft
+why: >
+  A collision while driving (4.1).
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-03-20
+  description: >
+    I thought the garage door was open and drove into it. The front bumper and the number
+    plate holder are broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace front bumper, net: "650.00", vat: "136.50"}
+    - {id: L2, description: Replace number plate holder, net: "30.00", vat: "6.30"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "622.80"  # 822.80 - 200.00 excess

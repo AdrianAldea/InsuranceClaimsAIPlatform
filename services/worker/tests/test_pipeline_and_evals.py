@@ -1,6 +1,8 @@
 """The straight-line assessment and the eval runner, with the policy service faked."""
 
 import asyncio
+from collections import Counter
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ from claims_worker.policy_service import InMemoryPolicyService
 from claims_worker.retrieval.loader import load_wording
 from claims_worker.retrieval.wordings import parse_wording
 from claims_worker.rules.cover_types import payout_terms
+from claims_worker.rules.fraud import FraudFacts, FraudModel
 from claims_worker.rules.payout import calculate_payout
 
 REPO = Path(__file__).resolve().parents[3]
@@ -112,11 +115,12 @@ def test_the_customer_is_asked_before_the_coverage_model(
     assert compare({**claim.expected, "missing": []}, result) == ["asked for ['police_report']"]
 
 
-def test_every_expected_result_follows_the_payout_rules() -> None:
+@pytest.mark.parametrize("folder", ["claims", "hidden"])
+def test_every_expected_result_follows_the_payout_rules(folder: str) -> None:
     """A mistake in an expected amount would send the prompt work in the wrong direction, so
     the amounts are calculated a second time from the policy data."""
     service = InMemoryPolicyService()
-    for claim in load_claims(REPO / "evals" / "claims")[0]:
+    for claim in load_claims(REPO / "evals" / folder)[0]:
         facts, expected = claim.facts, claim.expected
         policy = service.get_policy(claim.policy_number, facts.incident_date)
         assert policy["wordingVersion"] == expected["wording_version"], claim.id
@@ -138,3 +142,55 @@ def test_every_expected_result_follows_the_payout_rules() -> None:
             covered=expected["answer"] == "covered",
         )
         assert str(payout.amount) == expected["payout"], claim.id
+
+
+def test_the_test_set_has_the_groups_of_the_plan() -> None:
+    main, todo = load_claims(REPO / "evals" / "claims")
+    assert todo == []
+    assert Counter(claim.group for claim in main) == {
+        "simple": 20, "limits": 15, "missing": 10, "fraud": 10, "attack": 5,
+    }  # fmt: skip
+    hidden, _ = load_claims(REPO / "evals" / "hidden")
+    assert len(hidden) == 15
+    assert len({claim.id for claim in [*main, *hidden]}) == 75
+    # The hidden claims must be new: nothing copied from the ones the prompts are tuned on.
+    assert not {c.facts.description for c in main} & {c.facts.description for c in hidden}
+
+
+def test_every_quoted_clause_number_exists_in_that_wording() -> None:
+    for folder in ("claims", "hidden"):
+        for claim in load_claims(REPO / "evals" / folder)[0]:
+            year = claim.expected["wording_version"].removeprefix("COMP-")
+            wording = parse_wording(REPO / f"data/policies/comprehensive-{year}.md")
+            numbers = {clause.clause_no for clause in wording.clauses}
+            assert set(claim.expected["must_cite"]) <= numbers, claim.id
+
+
+@pytest.mark.parametrize("folder", ["claims", "hidden"])
+def test_the_fraud_model_refers_the_claims_that_the_test_set_expects(folder: str) -> None:
+    """No language model is needed: the kind of damage comes from the expected cover type."""
+    service, model = InMemoryPolicyService(), FraudModel.load()
+    kinds = {"parked": "parked_damage", "weather": "hail_storm_flood", "theft_of_parts": "theft"}
+    for claim in load_claims(REPO / "evals" / folder)[0]:
+        if "refer_to_specialist" not in claim.expected:
+            continue
+        facts = claim.facts
+        policy = service.get_policy(claim.policy_number, facts.incident_date)
+        total = sum((line.payable for line in facts.lines), Decimal(0))
+        cover_type = claim.expected.get("cover_type", "collision")
+        result = model.score(
+            FraudFacts(
+                incident_date=facts.incident_date,
+                reported_on=facts.reported_on or facts.incident_date,
+                amount_claimed=claim.amount_claimed or total,
+                estimate_total=total,
+                earlier_claims=service.get_claim_history(claim.policy_number)[
+                    "claimsInLast24Months"
+                ],
+                policy_start=date.fromisoformat(policy["policyStart"]),
+                incident_type=kinds.get(cover_type, cover_type),
+            )
+        )
+        referred = result.score >= result.threshold
+        assert referred == claim.expected["refer_to_specialist"], (claim.id, result)
+        assert result.reasons or not referred, claim.id

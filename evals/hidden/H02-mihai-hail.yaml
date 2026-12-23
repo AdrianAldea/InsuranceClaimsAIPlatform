@@ -1,0 +1,23 @@
+id: H02
+title: Mihai, hail in July, 2025 wording
+group: simple
+status: draft
+why: >
+  A named peril (4.3).
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2025-07-14
+  description: >
+    Large hail fell on the motorway while I was waiting under a bridge that was too short.
+    The boot lid and the roof are full of dents.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Paintless dent repair roof, net: "1100.00", vat: "231.00"}
+    - {id: L2, description: Paintless dent repair boot lid, net: "500.00", vat: "105.00"}
+expected:
+  wording_version: COMP-2025
+  answer: covered
+  cover_type: weather
+  must_cite: ["4.3"]
+  removed_lines: []
+  payout: "1636.00"  # 1936.00 - 300.00 excess

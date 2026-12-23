@@ -39,15 +39,16 @@ Paths starting with `agents/`, `retrieval/`, `rules/` or `workflow/`, and the si
 | Structured output | The model’s answers must match a typed schema: claim facts from intake, a coverage result from coverage, a list of problems from review | `agents/` |
 | Grounding checks | Code confirms that every quote is copied exactly from a clause that search returned | `agents/coverage.py` |
 | Bounded self-correction | Coverage gets one retry with the list of problems, then answers “unclear”. The review step can also send it back once. | `agents/coverage.py`, `workflow/nodes.py` |
-| Rules plus model | Code calculates the payout and the fraud score. The coverage model never sees amounts. | `rules/` |
-| Evaluations | Test claims with expected results. Search runs in CI on every push; the full run needs a real model. | `evals.py`, `evals/claims/` |
+| Rules plus model | Code calculates the payout. A small trained model, not a language model, gives the fraud score with its reasons. The coverage model never sees amounts. | `rules/`, `ml/fraud/`, `docs/fraud-model.md` |
+| Evaluations and release gate | 60 test claims and 15 hidden ones. The full run needs a real model, so it runs on the PC; CI blocks a changed prompt, model or search until that run is recorded and not worse. | `evals_gate.py`, `evals/` |
+| Model cascade and query rewrite | Off by default. An answer that cannot be used goes to one rewritten search, then to a stronger model. Each is switched on only if the test claims get better. | `workflow/cascade.py` |
 | Swappable models | Ollama or Azure OpenAI, chosen by a setting; tests use scripted answers | `llm.py` |
 | Audit log and prompt versions | An append-only log records each step, and each coverage answer stores the version of its prompt | `runner.py`, `prompts/` |
 | Model as reviewer | After the code checks, a review agent reads the coverage answer, the clauses it quotes and the estimate. Its coverage problems trigger the one recheck; it never changes an amount and never blocks a claim. | agents/review.py, prompts/review.md |
-| Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse traces when its keys are set. | tracing.py, runner.py |
+| Tracing | An agent\_run row for each model call (step, model, tokens, time, errors), shown on the handler screen. Optional Langfuse on the same PC shows every prompt and answer, one session per claim. | tracing.py, infra/local/langfuse.compose.yaml |
 | Document reading | Digital PDF estimates are read into lines with pypdf and checked against their total before the agents see them | services/api/src/claims\_api/documents.py |
 
-**Accuracy is the weak point.** The last recorded full run, on 23 December 2026 with qwen3:8b on Ollama, matched 26 of 28 test claims and 15 of 17 extra ones written later; before the new prompts it was 16 of 28. No wrong amount was proposed: a claim that fails has the right amount with a clause missing, or goes to a person without an amount. Claude wrote the expected results of 23 of the 28, and they still need Adrian’s check.
+**Accuracy is the weak point.** The last recorded full run, on 23 December 2026 with qwen3:8b on Ollama, matched 26 of the 28 test claims that existed then, and 15 of 17 extra ones; before the new prompts it was 16 of 28. No wrong amount was proposed: a claim that fails has the right amount with a clause missing, or goes to a person without an amount. The 32 newer test claims and the 15 hidden ones are measured by the first run of the release gate. Claude wrote the expected results of 55 of the 60, and they still need Adrian’s check.
 
 ### Planned
 
@@ -579,7 +580,7 @@ def payout(lines, removed_ids, limit, excess, covered):
 3. Track each version, its data and its results in MLflow.
 4. Return the score with its three strongest reasons.
 
-With about 8% fraud in the data, a plain logistic model rarely reaches a score of 0.5. Choose the referral threshold from precision and recall on held-out claims, calibrate the scores, record the chosen value with the model version in MLflow, and report PR-AUC. The 0.5 used below is a starting value.
+With about 8% fraud in the data, a plain logistic model rarely reaches a score of 0.5. Choose the referral threshold from precision and recall on held-out claims, calibrate the scores, record the chosen value with the model version in MLflow, and report PR-AUC. The 0.5 used below is a starting value; the model trained on 23 December 2026 uses 0.15.
 
 | Useful signals | Never used |
 | --- | --- |
@@ -1086,10 +1087,10 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 
 ### Phase 4: Fraud model and quality tests (weeks 10–11)
 
-- [ ] Generate the invented claims and train the fraud model
-- [ ] Track versions in MLflow
-- [ ] Finish the test set at 60 claims plus 15 hidden ones
-- [ ] Add the release gate to the pipeline
+- [x] Generate the invented claims and train the fraud model
+- [x] Track versions in MLflow
+- [x] Finish the test set at 60 claims plus 15 hidden ones (55 and 15 of the expected results are drafts to confirm)
+- [x] Add the release gate to the pipeline
 - [ ] Record prompts, tokens and cost in Langfuse; add the model cascade, prompt caching and batch evaluation
 - [ ] Add reranking and one query rewrite, and keep each only if it beats hybrid search on the test claims
 
@@ -1202,16 +1203,17 @@ InsuranceClaimsAIPlatform/
 │   ├── api/               FastAPI: claims, files, decisions
 │   ├── worker/            in src/claims_worker/:
 │   │   ├── workflow/      the graph and its steps
-│   │   ├── agents/        intake, coverage, review
+│   │   ├── agents/        intake, coverage, review, search query
 │   │   ├── prompts/       one file per agent
-│   │   ├── rules/         payout and fraud score
+│   │   ├── rules/         payout, fraud score and its trained model
 │   │   └── retrieval/     loading and finding clauses
 │   └── policy-service/    .NET 10 with MCP tools
 ├── web/                   React and TypeScript
 ├── e2e/                   browser tests of the whole platform
-├── evals/                 test claims and expected results
+├── ml/                    training the fraud model, comparing search methods
+├── evals/                 test claims, expected results, release gate
 ├── data/                  invented policies and sample PDFs
-├── infra/                 database setup, later Helm
+├── infra/                 database setup, Langfuse for your PC, later Helm
 ├── docs/                  architecture, tests, walkthroughs, decisions
 ├── .github/workflows/     delivery pipeline
 ├── compose.yaml

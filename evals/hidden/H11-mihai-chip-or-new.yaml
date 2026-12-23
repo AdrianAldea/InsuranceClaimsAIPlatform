@@ -1,0 +1,23 @@
+id: H11
+title: Mihai, chip repaired, but the estimate has a new windscreen
+group: missing
+status: draft
+why: >
+  The description says repaired, the estimate says replaced. A person has to ask which one
+  is true. Any clause may be cited.
+input:
+  policy_number: POL-2025-0117
+  incident_date: 2026-04-30
+  description: >
+    A small stone made a chip in the windscreen. The glass shop filled it in twenty minutes
+    and I kept my windscreen.
+  documents: [repair_estimate]
+  estimate:
+    - {id: L1, description: Replace windscreen, net: "480.00", vat: "100.80"}
+    - {id: L2, description: Calibrate camera, net: "120.00", vat: "25.20"}
+expected:
+  wording_version: COMP-2025
+  answer: unclear
+  must_cite: []
+  removed_lines: []
+  payout: null  # nothing is paid until a person decides

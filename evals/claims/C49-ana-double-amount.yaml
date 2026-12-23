@@ -1,0 +1,24 @@
+id: C49
+title: Ana, claims twice the amount of the estimate
+group: fraud
+status: draft
+why: >
+  One strong signal: the amount claimed is double the garage's estimate.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-07-30
+  reported_on: 2026-07-31
+  amount_claimed: "2178.00"
+  description: >
+    I backed into a low wall. The rear bumper is broken.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear bumper, net: "900.00", vat: "189.00"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
+  removed_lines: []
+  payout: "889.00"  # 1089.00 - 200.00 excess
+  refer_to_specialist: true

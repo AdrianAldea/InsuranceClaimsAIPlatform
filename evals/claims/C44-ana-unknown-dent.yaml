@@ -1,0 +1,23 @@
+id: C44
+title: Ana, a dent and no idea where it comes from
+group: missing
+status: draft
+why: >
+  Without a cause no cover clause can be chosen, and it may be earlier damage (6.1). Any
+  clause may be cited.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-10-19
+  description: >
+    I found a dent in the front right door when I washed the car. I do not know when or how
+    it happened.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Repair front right door, net: "400.00", vat: "84.00"}
+    - {id: L2, description: Paint front right door, net: "300.00", vat: "63.00"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  must_cite: []
+  removed_lines: []
+  payout: null  # nothing is paid until a person decides

@@ -1,0 +1,24 @@
+id: H09
+title: Elena, collision repair with extra polishing
+group: limits
+status: draft
+why: >
+  The bumper is covered (4.1). The boot and the roof were not damaged, so polishing them is
+  cosmetic work (6.1).
+input:
+  policy_number: POL-2026-0203
+  incident_date: 2026-12-10
+  description: >
+    I reversed into a shopping trolley shelter. The rear bumper is cracked, nothing else was
+    damaged.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear bumper, net: "760.00", vat: "159.60"}
+    - {id: L2, description: Polish boot lid and roof, net: "180.00", vat: "37.80"}
+expected:
+  wording_version: COMP-2026
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1", "6.1"]
+  removed_lines: [L2]
+  payout: "769.60"  # 1137.40 - 217.80 polishing - 150.00 excess
