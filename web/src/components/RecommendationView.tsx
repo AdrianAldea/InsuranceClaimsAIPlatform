@@ -85,11 +85,11 @@ export function RecommendationView({ recommendation, opened, onOpen }: Props) {
             </p>
           )}
           <ul className="citations">
-            {coverage.citations.map((c) => {
+            {coverage.citations.map((c, i) => {
               const clause = byNo.get(c.clause_id);
               const isOpen = opened.has(c.clause_id);
               return (
-                <li key={c.clause_id} id={`clause-${c.clause_id}`}>
+                <li key={i} id={`clause-${c.clause_id}`}>
                   <button
                     type="button"
                     className="link"

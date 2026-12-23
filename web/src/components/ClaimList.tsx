@@ -67,12 +67,12 @@ export function ClaimList({ user }: { user: User }) {
       ) : shown.length === 0 ? (
         <p>No claims yet.</p>
       ) : (
-        <table>
+        <table className="claims">
           <thead>
             <tr>
               <th>Claim</th>
               <th>Status</th>
-              <th>Policy</th>
+              <th className="policy">Policy</th>
               <th>Incident</th>
               <th className="num">Claimed</th>
               <th className="num">Approved</th>
@@ -85,7 +85,7 @@ export function ClaimList({ user }: { user: User }) {
                   <a href={`#/claims/${c.id}`}>{c.reference}</a>
                 </td>
                 <td>{staff ? <StatusBadge status={c.status ?? "draft"} /> : c.customer_status}</td>
-                <td>{c.policy_number}</td>
+                <td className="policy">{c.policy_number}</td>
                 <td>{c.incident_date}</td>
                 <td className="num">{c.amount_claimed}</td>
                 <td className="num">{c.amount_approved ?? ""}</td>

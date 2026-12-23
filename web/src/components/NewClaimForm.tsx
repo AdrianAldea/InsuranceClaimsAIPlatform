@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
-import { amount, cents, euros, isAmount, toggled, words } from "../helpers";
+import { amount, cents, draftProblem, euros, isAmount, toggled, words } from "../helpers";
 import { DOCUMENT_TYPES, type DocumentType, type User } from "../types";
 import { PDF_OR_PHOTO } from "./Files";
 
@@ -81,13 +81,18 @@ export function NewClaimForm({ user }: { user: User }) {
       const files: [DocumentType, File][] = photos.map((photo) => ["photos", photo]);
       if (policeFile) files.unshift(["police_report", policeFile]);
       if (estimateFile) files.unshift(["repair_estimate", estimateFile]);
+      // The draft exists now. Whatever goes wrong from here is shown on its page, where the
+      // customer can upload another file, submit it or delete it. This form would make a
+      // second claim for the same damage, with the same photos.
       const { refused } = await api.uploadFiles(claim.id, files);
-      if (refused.length > 0) {
-        // The draft exists: its page lets the customer upload another file, or delete it.
-        sessionStorage.setItem("uploadError", refused.join(", "));
-      } else {
-        await api.submit(claim.id);
-      }
+      const problem =
+        refused.length > 0
+          ? `Not uploaded: ${refused.join(", ")}`
+          : await api.submit(claim.id).then(
+              () => "",
+              (e: Error) => `Not submitted: ${e.message}`,
+            );
+      if (problem) sessionStorage.setItem(draftProblem(claim.id), problem);
       window.location.hash = `#/claims/${claim.id}`;
     } catch (e) {
       setError((e as Error).message);
