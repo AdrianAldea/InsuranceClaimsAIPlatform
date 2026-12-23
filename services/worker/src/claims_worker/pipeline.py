@@ -31,7 +31,7 @@ from claims_worker.agents.coverage import (
     assess_coverage,
 )
 from claims_worker.agents.intake import IntakeFacts, extract_facts, missing_items
-from claims_worker.retrieval.search import SearchHit, hybrid_search
+from claims_worker.retrieval.search import MAX_RESULTS, SearchHit, hybrid_search
 from claims_worker.rules.cover_types import payout_terms
 from claims_worker.rules.payout import PayoutResult, calculate_payout
 
@@ -52,14 +52,21 @@ def search_query(claim: ClaimFacts) -> str:
 
 
 def find_clauses(
-    conn: psycopg.Connection, embeddings: Embeddings, embedding_model: str, claim: ClaimFacts
+    conn: psycopg.Connection,
+    embeddings: Embeddings,
+    embedding_model: str,
+    claim: ClaimFacts,
+    max_results: int = MAX_RESULTS,
+    query: str | None = None,
 ) -> list[SearchHit]:
+    """``query`` replaces the text searched for (a rewritten query, see workflow/cascade.py)."""
     return hybrid_search(
         conn,
         embeddings,
         embedding_model,
         claim.wording_version,
-        search_query(claim),
+        query or search_query(claim),
+        max_results,
         required=claim.required_clauses,
     )
 

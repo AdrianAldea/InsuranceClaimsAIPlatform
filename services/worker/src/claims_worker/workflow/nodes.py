@@ -17,16 +17,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-import psycopg
 from langgraph.graph import END
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
-from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment, assess_coverage
+from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment
 from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
 from claims_worker.llm import describe_failure
-from claims_worker.pipeline import find_clauses
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
 from claims_worker.rules.fraud import (
     SPECIALIST_THRESHOLD,
@@ -35,6 +33,7 @@ from claims_worker.rules.fraud import (
     score_claim,
 )
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
+from claims_worker.workflow.cascade import answer_coverage
 from claims_worker.workflow.context import WorkflowContext
 from claims_worker.workflow.letters import approval_letter, rejection_letter
 from claims_worker.workflow.state import ClaimState
@@ -122,10 +121,7 @@ def run_coverage(state: ClaimState, ctx: WorkflowContext, feedback: list[str]) -
             "prompt_version": "",
             "clauses": [],
         }
-    facts = claim_facts(state)
-    with psycopg.connect(ctx.database_url) as conn:
-        clauses = find_clauses(conn, ctx.embeddings, ctx.embedding_model, facts)
-    return coverage_record(assess_coverage(ctx.model, facts, clauses, feedback))
+    return coverage_record(answer_coverage(ctx, claim_facts(state), feedback))
 
 
 # --- steps -----------------------------------------------------------------------

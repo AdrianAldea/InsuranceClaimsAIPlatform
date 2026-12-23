@@ -42,6 +42,13 @@ class WorkerSettings(BaseSettings):
     llm_timeout_seconds: PositiveFloat = 120
     llm_max_output_tokens: PositiveInt = 4000
 
+    # For claims that the first model could not settle (workflow/cascade.py): a stronger model
+    # of the same provider, for example "qwen3:14b", and one rewritten search. Empty and
+    # false: a person decides those claims. MAX_CLAUSES=20 sends a whole wording of 19 clauses.
+    strong_chat_model: str = ""
+    query_rewrite: bool = False
+    max_clauses: PositiveInt = 8
+
     # The review agent (a model call after the code checks). Off: code checks only.
     review_agent: bool = True
 

@@ -36,27 +36,32 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Literal
 
 import psycopg
 from langgraph.checkpoint.memory import InMemorySaver
 
+from claims_worker import pipeline
 from claims_worker.agents import coverage as coverage_agent
+from claims_worker.agents import intake as intake_agent
+from claims_worker.agents import query as query_agent
+from claims_worker.agents import review as review_agent
 from claims_worker.agents.coverage import CoverageAssessment, CoverageResult
 from claims_worker.agents.intake import IntakeFacts
 from claims_worker.agents.prompts import load_prompt
+from claims_worker.agents.query import SearchQuery
 from claims_worker.agents.review import ReviewResult
 from claims_worker.evals import CLAIMS_DIR, EvalClaim, compare, load_claims
-from claims_worker.llm import embedding_model_id, get_chat_model, get_embeddings
+from claims_worker.llm import embedding_model_id
 from claims_worker.pipeline import ClaimAssessment, find_clauses
-from claims_worker.policy_service import McpPolicyService
 from claims_worker.retrieval import search
 from claims_worker.retrieval.wordings import parse_wording
-from claims_worker.rules.fraud import FraudModel
 from claims_worker.rules.payout import EstimateLine, PayoutResult
 from claims_worker.settings import WorkerSettings, get_settings
 from claims_worker.tracing import ModelCallRecorder
-from claims_worker.workflow.context import WorkflowContext
+from claims_worker.workflow import cascade
+from claims_worker.workflow.context import WorkflowContext, create_context
 from claims_worker.workflow.graph import build_graph
 from claims_worker.workflow.state import ClaimState
 
@@ -117,12 +122,21 @@ def verdict(measure: Measure, value: float | None, best: float | None) -> Verdic
 def fingerprint(settings: WorkerSettings) -> dict[str, str]:
     """One short hash for each thing that decides what the model is asked and what it sees.
     Separate hashes, so that CI can say what changed."""
-    schemas = [m.model_json_schema() for m in (IntakeFacts, CoverageResult, ReviewResult)]
+    schemas = [
+        m.model_json_schema() for m in (IntakeFacts, CoverageResult, ReviewResult, SearchQuery)
+    ]
+    agents = (intake_agent, coverage_agent, review_agent, query_agent)
     return {
-        "prompts": _hash(*(load_prompt(n).text for n in ("intake", "coverage", "review"))),
+        "prompts": _hash(*(load_prompt(n).text for n in ("intake", "coverage", "review", "query"))),
         "answer formats": _hash(json.dumps(schemas, sort_keys=True)),
-        "coverage message": _hash(_code(Path(coverage_agent.__file__))),
-        "search": _hash(_code(Path(search.__file__)), embedding_model_id(settings)),
+        "agents": _hash(*(_code(module) for module in agents)),
+        "search": _hash(
+            _code(search),
+            _code(pipeline),
+            _code(cascade),
+            embedding_model_id(settings),
+            f"{settings.max_clauses} clauses, rewrite {settings.query_rewrite}",
+        ),
         "policy wordings": _hash(*(p.read_text("utf-8") for p in sorted(POLICIES.glob("c*.md")))),
         "model": _model_name(settings),
     }
@@ -130,19 +144,23 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
 
 def _model_name(settings: WorkerSettings) -> str:
     # CI has LLM_PROVIDER=fake; the recorded result belongs to the app's default model.
-    if settings.llm_provider == "azure":
-        return f"azure:{settings.azure_openai_chat_deployment}"
-    return f"ollama:{settings.ollama_chat_model}"
+    first = (
+        f"azure:{settings.azure_openai_chat_deployment}"
+        if settings.llm_provider == "azure"
+        else f"ollama:{settings.ollama_chat_model}"
+    )
+    second = f", then {settings.strong_chat_model}" if settings.strong_chat_model else ""
+    return first + second
 
 
 def _hash(*texts: str) -> str:
     return hashlib.sha256("\n".join(texts).encode()).hexdigest()[:12]
 
 
-def _code(path: Path) -> str:
+def _code(module: ModuleType) -> str:
     """The code without comments, docstrings and layout, so that explaining it better does
     not ask for a new gate run."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree = ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef)
@@ -452,7 +470,13 @@ def clause_share(claims: list[EvalClaim], context: WorkflowContext) -> float | N
     found: list[bool | None] = []
     with psycopg.connect(context.database_url) as conn:
         for claim in claims:
-            hits = find_clauses(conn, context.embeddings, context.embedding_model, claim.facts)
+            hits = find_clauses(
+                conn,
+                context.embeddings,
+                context.embedding_model,
+                claim.facts,
+                context.max_clauses,
+            )
             numbers = {hit.clause_no for hit in hits}
             found += [clause in numbers for clause in claim.expected["must_cite"]]
     return _share(found)
@@ -492,16 +516,7 @@ def show(measures: dict[str, dict[str, Any]], say: Callable[[str], None]) -> Non
 
 def run_gate(runs: int, new_baseline: str | None) -> int:
     settings = get_settings()
-    model = get_chat_model(settings)
-    context = WorkflowContext(
-        model=model,
-        review_model=model if settings.review_agent else None,
-        embeddings=get_embeddings(settings),
-        embedding_model=embedding_model_id(settings),
-        policy=McpPolicyService(settings.policy_service_url),
-        database_url=settings.psycopg_url,
-        fraud_model=FraudModel.load() if settings.fraud_score == "model" else None,
-    )
+    context = create_context(settings)
     main_claims, _ = load_claims(CLAIMS_DIR)
     hidden_claims, _ = load_claims(HIDDEN_DIR)
     marks = fingerprint(settings)

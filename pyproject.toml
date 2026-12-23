@@ -30,10 +30,12 @@ e2e = [
     "pytest-playwright==0.10.0",
     "playwright==1.66.1",
 ]
-# Only for training the fraud model in ml/: uv run --group ml python -m ml.fraud.train
+# Only for ml/: training the fraud model and comparing search methods.
 ml = [
     "scikit-learn==1.10.0",
     "mlflow==3.19.0",
+    "onnxruntime==1.32.0",
+    "tokenizers==1.0.0",
 ]
 
 [tool.ruff]
@@ -77,7 +79,7 @@ module = ["tests.*", "conftest", "workflow_helpers", "simple_pdf", "make_samples
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*"]  # has no type information
+module = ["sklearn.*", "onnxruntime.*"]  # no type information
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

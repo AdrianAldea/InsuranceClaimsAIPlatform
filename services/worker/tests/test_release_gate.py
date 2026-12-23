@@ -3,6 +3,7 @@
 import json
 from datetime import date
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -244,6 +245,13 @@ def test_ci_blocks_a_changed_prompt(
 def test_ci_blocks_another_model(recorded: Path) -> None:
     other = WorkerSettings(ollama_chat_model="qwen3:0.6b")
     assert gate.check(other, recorded) == ["changed since the last gate run: model"]
+    second = WorkerSettings(strong_chat_model="qwen3:14b")
+    assert gate.check(second, recorded) == ["changed since the last gate run: model"]
+
+
+def test_ci_blocks_another_search(recorded: Path) -> None:
+    more = WorkerSettings(max_clauses=20)
+    assert gate.check(more, recorded) == ["changed since the last gate run: search"]
 
 
 def test_ci_does_not_trust_a_verdict_written_by_hand(recorded: Path) -> None:
@@ -254,11 +262,12 @@ def test_ci_does_not_trust_a_verdict_written_by_hand(recorded: Path) -> None:
 
 
 def test_better_comments_do_not_ask_for_a_new_run(tmp_path: Path) -> None:
-    file = tmp_path / "code.py"
+    module = ModuleType("example")
+    module.__file__ = str(tmp_path / "code.py")
 
     def code(text: str) -> str:
-        file.write_text(text)
-        return gate._code(file)
+        (tmp_path / "code.py").write_text(text)
+        return gate._code(module)
 
     plain = code("def f():\n    return 6\n")
     assert code('"""Doc."""\ndef f():\n    """Doc."""\n    return 6  # six\n') == plain
