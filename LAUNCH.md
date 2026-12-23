@@ -534,6 +534,9 @@ docker compose down        # stop, keep the data
 docker compose down -v     # stop and delete the database and the uploaded files
 ```
 
+After a restart of your PC, start Docker Desktop and Ollama. The app comes back by itself within a
+minute or two, unless you stopped it before. `docker compose ps` shows what is running.
+
 ## Troubleshooting
 
 | Problem | Fix |

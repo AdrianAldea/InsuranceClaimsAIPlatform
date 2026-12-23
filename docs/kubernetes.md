@@ -147,7 +147,7 @@ To see the finished files without a cluster: `helm template claims infra/helm/cl
 | How does one service find another? | By its name, `http://api:8000` | The same names, as Services. So nginx and the settings did not change |
 | In which order do they start? | `depends_on` | All at once. The API and the worker have a small first container that waits until the migrations of this release are done |
 | Where are passwords? | In the file, for your PC only | Generated at the first install and kept in one Secret. Nothing secret is in Git |
-| What if a program stops? | Worker: `restart: unless-stopped` | Kubernetes always starts it again |
+| What if a program stops? | `restart: unless-stopped` starts it again | Kubernetes always starts it again |
 | How does an update work? | Stop, then start | The new pod must be ready before the old one goes. The worker is the exception: old one first, because there must never be two |
 | Where are uploaded files? | In the volume `claim-files` | On a disk with the same name. One machine at a time can use it, which is enough here |
 | How is the scan reader kept apart? | An `internal` network | A NetworkPolicy |

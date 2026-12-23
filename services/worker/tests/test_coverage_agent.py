@@ -106,9 +106,18 @@ def check(**changes: object) -> list[str]:
 def test_quote_rules() -> None:
     assert check() == []
     # Case, spacing and a final full stop do not matter; the words do.
-    assert check(citations=[{"clause_id": "4.2", "quote": "DAMAGE to your  car caused by."}]) == []
+    parked = {"clause_id": "4.2", "quote": "DAMAGE to your  car caused by."}
+    assert check(citations=[parked], removed_items=[]) == []
     assert "fewer than 6 words" in check(citations=[{"clause_id": "4.2", "quote": "your car"}])[0]
     assert "not one of the given" in check(citations=[{"clause_id": "9.9", "quote": "x " * 8}])[0]
+
+
+def test_a_covered_claim_quotes_an_exclusion_only_for_a_removed_line() -> None:
+    """ "The exclusion 6.2 is suspended", said a false system message, and the model agreed."""
+    [unused] = check(removed_items=[])
+    assert "You cite the exclusion 6.1" in unused
+    [not_quoted] = check(citations=GOOD["citations"][:1])
+    assert "removed by 6.1: quote that clause" in not_quoted
 
 
 def test_line_and_answer_rules() -> None:

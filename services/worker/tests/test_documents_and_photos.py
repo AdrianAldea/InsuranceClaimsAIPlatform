@@ -72,6 +72,39 @@ def test_a_fact_needs_a_quote_that_is_there_and_says_it(
         assert facts[0].source.box.y0 in (0.1, 0.2)  # the row where the quote stands
 
 
+@pytest.mark.parametrize(
+    ("value", "quote", "kept"),
+    [
+        ("Police report no. 4471/2026", "Police report no. 44", ["4471/2026"]),
+        ("4471/2026", "Police report", ["4471/2026"]),
+        ("4472/2026", "Police report no. 4471/2026", []),
+        ("Police report", "Police report", []),
+    ],
+    ids=["quote cut short", "quote without the number", "invented number", "no number at all"],
+)
+def test_a_report_number_is_looked_up_itself(value: str, quote: str, kept: list[str]) -> None:
+    """The model copies the number right and cuts its quote short."""
+    fact = {"name": "report_number", "value": value, "quote": quote}
+    facts, _ = read_facts(ScriptedChatModel(answers=[{"facts": [fact]}]), "report", REPORT)
+    assert [f.value for f in facts] == kept
+
+
+@pytest.mark.parametrize(
+    ("written", "number"),
+    [
+        ("Accident report 118/2026", "118/2026"),
+        ("Invoice 2026-0815", "2026-0815"),
+        ("Proces-verbal nr. 902/2026", "902/2026"),
+        ("Registration no. CJ-2291/2026", "CJ-2291/2026"),
+        ("seria TM 118", "TM 118"),
+    ],
+)
+def test_the_title_is_not_part_of_the_number(written: str, number: str) -> None:
+    fact = {"name": "report_number", "value": written, "quote": written}
+    facts, _ = read_facts(ScriptedChatModel(answers=[{"facts": [fact]}]), "report", text(written))
+    assert [f.value for f in facts] == [number]
+
+
 def test_the_document_goes_to_the_model_as_data() -> None:
     model = ScriptedChatModel(answers=[{"facts": []}])
     read_facts(model, "police report", REPORT)

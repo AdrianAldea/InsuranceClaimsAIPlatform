@@ -13,7 +13,6 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from playwright.sync_api import Page, expect
 from screen import (
-    THREE_DAYS_AGO,
     SignIn,
     claim_id_of,
     confirm,
@@ -146,21 +145,14 @@ def test_orders_to_the_software_reach_the_handler_and_not_the_agents(
         "mimeType": "application/pdf",
         "buffer": make_pdf([["Police report no. 4471/2026", order]]),
     }
-    # Three days ago: this photo does not fit, and with a late report as well the claim would go
-    # to the fraud specialist first.
-    claim_id = report(
-        ana,
-        samples / "ana-repair-estimate.pdf",
-        police_report,
-        [picture(700, 1200)],
-        THREE_DAYS_AGO,
-    )
+    estimate = samples / "ana-repair-estimate.pdf"
+    claim_id = report(ana, estimate, police_report, [picture(700, 1200)])
     open_claim(adrian, claim_id)
     expect_status(adrian, "Ready for decision")
     points = adrian.locator(".problems")
     expect(points).to_contain_text(order)
     expect(points).to_contain_text("in a photo")
-    expect(points).to_contain_text("No photo shows damage to the rear bumper (L1, L2).")
+    expect(points).to_contain_text("1 photo was not described: a text in it gives orders")
     # The facts of the clean estimate are there, none of the police report.
     facts = adrian.locator("section", has_text="Read from the documents")
     expect(facts.get_by_role("cell", name="repair estimate", exact=True).first).to_be_visible()

@@ -66,14 +66,26 @@ def read_facts(model: BaseChatModel, kind: str, read: ReadText) -> tuple[list[Fa
 
 def _check(fact: DocumentFact, read: ReadText) -> Fact | None:
     value = " ".join(fact.value.split())[:LONGEST_VALUE]
-    source = read.find(fact.quote)
+    quote = " ".join(fact.quote.split())
+    if fact.name in COPIED and _letters(value) not in _letters(quote):
+        # qwen3:8b read "Accident report 118/2026" and quoted "Accident report 11". Such a
+        # value is a copy, so it can be its own quote. It still has to stand in the document.
+        quote = value
+    source = read.find(quote)
     if not value or source is None:
         return None
-    if fact.name in COPIED and _letters(value) not in _letters(fact.quote):
+    if fact.name in DATES and value not in _dates(quote):
         return None
-    if fact.name in DATES and value not in _dates(fact.quote):
-        return None
-    return Fact(fact.name, value, " ".join(fact.quote.split()), source)
+    if fact.name == "report_number":
+        value = _TITLE.sub("", value)
+        if not re.search(r"\d", value):
+            return None  # only the title of the document
+    return Fact(fact.name, value, quote, source)
+
+
+# The words in front of a number: "Accident report", "Invoice no.". A series such as "TM" in
+# "TM 118" has two letters and stays.
+_TITLE = re.compile(r"^(?:(?:[^\W\d_]{3,}(?:-[^\W\d_]+)*|no|nr)[.:]?\s+)+(?=.*\d)", re.IGNORECASE)
 
 
 def _letters(text: str) -> str:

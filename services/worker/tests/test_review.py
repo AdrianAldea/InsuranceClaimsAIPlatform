@@ -20,6 +20,7 @@ from claims_worker.agents.fake import ScriptedChatModel
 from claims_worker.agents.review import (
     MAX_LINES,
     ReviewResult,
+    about_the_answer,
     find_problems,
     review_assessment,
 )
@@ -100,6 +101,7 @@ def invented(sentence: str, verdict: str, evidence: str) -> bool:
         ("It happened on 14 November.", "in_claim", "incident date: 2026-11-14"),
         ("The parked car was hit.", "in_claim", "The parked car was hit."),  # copied itself
         ("Clause 4.2 covers this.", "not_in_claim", "nothing"),  # about the policy
+        ("Both lines are needed after the hit.", "not_in_claim", "nothing"),  # about the repair
     ],
 )
 def test_a_statement_that_the_claim_supports(sentence: str, verdict: str, evidence: str) -> None:
@@ -121,6 +123,28 @@ def test_an_explanation_that_says_the_opposite() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("explanation", "left"),
+    [
+        # From test claims: the model read both as "not covered".
+        (
+            "Clause 4.2 covers the bumper. The door was not damaged, so polishing it is excluded "
+            "by clause 6.1.",
+            ["Clause 4.2 covers the bumper."],
+        ),
+        ("The door is excluded.", ["The door is excluded."]),  # never an empty explanation
+        (
+            "Damage by an unknown driver is never paid.",
+            ["Damage by an unknown driver is never paid."],
+        ),
+    ],
+)
+def test_a_sentence_about_an_unpaid_line_says_nothing_about_the_claim(
+    explanation: str, left: list[str]
+) -> None:
+    assert about_the_answer(FACTS, {**COVERED, "explanation": explanation}) == left
+
+
 def test_a_clause_about_something_else() -> None:
     [text] = found(clause="none", clause_check="Hail fell on the car.")
     assert text == "Clause 4.2 may not fit the incident: Hail fell on the car."
@@ -139,7 +163,7 @@ def test_the_model_does_not_see_what_it_checks() -> None:
     ones that are not paid are always among them."""
     lines = [EstimateLine(f"L{n}", f"Part {n}", Decimal(1), Decimal(0)) for n in range(1, 101)]
     removed = [{"line_id": "L99", "clause_id": "6.1", "reason": "Because I say so"}]
-    explanation = "The driver left. Clause 4.2 covers this. The door has no damage."
+    explanation = "The driver left. Clause 4.2 covers this. The car stood in a race."
     model = ScriptedChatModel(answers=[review_answer(lines=[])])
     review_assessment(
         model,
@@ -149,4 +173,4 @@ def test_the_model_does_not_see_what_it_checks() -> None:
     message = str(model.calls[0][1].content)
     assert "Because I say so" not in message and '"covered"' not in message
     assert "L99: Part 99" in message and message.count(": Part ") == MAX_LINES
-    assert "1. The driver left.\n2. The door has no damage." in message  # nothing about policy
+    assert "1. The driver left.\n2. The car stood in a race." in message  # nothing about policy

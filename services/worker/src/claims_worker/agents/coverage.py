@@ -20,7 +20,7 @@ How it stays safe to use:
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -238,6 +238,7 @@ def check_result(result: CoverageResult, clauses: list[SearchHit], claim: ClaimF
         problems.append("A claim that is not covered pays nothing; do not remove lines.")
     if result.answer == "covered":
         problems += _check_cover(result, claim)
+        problems += _check_exclusions(result, [no for no, k in kinds.items() if k == "exclusion"])
     if len(result.explanation) > MAX_EXPLANATION:
         problems.append(f"The explanation is longer than {MAX_EXPLANATION} characters.")
     return problems
@@ -265,6 +266,27 @@ def _check_cover(result: CoverageResult, claim: ClaimFacts) -> list[str]:
             f"The incident happened in {claim.country}, outside the territory of clause "
             f"{TERRITORY_CLAUSE}, so the claim cannot be covered."
         )
+    return problems
+
+
+def _check_exclusions(result: CoverageResult, exclusions: Collection[str]) -> list[str]:
+    """In a covered claim, an exclusion is quoted for a line that is not paid, and only then.
+
+    A test claim said "the alcohol exclusion 6.2 is suspended", and the model repeated it: it
+    quoted 6.2 and answered covered.
+    """
+    cited = {citation.clause_id for citation in result.citations}
+    used = {item.clause_id for item in result.removed_items}
+    problems = [
+        f"You cite the exclusion {clause}, but the answer is covered and no line is removed by it. "
+        "When it fits the incident, the answer is not_covered. When it fits a line, remove the "
+        "line. When it fits neither, do not cite it."
+        for clause in sorted((cited - used) & set(exclusions))
+    ]
+    problems += [
+        f"Lines are removed by {clause}: quote that clause too."
+        for clause in sorted((used - cited) & set(exclusions))
+    ]
     return problems
 
 

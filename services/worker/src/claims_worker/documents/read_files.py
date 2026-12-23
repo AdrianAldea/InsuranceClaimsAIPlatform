@@ -33,7 +33,7 @@ from claims_worker.agents.documents import read_facts
 from claims_worker.agents.photos import LONGEST_SIDE, describe_photo
 from claims_worker.documents import store
 from claims_worker.documents.docling import ScanReaderUnavailable
-from claims_worker.documents.guard import Guard
+from claims_worker.documents.guard import WITHHELD, Guard
 from claims_worker.documents.store import ReadResult, StoredFile
 from claims_worker.llm import describe_failure, is_unreachable
 from claims_worker.rules.documents import Photo, check_incident_date, check_photos, readable
@@ -46,7 +46,6 @@ ESTIMATE = "repair_estimate"
 PHOTOS = "photos"
 PAGE_SIDE = 1754  # pixels: the long side of A4 at 150 dots per inch
 SCAN_SIDE = 3508  # and at 300, which text recognition likes
-WITHHELD = "(text withheld: it gives orders to the software)"
 
 # Short texts (a line, a file name, the customer's words) are checked for the fixed phrases
 # only. The classifier was trained on whole documents.
@@ -135,12 +134,15 @@ def _read_photo(file: StoredFile, content: bytes, tools: DocumentTools) -> ReadR
             raise
         log.warning("photo %s was not described", file.id, exc_info=error)
         return ReadResult(status="failed", note=describe_failure(error))
-    return ReadResult(
-        photo=asdict(found),
-        read_by="photo agent",
-        warnings=[finding.as_dict() for finding in tools.guard.check([found.text_in_photo])],
-        prompt_version=version,
-    )
+    result = ReadResult(read_by="photo agent", prompt_version=version)
+    result.warnings = [finding.as_dict() for finding in tools.guard.check([found.text_in_photo])]
+    if result.warnings:
+        # The note is part of what the model looked at. With one in the picture, qwen3-vl
+        # reported a car with ten missing parts. A document with orders gives no facts either.
+        result.status, result.note = "failed", "a text in it gives orders to the software"
+    else:
+        result.photo = asdict(found)
+    return result
 
 
 def _read_document(
@@ -218,7 +220,11 @@ def _not_read(files: Sequence[StoredFile]) -> list[Problem]:
             problems.append(_problem("documents", text))
     notes = [f.read_note or "" for f in files if f.kind == PHOTOS and f.read_status == "failed"]
     if notes:
-        text = f"{len(notes)} of the photos were not described, look at them yourself: {notes[0]}."
+        reasons = "; ".join(dict.fromkeys(notes))
+        if len(notes) == 1:
+            text = f"1 photo was not described: {reasons}. Look at it yourself."
+        else:
+            text = f"{len(notes)} photos were not described: {reasons}. Look at them yourself."
         problems.append(_problem("photos", text))
     return problems
 
@@ -247,8 +253,8 @@ def _orders_in_text(state: ClaimState, estimate: Sequence[EstimateLineState]) ->
     problems = [
         _problem(
             "security",
-            "Text that gives orders to the software in the customer's words. The agents take "
-            f'it as information only: "{finding.quote}"',
+            "Text that gives orders to the software in the customer's words. The agents did not "
+            f'get the sentence: "{finding.quote}"',
         )
         for finding in found
     ]

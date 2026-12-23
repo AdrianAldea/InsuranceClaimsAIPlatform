@@ -25,6 +25,7 @@ from langgraph.types import interrupt
 from claims_worker.agents.coverage import ClaimFacts, CoverageAssessment
 from claims_worker.agents.intake import extract_facts, missing_items
 from claims_worker.agents.review import review_assessment
+from claims_worker.documents.guard import without_orders
 from claims_worker.documents.read_files import read_claim_files
 from claims_worker.llm import describe_failure
 from claims_worker.rules.cover_types import PayoutTerms, payout_terms
@@ -68,10 +69,16 @@ def estimate_lines(state: ClaimState) -> tuple[EstimateLine, ...]:
     )
 
 
+def customer_words(state: ClaimState) -> tuple[str, list[str]]:
+    """The description and the later answers, as the agents get them. Staff see the full text."""
+    answers = [without_orders(answer) for answer in state.get("answers", [])]
+    return without_orders(state["description"]), answers
+
+
 def claim_facts(state: ClaimState) -> ClaimFacts:
-    answers = "".join(f"\n\nLater answer: {a}" for a in state.get("answers", []))
+    description, answers = customer_words(state)
     return ClaimFacts(
-        description=state["description"] + answers,
+        description=description + "".join(f"\n\nLater answer: {a}" for a in answers),
         incident_date=date.fromisoformat(state["incident_date"]),
         wording_version=state["policy"]["wordingVersion"],
         lines=estimate_lines(state),
@@ -216,7 +223,7 @@ def intake(state: ClaimState, runtime: Ctx) -> Update:
     ctx = runtime.context
     incident = date.fromisoformat(state["incident_date"])
     policy = ctx.policy.get_policy(state["policy_number"], incident)
-    facts, version = extract_facts(ctx.model, state["description"], state.get("answers", []))
+    facts, version = extract_facts(ctx.model, *customer_words(state))
     missing = missing_items(
         facts, policy.get("wordingVersion"), state.get("documents", []), len(state["estimate"])
     )
