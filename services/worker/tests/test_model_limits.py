@@ -22,7 +22,7 @@ from openai.types.chat import ChatCompletion
 from workflow_helpers import COVERED, claim, intake_answer, problems, reviewed_run
 
 from claims_worker.agents.review import ReviewResult
-from claims_worker.llm import describe_failure, get_chat_model
+from claims_worker.llm import describe_failure, get_chat_model, get_review_model
 from claims_worker.settings import WorkerSettings
 
 REQUEST: Any = SimpleNamespace(headers={})  # OpenAI's errors want the request that failed
@@ -97,6 +97,17 @@ def test_a_slow_call_is_stopped_and_not_sent_again(ollama: FakeOllama) -> None:
         ask_ollama(ollama.url, llm_timeout_seconds=0.2)
     assert time.perf_counter() - started < 0.9
     assert len(ollama.requests) == 1  # the client's own retries would triple the wait
+
+
+def test_only_the_reviewer_answers_without_thinking(ollama: FakeOllama) -> None:
+    settings = WorkerSettings(llm_provider="ollama", ollama_base_url=ollama.url)
+    for model in (get_chat_model(settings), get_review_model(settings)):
+        assert model is not None
+        with pytest.raises(LengthFinishReasonError):
+            model.with_structured_output(ReviewResult).invoke("Review this.")
+    [chat, review] = ollama.requests
+    assert "reasoning_effort" not in chat
+    assert (review["reasoning_effort"], review["max_completion_tokens"]) == ("none", 2000)
 
 
 def test_azure_has_the_same_limits() -> None:

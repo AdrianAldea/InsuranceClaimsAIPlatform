@@ -32,6 +32,13 @@ def test_a_problem_counts_only_when_it_names_the_error() -> None:
     assert caught("L4") == 0  # a problem, but not the planted one
 
 
+def test_a_review_without_an_answer_is_not_a_right_one() -> None:
+    [case] = [c for c in eval_review.load_cases() if c.id == "R01"]
+    down = ScriptedChatModel(answers=[ConnectionError("down"), ConnectionError("down")])
+    result = eval_review.run_review_eval(down, [case])
+    assert (result.results[0].right, result.false_alarms, result.unanswered) == (False, 0, 1)
+
+
 def test_the_document_eval_counts_points() -> None:
     facts: list[dict[str, Any]] = [
         {

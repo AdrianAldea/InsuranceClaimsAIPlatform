@@ -130,10 +130,14 @@ def get_strong_chat_model(settings: WorkerSettings) -> BaseChatModel | None:
     return get_chat_model(settings, settings.strong_chat_model)
 
 
-def get_chat_model(settings: WorkerSettings, name: str | None = None) -> BaseChatModel:
+def get_chat_model(
+    settings: WorkerSettings, name: str | None = None, *, thinking: bool = True
+) -> BaseChatModel:
     """The chat model for agents. ``temperature=0``: the same claim should get the same answer.
 
-    ``name`` replaces the model from the settings: an Ollama model or an Azure deployment."""
+    ``name`` replaces the model from the settings: an Ollama model or an Azure deployment.
+    ``thinking=False``: a model on Ollama that can think first, such as qwen3, answers at once.
+    """
     match settings.llm_provider:
         case "azure":
             return AzureChatOpenAI(
@@ -154,6 +158,7 @@ def get_chat_model(settings: WorkerSettings, name: str | None = None) -> BaseCha
                 timeout=settings.llm_timeout_seconds,
                 max_tokens=settings.llm_max_output_tokens,
                 max_retries=OLLAMA_CLIENT_RETRIES,
+                reasoning_effort=None if thinking else "none",
             )
         case "fake":
             raise ValueError(
@@ -163,11 +168,12 @@ def get_chat_model(settings: WorkerSettings, name: str | None = None) -> BaseCha
 
 
 def get_review_model(settings: WorkerSettings) -> BaseChatModel | None:
-    """The chat model with a shorter answer for the review agent, or None when it is off."""
+    """The chat model for the review agent, or None when it is off. It answers small questions
+    and writes its evidence first, so it does not need to think before that."""
     if not settings.review_agent:
         return None
     limit = {"llm_max_output_tokens": settings.review_max_output_tokens}
-    return get_chat_model(settings.model_copy(update=limit))
+    return get_chat_model(settings.model_copy(update=limit), thinking=settings.review_thinking)
 
 
 def get_vision_model(settings: WorkerSettings) -> BaseChatModel | None:

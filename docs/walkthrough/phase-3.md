@@ -150,20 +150,26 @@ uv run python -m claims_worker.eval_review --repeat 3    # with the model
 
 Code alone finds 10 of the 14, with no false alarm. The other 4 need somebody who reads.
 
-**Measuring changed the design twice.** Each version was run on the PC with qwen3:8b:
+**Measuring changed the design three times.** Each version was run on the PC with qwen3:8b:
 
 | Version | What the model gets | What went wrong |
 |---|---|---|
 | 1 | The assessment. "Report the problems you find" | It found every error, and also "problems" that were none: "L4 was not damaged, so its removal is correctly justified". In the app, that sends a good answer back to the coverage agent |
 | 2 | The assessment, and small questions such as "does an exclusion describe line L1?" | It copied the mistakes. It read "L1 removed: a new bumper is cosmetic work" and answered that a bumper is cosmetic work |
-| 3 | The claim, the quoted clauses and the sentences of the explanation, **but not the answer and not the removed lines** | See the results |
+| 3 | The claim, the quoted clauses and the sentences of the explanation, **but not the answer and not the removed lines** | It thought for so long that 3 of 20 answers were cut off. Without thinking it wrote "Yes, the clause applies" and then `false` |
+| 4 | The same, without thinking. Before each answer it copies the words that show it, and it names a clause instead of saying true or false | See the results |
 
-In version 3 the model gives its own reading, and `find_problems` in `agents/review.py` compares it with the
+Since version 3 the model gives its own reading, and `find_problems` in `agents/review.py` compares it with the
 assessment. It works like a second doctor who is not told what the first one found. A line that is not paid and that
 an exclusion really describes gives no problem, whatever the model writes about it.
 
-One more thing from these runs: sometimes the model did not stop and wrote until its last token, 47 seconds for one
-answer. Every list and every text in `ReviewResult` now has a maximum length, and the answer has 2,000 tokens.
+**Why the evidence comes first.** A language model writes from left to right. With `{"verdict": ..., "why": ...}` it
+decides first and then defends the decision. With the evidence first, the decision can use it. That is what
+"thinking" does too, but thinking is free text: it took 20 seconds for each claim, up to 47 seconds, and nobody can check it. A
+field with copied words takes a second, and code can look the words up.
+
+Code also takes over what it can do well. Sentences about the policy are not sent to the first question, and when the
+model says "that is in the claim", the words must really be there (`_stands_in`).
 
 `evals/review/hidden.yaml` has 10 more cases that were written before version 2 and not used to tune it. A score on
 cases that you tuned with is always too good; it is the same reason why you don't test a trained model on its

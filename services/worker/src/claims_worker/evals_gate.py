@@ -172,7 +172,7 @@ def fingerprint(settings: WorkerSettings) -> dict[str, str]:
             *(_code(module) for module in agents),
             _code(get_chat_model),  # temperature and the other call options
             f"{settings.llm_max_output_tokens} tokens, review {settings.review_max_output_tokens}, "
-            f"photos {settings.photo_max_output_tokens}",
+            f"thinking {settings.review_thinking}, photos {settings.photo_max_output_tokens}",
         ),
         "search": _hash(
             _code(search),
