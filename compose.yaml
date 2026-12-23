@@ -93,6 +93,8 @@ services:
       MODELS_DIR: /data/models
       # What the model calls cost, for the "Model calls" table (see prices.py).
       OLLAMA_USD_PER_HOUR: ${OLLAMA_USD_PER_HOUR:-0}
+      LLM_USD_PER_MILLION_INPUT_TOKENS:  # no value here: passed on only when .env has it
+      LLM_USD_PER_MILLION_OUTPUT_TOKENS:
       # The review agent, and optional Langfuse tracing (empty keys: off).
       REVIEW_AGENT: ${REVIEW_AGENT:-true}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
