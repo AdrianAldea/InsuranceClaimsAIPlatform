@@ -17,8 +17,9 @@ logger = logging.getLogger(__name__)
 KINDS = {b"\xff\xd8\xff": "JPEG", b"\x89PNG\r\n\x1a\n": "PNG"}
 CONTENT_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png"}
 # A small file can unpack to a huge picture and fill the memory. 60 million pixels is more
-# than the camera of a phone normally saves.
-MAX_PIXELS = 60_000_000
+# than the camera of a phone normally saves. A PNG gets less, because it can only be unpacked
+# whole; a photo from a camera is a JPEG, and a PNG of 5 MB that shows one has about 4 million.
+MAX_MEGAPIXELS = {"JPEG": 60, "PNG": 25}
 SMALLEST_SIDE = 200
 
 EXIF_IFD = 0x8769  # the part of the EXIF data with the camera's settings
@@ -48,8 +49,9 @@ def read_photo(content: bytes) -> Photo:
     try:
         # Only the decoder for this type, so a file cannot choose a rarer one.
         with Image.open(io.BytesIO(content), formats=[name]) as image:
-            if image.width * image.height > MAX_PIXELS:
-                raise DocumentError("the photo is too large: at most 60 megapixels")
+            most = MAX_MEGAPIXELS[name]
+            if image.width * image.height > most * 1_000_000:
+                raise DocumentError(f"the photo is too large: at most {most} megapixels")
             if min(image.size) < SMALLEST_SIDE:
                 raise DocumentError(f"the photo is smaller than {SMALLEST_SIDE} pixels")
             taken_at = _taken_at(image)

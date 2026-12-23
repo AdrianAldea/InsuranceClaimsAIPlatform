@@ -3,12 +3,14 @@
 The upload only does what is quick and certain: check the file, and read a digital estimate
 so that the customer sees its lines at once. Everything that needs a model or takes long
 (scans, photos, facts from a report) is the worker's, after the claim is submitted.
-``claims_documents`` reads the files.
+``claims_documents`` reads the files, each in a process of its own (``apart.py``): a file from a
+stranger can ask for more time or memory than the API has.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -34,9 +36,10 @@ from claims_api.db import SessionDep
 from claims_api.models import Claim, ClaimFact, ClaimFile, ClaimStatus
 from claims_api.schemas import CustomerFileRead, DocumentType, FactRead, FileRead
 from claims_documents import DocumentError
+from claims_documents.apart import read_pdf_apart, read_photo_apart
 from claims_documents.estimate import EstimateLineRead, parse_estimate
-from claims_documents.images import is_photo, read_photo
-from claims_documents.pdf import is_pdf, read_pdf
+from claims_documents.images import is_photo
+from claims_documents.pdf import is_pdf
 from claims_documents.storage import FileStore
 
 router = APIRouter(prefix="/claims", tags=["claims"])
@@ -104,7 +107,7 @@ def check_file(content: bytes, kind: str) -> CheckedFile:
         raise DocumentError("the file is larger than 5 MB")
     if kind == "photos" or is_photo(content):
         # A document may also be a photo of a sheet of paper; the worker reads it as a scan.
-        photo = read_photo(content)
+        photo = read_photo_apart(content)
         if kind != "photos":
             return CheckedFile(photo.content_type, pages=1)
         return CheckedFile(
@@ -112,7 +115,7 @@ def check_file(content: bytes, kind: str) -> CheckedFile:
         )
     if not is_pdf(content):
         raise DocumentError("only PDF files and JPEG or PNG photos are accepted")
-    pdf = read_pdf(content)
+    pdf = read_pdf_apart(content)
     lines = parse_estimate(pdf.rows) if kind == "repair_estimate" and pdf.rows else []
     return CheckedFile(PDF, pdf.pages, pdf.text, tuple(lines), pdf.hidden)
 
@@ -208,8 +211,9 @@ def download_file(
     if content is None:
         content = _from_volume(stored)
     # HTTP headers are Latin-1: a name like "declarație.pdf" goes in filename* (RFC 6266),
-    # with a plain ASCII fallback for old clients.
-    ascii_name = stored.file_name.encode("ascii", "replace").decode().replace('"', "_")
+    # with a plain ASCII fallback for old clients. A control character, such as DEL, is not
+    # allowed in a header at all: nginx would answer 502 and nobody could open the file.
+    ascii_name = re.sub(r'[^ -~]|["\\]', "_", stored.file_name)
     disposition = f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(stored.file_name)}"
     headers = {"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff"}
     return Response(content, media_type=stored.content_type, headers=headers)

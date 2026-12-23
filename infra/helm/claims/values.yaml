@@ -39,7 +39,7 @@ secrets:
   langfuseSecretKey: ""
 
 # Copies of each service. The worker is not here: there must be exactly one, because at its
-# start it takes back every job that is marked "running" (docs/architecture.md, section 9).
+# start it takes back every job that is marked "running" (docs/architecture.md, section 10).
 replicas:
   api: 1
   policyService: 1
@@ -85,7 +85,8 @@ storage:
 # and started again. No CPU limits: they slow a service down while the machine is idle.
 resources:
   db: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
-  api: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 512Mi } }
+  # Room for two uploads at a time, 300 MB each (claims_documents/apart.py).
+  api: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 1Gi } }
   worker: { requests: { cpu: 50m, memory: 512Mi }, limits: { memory: 2Gi } }
   policyService: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 512Mi } }
   web: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
