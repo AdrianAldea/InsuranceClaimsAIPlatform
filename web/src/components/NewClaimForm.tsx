@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { api } from "../api";
 import { amount, cents, euros, isAmount, toggled, words } from "../helpers";
 import { DOCUMENT_TYPES, type DocumentType, type User } from "../types";
+import { PDF_OR_PHOTO } from "./Files";
 
 interface Line {
   line_id: string;
@@ -35,9 +36,10 @@ export function NewClaimForm({ user }: { user: User }) {
   ]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // Optional PDFs. With an estimate PDF the lines are read from it, not typed in.
-  const [estimatePdf, setEstimatePdf] = useState<File | null>(null);
-  const [policePdf, setPolicePdf] = useState<File | null>(null);
+  // Optional files. With an estimate file the lines are read from it, not typed in.
+  const [estimateFile, setEstimateFile] = useState<File | null>(null);
+  const [policeFile, setPoliceFile] = useState<File | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
 
   // A line with text but an amount we can't read is shown as an error and blocks the claim:
   // it is never dropped without a word.
@@ -66,21 +68,22 @@ export function NewClaimForm({ user }: { user: User }) {
     setBusy(true);
     setError("");
     try {
-      // 1. A draft claim. 2. The PDFs (the API reads the estimate lines and the amount).
-      // 3. Submit, which starts the agents.
+      // 1. A draft claim. 2. The files (the API reads a digital estimate at once; the agents
+      // read scans and photos). 3. Submit, which starts the agents.
       const claim = await api.createClaim({
         policy_number: policy,
         incident_date: date,
         description,
-        amount_claimed: estimatePdf ? "0.00" : euros(total),
+        amount_claimed: estimateFile ? "0.00" : euros(total),
         documents,
-        estimate: estimatePdf ? [] : valid,
+        estimate: estimateFile ? [] : valid,
       });
       try {
-        if (estimatePdf) await api.uploadFile(claim.id, "repair_estimate", estimatePdf);
-        if (policePdf) await api.uploadFile(claim.id, "police_report", policePdf);
+        if (estimateFile) await api.uploadFile(claim.id, "repair_estimate", estimateFile);
+        if (policeFile) await api.uploadFile(claim.id, "police_report", policeFile);
+        for (const photo of photos) await api.uploadFile(claim.id, "photos", photo);
       } catch (e) {
-        // The draft exists: its page lets the customer upload another PDF, or delete it.
+        // The draft exists: its page lets the customer upload another file, or delete it.
         sessionStorage.setItem("uploadError", (e as Error).message);
         window.location.hash = `#/claims/${claim.id}`;
         return;
@@ -139,25 +142,34 @@ export function NewClaimForm({ user }: { user: User }) {
         ))}
       </fieldset>
       <fieldset>
-        <legend>PDF documents (optional)</legend>
+        <legend>Files (optional): PDF, or a scan or photo of the document, up to 5 MB each</legend>
         <label>
-          Repair estimate PDF: the lines and the amount are read from it
+          Repair estimate: the lines and the amount are read from it
           <input
             type="file"
-            accept="application/pdf"
-            onChange={(e) => setEstimatePdf(e.target.files?.[0] ?? null)}
+            accept={PDF_OR_PHOTO}
+            onChange={(e) => setEstimateFile(e.target.files?.[0] ?? null)}
           />
         </label>
         <label>
-          Police report PDF
+          Police report
           <input
             type="file"
-            accept="application/pdf"
-            onChange={(e) => setPolicePdf(e.target.files?.[0] ?? null)}
+            accept={PDF_OR_PHOTO}
+            onChange={(e) => setPoliceFile(e.target.files?.[0] ?? null)}
+          />
+        </label>
+        <label>
+          Photos of the damage (JPEG or PNG, one or more)
+          <input
+            type="file"
+            multiple
+            accept="image/jpeg,image/png"
+            onChange={(e) => setPhotos([...(e.target.files ?? [])])}
           />
         </label>
       </fieldset>
-      {!estimatePdf && (
+      {!estimateFile && (
         <fieldset>
           <legend>Repair estimate lines (amounts in EUR)</legend>
           <table>
@@ -215,7 +227,7 @@ export function NewClaimForm({ user }: { user: User }) {
         </fieldset>
       )}
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy || (!estimatePdf && (total === 0 || bad.length > 0))}>
+      <button type="submit" disabled={busy || (!estimateFile && (total === 0 || bad.length > 0))}>
         {busy ? "Sending..." : "Submit the claim"}
       </button>
     </form>

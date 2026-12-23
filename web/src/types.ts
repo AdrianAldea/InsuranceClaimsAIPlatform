@@ -36,10 +36,43 @@ export interface FileInfo {
   id: number;
   kind: string;
   file_name: string;
+  content_type: string;
   size_bytes: number;
   page_count: number;
   sha256: string;
+  read_status: "waiting" | "read" | "failed";
+  read_note: string | null; // why it was not read
   created_at: string;
+  // Staff only
+  read_by?: string | null; // "pdfplumber", "docling" or "photo agent"
+  taken_at?: string | null; // what the camera wrote in the photo
+  warnings?: { found_by: string; quote: string }[]; // text that gives orders to the software
+  photo?: PhotoFindings | null;
+}
+
+// What the photo agent saw. Code compares it with the estimate; see "Open points".
+export interface PhotoFindings {
+  shows_car: boolean;
+  damaged_parts: string[];
+  description: string;
+  text_in_photo: string;
+}
+
+// Where something was read: a page of a file and a rectangle on it, as fractions of the
+// page's width and height: [left, top, right, bottom].
+export type Box = [number, number, number, number];
+export interface Source {
+  file_id: number;
+  page: number;
+  box: Box | null;
+}
+
+// Something a document says, with the words that say it.
+export interface Fact extends Source {
+  id: number;
+  name: string;
+  value: string;
+  quote: string;
 }
 
 export interface AgentRun {
@@ -50,6 +83,7 @@ export interface AgentRun {
   duration_ms: number;
   ok: boolean;
   error: string | null;
+  cost_usd: string | null; // null: the price of this model is not known
   created_at: string;
 }
 
@@ -59,6 +93,10 @@ export interface EstimateLine {
   net: string;
   vat: string;
   betterment: string;
+  // Empty for a line that was typed in
+  file_id: number | null;
+  page: number | null;
+  box: Box | null;
 }
 
 export interface Citation {

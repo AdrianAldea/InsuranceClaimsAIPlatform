@@ -50,6 +50,7 @@ it("tells staff why the agents stopped, from the claim and not from the history"
   vi.spyOn(api, "getEstimate").mockResolvedValue([]);
   vi.spyOn(api, "listFiles").mockResolvedValue([]);
   vi.spyOn(api, "getAgentRuns").mockResolvedValue([]);
+  vi.spyOn(api, "getFacts").mockResolvedValue([]);
   vi.spyOn(api, "getAudit").mockResolvedValue([
     {
       id: 1,

@@ -5,7 +5,7 @@ import { useAction } from "../hooks";
 import { DOCUMENT_TYPES, type DocumentType } from "../types";
 import type { ClaimData } from "./ClaimPage";
 import { EstimateTable } from "./EstimateTable";
-import { FileList, UploadPdf } from "./Files";
+import { FileList, UploadFiles } from "./Files";
 
 const NAMES: Record<string, string> = {
   police_report: "a police report",
@@ -48,9 +48,9 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
         <form className="card decision" onSubmit={send}>
           <h2>We need something from you</h2>
           <p>Please send {missing.map((m) => NAMES[m] ?? words(m)).join(" and ")}.</p>
-          <UploadPdf
+          <UploadFiles
             claimId={claim.id}
-            kinds={["police_report", "repair_estimate", "other"]}
+            kinds={["police_report", "repair_estimate", "photos", "other"]}
             onUploaded={onChange}
           />
           <fieldset>
@@ -87,13 +87,13 @@ export function CustomerView({ data, onChange }: { data: ClaimData; onChange: ()
   );
 }
 
-// A draft whose PDF was refused, or that was never submitted: upload another PDF, submit
-// it once it has an amount, or delete it.
+// A draft whose file was refused, or that was never submitted: upload another file, submit it
+// once it has an estimate, or delete it.
 function DraftActions({ claimId, onChange }: { claimId: string; onChange: () => void }) {
-  // The "Report a claim" form leaves its message here when the API refuses a PDF.
+  // The "Report a claim" form leaves its message here when the API refuses a file.
   const [refused] = useState(() => sessionStorage.getItem("uploadError"));
   useEffect(() => sessionStorage.removeItem("uploadError"), []);
-  const { busy, error, run } = useAction(refused ? `The PDF was not accepted: ${refused}` : "");
+  const { busy, error, run } = useAction(refused ? `The file was not accepted: ${refused}` : "");
 
   const submit = async () => {
     await api.submit(claimId);
@@ -107,9 +107,9 @@ function DraftActions({ claimId, onChange }: { claimId: string; onChange: () => 
     <section className="card decision">
       <h2>This claim is a draft</h2>
       {error && <p className="error">{error}</p>}
-      <UploadPdf
+      <UploadFiles
         claimId={claimId}
-        kinds={["repair_estimate", "police_report", "other"]}
+        kinds={["repair_estimate", "police_report", "photos", "other"]}
         onUploaded={onChange}
       />
       <div className="row">

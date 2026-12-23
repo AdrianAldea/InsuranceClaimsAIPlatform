@@ -6,8 +6,10 @@ import type {
   AuditEvent,
   Claim,
   EstimateLine,
+  Fact,
   FileInfo,
   Recommendation,
+  Source,
   User,
 } from "../types";
 import { isStaff } from "../users";
@@ -15,10 +17,13 @@ import { AgentRuns } from "./AgentRuns";
 import { AuditTimeline } from "./AuditTimeline";
 import { CustomerView } from "./CustomerView";
 import { DecisionPanel } from "./DecisionPanel";
+import { DocumentFacts } from "./DocumentFacts";
 import { EstimateTable } from "./EstimateTable";
 import { FileList } from "./Files";
+import { Photos } from "./Photos";
 import { RecommendationView } from "./RecommendationView";
 import { RetryPanel } from "./RetryPanel";
+import { SourceViewer } from "./SourceViewer";
 import { SpecialistPanel } from "./SpecialistPanel";
 import { StatusBadge } from "./StatusBadge";
 
@@ -29,6 +34,7 @@ export interface ClaimData {
   audit: AuditEvent[];
   files: FileInfo[];
   runs: AgentRun[];
+  facts: Fact[];
 }
 
 export function ClaimPage({ id, user }: { id: string; user: User }) {
@@ -37,6 +43,9 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
   // Cited clauses the handler has opened. Approving needs all of them (plan: "Handlers
   // must open the quoted clauses before they can approve").
   const [opened, setOpened] = useState<Set<string>>(new Set());
+  // The page of a document that is open on top of the claim, with what is marked on it.
+  const [shown, setShown] = useState<{ source: Source; title: string } | null>(null);
+  const show = (source: Source, title: string) => setShown({ source, title });
   const open = useCallback((no: string) => setOpened((s) => new Set(s).add(no)), []);
 
   const load = useCallback(async () => {
@@ -48,11 +57,15 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
       ]);
       if (!isStaff(user)) {
         // Customers get no audit, recommendation or model calls: the API refuses them (403).
-        setData({ claim, estimate, files, audit: [], runs: [], recommendation: null });
+        setData({ claim, estimate, files, audit: [], runs: [], facts: [], recommendation: null });
         setError("");
         return;
       }
-      const [audit, runs] = await Promise.all([api.getAudit(id), api.getAgentRuns(id)]);
+      const [audit, runs, facts] = await Promise.all([
+        api.getAudit(id),
+        api.getAgentRuns(id),
+        api.getFacts(id),
+      ]);
       // A recommendation exists once the agents reached a person; skip the request before.
       const assessed = audit.some((e) => e.action === "recommendation");
       const recommendation = assessed
@@ -61,7 +74,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
             throw e;
           })
         : null;
-      setData({ claim, estimate, files, audit, runs, recommendation });
+      setData({ claim, estimate, files, audit, runs, facts, recommendation });
       setError(""); // an earlier load may have failed while the API was away
     } catch (e) {
       setError((e as Error).message);
@@ -74,7 +87,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
   useClaimEvents(id, () => void load());
 
   if (!data) return error ? <p className="error">{error}</p> : <p>Loading...</p>;
-  const { claim, estimate, recommendation, audit, files, runs } = data;
+  const { claim, estimate, recommendation, audit, files, runs, facts } = data;
 
   // A failed refresh is a line above the page, not instead of it: a half-written decision
   // or answer must not disappear because the API was away for a moment.
@@ -119,7 +132,9 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
         <p className="quote-box">{claim.description}</p>
       </section>
       <FileList claimId={claim.id} files={files} />
-      <EstimateTable lines={estimate} removed={removed} />
+      <Photos claimId={claim.id} files={files} onShow={show} />
+      <DocumentFacts facts={facts} files={files} onShow={show} />
+      <EstimateTable lines={estimate} removed={removed} onShow={show} />
       {recommendation && (
         <RecommendationView recommendation={recommendation} opened={opened} onOpen={open} />
       )}
@@ -148,6 +163,7 @@ export function ClaimPage({ id, user }: { id: string; user: User }) {
       )}
       <AgentRuns runs={runs} />
       <AuditTimeline events={audit} />
+      {shown && <SourceViewer claimId={claim.id} {...shown} onClose={() => setShown(null)} />}
     </article>
   );
 }
