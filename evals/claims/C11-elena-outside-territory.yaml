@@ -15,7 +15,7 @@ input:
     - {id: L1, description: Repair right side doors, net: "1074.38", vat: "225.62"}
 expected:
   wording_version: COMP-2026
-  country: "TR"  # read by the intake agent (quoted: YAML reads a bare NO as false)
+  country: Turkey  # read by the intake agent
   answer: not_covered
   must_cite: ["2.2"]
   removed_lines: []

@@ -39,6 +39,18 @@ COVER_CLAUSE: dict[CoverType, str] = {
     "glass_replacement": "5.3",
 }
 
+# The cover types that fit what the intake agent read. It does not see the policy and does not
+# decide about money, so it is a second, independent reading of what happened. "other", for
+# example a breakdown, fits no cover.
+COVER_FOR_INCIDENT: dict[str, frozenset[CoverType]] = {
+    "collision": frozenset({"collision"}),
+    "parked_damage": frozenset({"parked"}),
+    "hail_storm_flood": frozenset({"weather"}),
+    "theft": frozenset({"theft_of_parts"}),
+    "glass": frozenset({"glass_repair", "glass_replacement"}),
+    "other": frozenset(),
+}
+
 # "The excess applies to every glass claim" (5.3). Later wordings have the two glass rules.
 ONE_EXCESS_FOR_GLASS = frozenset({"COMP-2025"})
 

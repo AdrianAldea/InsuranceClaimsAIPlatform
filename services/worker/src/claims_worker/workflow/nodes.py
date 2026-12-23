@@ -32,6 +32,7 @@ from claims_worker.rules.fraud import (
     FraudScore,
     score_claim,
 )
+from claims_worker.rules.notice import late_notice
 from claims_worker.rules.payout import EstimateLine, PayoutResult, calculate_payout
 from claims_worker.workflow.cascade import answer_coverage
 from claims_worker.workflow.context import WorkflowContext
@@ -73,6 +74,7 @@ def claim_facts(state: ClaimState) -> ClaimFacts:
         documents=tuple(state.get("documents", [])),
         reported_on=date.fromisoformat(state["reported_on"]),
         country=state["facts"].get("country"),  # not there in a claim from before this field
+        incident_type=state["facts"]["incident_type"],
     )
 
 
@@ -267,6 +269,8 @@ def review(state: ClaimState, runtime: Ctx) -> Update:
             problems.append({"source": "payout", "text": "Kept lines do not add up"})
         if Decimal(paid["amount"]) > Decimal(state["amount_claimed"]):
             problems.append({"source": "payout", "text": "Payout is above the amount claimed"})
+    if late := late_notice(claim_facts(state).incident_date, claim_facts(state).reported_on):
+        problems.append({"source": "open_point", "text": late})
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})
     if state.get("status_note"):
@@ -365,6 +369,9 @@ def finalize(state: ClaimState, runtime: Ctx) -> Update:
             f"{choice.get('user', 'The handler')} chose to pay {result.amount} EUR, above "
             f"{TEAM_LEAD_ABOVE} EUR: a team lead decides."
         )
+        if cover_type != cover.get("cover_type"):
+            # The proposal on the screen is still the agents' one, so say what was corrected.
+            note += f" The handler changed the cover type to {cover_type}."
         problems = [*state.get("review", {}).get("problems", [])]
         return {
             "decided_by_role": "team_lead",

@@ -3,8 +3,8 @@ title: Mihai, reported after 100 days, 35% above the estimate
 group: fraud
 status: draft
 why: >
-  Late notice leaves the coverage open, as in C14 (8.1). It is also a fraud signal, together
-  with the amount claimed.
+  A scrape is a collision (4.1). The report is far too late (8.1), so the person who decides is
+  told, as in C14. Together with the amount claimed it is also a fraud signal.
 input:
   policy_number: POL-2025-0117
   incident_date: 2026-02-02
@@ -18,8 +18,9 @@ input:
     - {id: L1, description: Repair and paint rear left door, net: "800.00", vat: "168.00"}
 expected:
   wording_version: COMP-2025
-  answer: unclear
-  must_cite: ["8.1"]
+  answer: covered
+  cover_type: collision
+  must_cite: ["4.1"]
   removed_lines: []
-  payout: null  # nothing is paid until a person decides
+  payout: "668.00"  # 968.00 - 300.00 excess, if the person accepts the late report
   refer_to_specialist: true

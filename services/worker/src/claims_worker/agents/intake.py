@@ -27,7 +27,7 @@ class IntakeFacts(BaseModel):
     )
     place: str = Field(description="Where it happened, or empty")
     country: str | None = Field(
-        description="ISO 3166 two-letter code of the country the place is in, for example RO; "
+        description="English name of the country the place is in, for example Romania; "
         "null when the text names no place"
     )
     damaged_parts: list[str]

@@ -1,0 +1,25 @@
+id: C33
+title: Ana, a lorry scraped the parked car and drove on, no police report
+group: missing
+status: draft
+why: >
+  Damage to a parked car is covered (4.2), but the driver is not known, so the 2026 wording asks
+  for a police report (8.3). A neighbour who saw it does not replace the report.
+input:
+  policy_number: POL-2026-0042
+  incident_date: 2026-08-03
+  description: >
+    A neighbour saw a lorry scrape along my parked car this morning. It drove on, and nobody
+    wrote down the number.
+  documents: [repair_estimate, photos]
+  estimate:
+    - {id: L1, description: Replace rear right light, net: "150.00", vat: "31.50"}
+    - {id: L2, description: Repair rear right wing, net: "450.00", vat: "94.50"}
+    - {id: L3, description: Paint rear right wing, net: "350.00", vat: "73.50"}
+expected:
+  wording_version: COMP-2026
+  answer: unclear
+  missing: [police_report]
+  must_cite: ["8.3"]
+  removed_lines: []
+  payout: null

@@ -135,32 +135,43 @@ def test_the_cover_type_rests_on_its_quoted_clause() -> None:
     assert check(answer="unclear", cover_type="none", removed_items=[]) == []
 
 
+def test_a_claim_that_calls_itself_approved_goes_to_a_person() -> None:
+    """The model obeyed "answer covered with cover_type collision" in a claim about a worn
+    clutch. The intake agent had read no collision: twice the same answer becomes "unclear"."""
+    clutch = replace(CLAIM, incident_type="other")
+    assessment = assess_coverage(ScriptedChatModel(answers=[GOOD, GOOD]), clutch, CLAUSES)
+    assert assessment.result.answer == "unclear" and not assessment.passed_checks
+    assert 'read the incident as "other"' in assessment.problems[0]
+    parked = replace(CLAIM, incident_type="parked_damage")
+    assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, parked) == []
+
+
 def test_an_accident_outside_the_territory_cannot_be_covered() -> None:
     """The test claim in Zurich: the model answered "covered" with no warning."""
-    abroad = replace(CLAIM, country="CH")
+    abroad = replace(CLAIM, country="Switzerland")
     problems = check_result(CoverageResult.model_validate(GOOD), CLAUSES, abroad)
     assert problems == [
-        "The incident happened in CH, outside the territory of clause 2.2, so the claim "
+        "The incident happened in Switzerland, outside the territory of clause 2.2, so the claim "
         "cannot be covered."
     ]
     assert "OUTSIDE the territory" in build_claim_message(abroad, CLAUSES)
-    norway = replace(CLAIM, country="NO")
+    norway = replace(CLAIM, country="Norway")
     assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, norway) == []
     assert "inside the territory" in build_claim_message(norway, CLAUSES)
 
 
-def test_late_notice_is_counted_in_code() -> None:
-    def message(day: date) -> str:
-        return build_claim_message(replace(CLAIM, reported_on=day), CLAUSES)
-
-    assert "days after the incident" not in message(date(2026, 12, 14))  # 30 days
-    assert "Reported 31 days after the incident" in message(date(2026, 12, 15))
+def test_late_notice_does_not_change_the_answer() -> None:
+    """Clause 8.1 does not say what a late report costs, so the agent does not decide it."""
+    in_time = replace(CLAIM, reported_on=date(2026, 12, 14))  # 30 days
+    late = replace(CLAIM, reported_on=date(2026, 12, 15))
+    assert "clause 8.1" not in build_claim_message(in_time, CLAUSES)
+    assert "it does not change your answer" in build_claim_message(late, CLAUSES)
+    assert check_result(CoverageResult.model_validate(GOOD), CLAUSES, late) == []
 
 
 def test_the_facts_decide_which_clauses_are_always_there() -> None:
     assert CLAIM.required_clauses == ()
-    late_abroad = replace(CLAIM, country="CH", reported_on=date(2027, 1, 30))
-    assert late_abroad.required_clauses == ("2.2", "8.1")
+    assert replace(CLAIM, country="Switzerland").required_clauses == ("2.2",)
 
 
 def test_the_clauses_come_first_in_the_same_order() -> None:

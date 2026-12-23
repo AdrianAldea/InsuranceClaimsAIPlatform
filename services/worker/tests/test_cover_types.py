@@ -25,8 +25,14 @@ from workflow_helpers import (
 )
 
 from claims_api import schemas
+from claims_worker.agents.intake import IncidentType
 from claims_worker.policy_service import InMemoryPolicyService
-from claims_worker.rules.cover_types import COVER_CLAUSE, COVER_TYPES, payout_terms
+from claims_worker.rules.cover_types import (
+    COVER_CLAUSE,
+    COVER_FOR_INCIDENT,
+    COVER_TYPES,
+    payout_terms,
+)
 from claims_worker.rules.territory import EEA_ONLY, EU, in_territory
 
 ANA = InMemoryPolicyService().get_limits("POL-2026-0042", date(2026, 10, 5))
@@ -63,15 +69,22 @@ def test_the_glass_excess_depends_on_the_wording() -> None:
 def test_the_api_and_the_worker_know_the_same_cover_types() -> None:
     assert get_args(schemas.CoverType) == COVER_TYPES
     assert set(COVER_CLAUSE) == set(COVER_TYPES)
+    # Every kind of incident is mapped, and every cover type fits exactly one of them.
+    assert set(COVER_FOR_INCIDENT) == set(get_args(IncidentType))
+    assert sorted(t for fitting in COVER_FOR_INCIDENT.values() for t in fitting) == sorted(
+        COVER_TYPES
+    )
 
 
 def test_territory() -> None:
     assert len(EU) == 27 and len(EU | EEA_ONLY) == 30
-    assert in_territory("RO") is True
-    assert in_territory("NO") is True  # Norway: in the EEA, not in the EU
-    assert in_territory("ch") is False
-    assert in_territory("GB") is False
-    for unknown in (None, "", "Romania", "R0"):
+    assert in_territory("Romania") is True
+    assert in_territory("Norway") is True  # in the EEA, not in the EU
+    assert in_territory("The Netherlands") is True
+    assert in_territory("Czech Republic") is True
+    assert in_territory("switzerland") is False
+    assert in_territory("United Kingdom") is False
+    for unknown in (None, "", " null", "Unknown"):
         assert in_territory(unknown) is None
 
 
@@ -163,3 +176,14 @@ def test_a_person_can_correct_the_cover_type(api: TestClient, wordings_loaded: s
     history = api.get(f"/claims/{claim_id}/audit", headers=STAFF).json()
     decided = next(row for row in history if row["action"] == "decision_change")
     assert decided["detail"]["cover_type"] == "glass_replacement"
+
+
+def test_the_team_lead_is_told_about_a_corrected_cover_type(wordings_loaded: str) -> None:
+    """2,800.00 EUR for stolen parts; as a collision it is above what a handler may pay."""
+    run = Run([intake_answer("theft", None), THEFT], wordings_loaded)
+    big = lines([{"id": "L1", "description": "Front end", "net": "5000.00", "vat": "1050.00"}])
+    run.go(claim(amount_claimed="6050.00", estimate=big))
+    change = {"action": "change", "cover_type": "collision", "user": "adrian", "role": "handler"}
+    assert run.go(Command(resume=change)) == {"type": "approval", "role": "team_lead"}
+    note = run.state["review"]["problems"][-1]["text"]
+    assert "5850.00 EUR" in note and note.endswith("changed the cover type to collision.")

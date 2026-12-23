@@ -84,7 +84,7 @@ def test_recheck_happens_only_once(wordings_loaded: str) -> None:
 
 def test_high_fraud_score_goes_to_a_specialist_first(wordings_loaded: str) -> None:
     # Elena: 3 claims in 24 months, and the incident is 17 days after her term started.
-    run = Run([intake_answer("collision", None), COVERED_NO_REMOVALS], wordings_loaded)
+    run = Run([intake_answer(known=True), COVERED_NO_REMOVALS], wordings_loaded)
     elena = claim(
         policy_number="POL-2026-0203",
         incident_date="2026-02-01",
@@ -100,7 +100,7 @@ def test_high_fraud_score_goes_to_a_specialist_first(wordings_loaded: str) -> No
 
 
 def test_payout_above_5000_goes_to_the_team_lead(wordings_loaded: str) -> None:
-    run = Run([intake_answer("collision", None), COVERED_NO_REMOVALS], wordings_loaded)
+    run = Run([intake_answer(known=True), COVERED_NO_REMOVALS], wordings_loaded)
     big = claim(
         amount_claimed="9000.00",
         estimate=lines([{"id": "L1", "description": "Front end", "net": "9000.00", "vat": "0"}]),
@@ -136,7 +136,8 @@ def test_a_change_above_5000_goes_back_to_a_team_lead(wordings_loaded: str) -> N
     keep_all = {"action": "change", "removed_line_ids": [], "user": "adrian", "role": "handler"}
     pause = run.go(Command(resume=keep_all))
     assert pause == {"type": "approval", "role": "team_lead"}  # not approved by the handler
-    assert "5245.00" in run.state["review"]["problems"][-1]["text"]
+    note = run.state["review"]["problems"][-1]["text"]
+    assert "5245.00" in note and "cover type" not in note
     lead = {**keep_all, "user": "ioana", "role": "team_lead"}
     assert run.go(Command(resume=lead)) is None
     outcome = run.state["outcome"]
