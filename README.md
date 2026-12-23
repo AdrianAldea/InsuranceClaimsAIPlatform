@@ -580,7 +580,7 @@ def payout(lines, removed_ids, limit, excess, covered):
 3. Track each version, its data and its results in MLflow.
 4. Return the score with its three strongest reasons.
 
-With about 8% fraud in the data, a plain logistic model rarely reaches a score of 0.5. Choose the referral threshold from precision and recall on held-out claims, calibrate the scores, record the chosen value with the model version in MLflow, and report PR-AUC. The 0.5 used below is a starting value.
+With about 8% fraud in the data, a plain logistic model rarely reaches a score of 0.5. Choose the referral threshold from precision and recall on held-out claims, calibrate the scores, record the chosen value with the model version in MLflow, and report PR-AUC. The 0.5 used below is a starting value; the model trained on 23 December 2026 uses 0.15.
 
 | Useful signals | Never used |
 | --- | --- |
@@ -1089,7 +1089,7 @@ The total is about 144 hours, a few hours above the top of the budget. If time r
 
 - [x] Generate the invented claims and train the fraud model
 - [x] Track versions in MLflow
-- [x] Finish the test set at 60 claims plus 15 hidden ones
+- [x] Finish the test set at 60 claims plus 15 hidden ones (55 and 15 of the expected results are drafts to confirm)
 - [x] Add the release gate to the pipeline
 - [ ] Record prompts, tokens and cost in Langfuse; add the model cascade, prompt caching and batch evaluation
 - [ ] Add reranking and one query rewrite, and keep each only if it beats hybrid search on the test claims
@@ -1203,16 +1203,17 @@ InsuranceClaimsAIPlatform/
 │   ├── api/               FastAPI: claims, files, decisions
 │   ├── worker/            in src/claims_worker/:
 │   │   ├── workflow/      the graph and its steps
-│   │   ├── agents/        intake, coverage, review
+│   │   ├── agents/        intake, coverage, review, search query
 │   │   ├── prompts/       one file per agent
-│   │   ├── rules/         payout and fraud score
+│   │   ├── rules/         payout, fraud score and its trained model
 │   │   └── retrieval/     loading and finding clauses
 │   └── policy-service/    .NET 10 with MCP tools
 ├── web/                   React and TypeScript
 ├── e2e/                   browser tests of the whole platform
-├── evals/                 test claims and expected results
+├── ml/                    training the fraud model, comparing search methods
+├── evals/                 test claims, expected results, release gate
 ├── data/                  invented policies and sample PDFs
-├── infra/                 database setup, later Helm
+├── infra/                 database setup, Langfuse for your PC, later Helm
 ├── docs/                  architecture, tests, walkthroughs, decisions
 ├── .github/workflows/     delivery pipeline
 ├── compose.yaml
