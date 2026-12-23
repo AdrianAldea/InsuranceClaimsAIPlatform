@@ -35,13 +35,15 @@ def named_country(country: str | None, place: str, words: str) -> str | None:
 
     "The car was parked outside my block" names no place, and still the model once answered
     "United Kingdom". Ana's claim was then refused, because that is outside the territory.
-    The place must have a name: a word that the customer wrote with a capital letter inside a
+    One of these must stand in the text: the country or a word like it ("Turkish"), or a name
+    from ``place``. A name is a word that the customer wrote with a capital letter inside a
     sentence, or that the model wrote so after another word ("near Zurich").
     """
     if country is None or in_territory(country) is None:
         return None
     text = words.lower()
-    if country.strip().lower().removeprefix("the ") in text:
+    name = country.strip().lower().removeprefix("the ")
+    if name in text or re.search(rf"\b{re.escape(name[:4].capitalize())}", words):
         return country
     names = set(re.findall(r"(?<=[^.!?\s]\s)[^\W\d_a-z]\w{2,}", words))
     parts = re.findall(r"[^\W\d_]\w{2,}", place)

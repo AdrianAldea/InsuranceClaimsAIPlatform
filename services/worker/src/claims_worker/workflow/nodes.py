@@ -203,7 +203,10 @@ def check_assessment(state: ClaimState) -> list[dict[str, str]]:
         problems.append({"source": "open_point", "text": late})
     guess = state["facts"].get("country")
     if facts.country is None and in_territory(guess) is False:
-        text = f"The customer names no place, but the model read {guess}. Ask where it happened."
+        text = (
+            f"The model read {guess} as the country, which the policy does not cover, but the "
+            "customer's words do not name it. Ask where it happened."
+        )
         problems.append({"source": "open_point", "text": text})
     if state["fraud"]["score"] is None:
         problems.append({"source": "fraud", "text": "No fraud score"})

@@ -93,10 +93,12 @@ def test_territory() -> None:
     [
         ("Switzerland", "Zurich", "On a trip to Zurich I drove into a bollard.", True),
         ("Switzerland", "", "It happened in switzerland.", True),
+        ("Turkey", "Turkey", "I got a report from the Turkish police.", True),
         ("Switzerland", "near Zurich", "hit a deer near zurich", True),
         ("Romania", "Bulevardul Unirii", "Pe Bulevardul Unirii am lovit un stalp.", True),
         ("United Kingdom", "outside my block", "The car was parked outside my block.", False),
         ("United Kingdom", "Outside my block", "Outside my block. It was dark.", False),
+        ("United Kingdom", "", "The garage says the control unit is broken.", False),
         ("United Kingdom", "London", "The car was parked outside my block.", False),
         ("null", "Zurich", "On a trip to Zurich", False),
     ],

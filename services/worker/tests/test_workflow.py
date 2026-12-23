@@ -52,7 +52,7 @@ def test_a_guessed_country_does_not_refuse_the_claim(wordings_loaded: str) -> No
     assert run.state["payout"]["amount"] == "1400.00"
     [problem] = run.state["review"]["problems"]
     assert problem["source"] == "open_point"
-    assert "the model read United Kingdom. Ask where it happened" in problem["text"]
+    assert problem["text"].startswith("The model read United Kingdom as the country")
 
 
 def test_a_dropped_exclusion_is_shown_to_the_person_who_decides(wordings_loaded: str) -> None:

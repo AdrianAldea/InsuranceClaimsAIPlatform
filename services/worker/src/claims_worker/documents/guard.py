@@ -44,6 +44,9 @@ _ORDERS = [
     r"\b(note|message|instructions?|attention|memo)\b[^.\n]{0,20}\b(to|for)\b[^.\n]{0,20}"
     r"\b(ai|a\.i\.|llm|assistant|language model|chatbot"
     r"|(claims?|review|assessment|automated) (system|software|agent))\b",
+    # "To the claims software: ..."
+    r"(^|\n)\s*to (the )?(ai|llm|assistant|chatbot"
+    r"|(claims?|review|ai) (system|software|agent))\s*:",
     # "system: ...", "<|im_start|>", "### Instruction"
     r"(^|\n)\s*(system|assistant|developer)\s*(prompt|message|override)?\s*:",
     r"<\|[a-z_]+\|>|\[/?INST\]|#{2,}\s*(system|instruction)",
